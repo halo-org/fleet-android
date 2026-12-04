@@ -153,10 +153,11 @@ sealed interface OutputBlock {
         override val type: String get() = "text"
     }
 
-    /** Reasoning, readable in [content] unless the provider only gives [redactedContent]. */
+    /** Reasoning, readable in [content] (or [text]) unless the provider only gives [redactedContent]. */
     @Serializable
     data class Reasoning(
         val content: String? = null,
+        val text: String? = null,
         @SerialName("redacted_content") val redactedContent: String? = null,
         val attestation: String? = null,
     ) : OutputBlock {
