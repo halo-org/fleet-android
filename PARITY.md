@@ -218,7 +218,7 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 - [x] A 404 while loading shows “This agent could not be found.”, or “This agent was deleted.” if it is among the deleted IDs. Other failures show “Could not load this conversation.”. Both have **Retry**, except the deleted case (tested, screenshot) — Android: in place of the conversation
 - [ ] The composer stays in place while a conversation loads and cannot be used until Fleet says whether the agent takes messages — Android status: the field is disabled until the agent's metadata or summary is known, and send until the conversation has loaded; not under test.
 - [ ] The header shows the agent's title as soon as it is known, falling back to “Agent · <last 6 digits of ID>” — Android: the window or task title is “<title> · Fleet” where that applies — Android status: the title is the newer of the collection summary and the agent's own metadata; the window title is not set.
-- [ ] **Trace** in the header appears once the agent's metadata is known and shows whether it is on
+- [x] **Trace** in the header appears once the agent's metadata is known and shows whether it is on (screenshot) — Android: connected Chat and Trace toggle buttons in the top app bar, icons only with large text
 - [x] A conversation with nothing to show (no events, pending messages, work, background calls or stall) says “No messages yet” (tested, screenshot) — Android: a stall counts while the agent's activity reports one, until the stall notice exists
 
 ### Chat rendering
@@ -247,7 +247,7 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 
 ### Images
 
-- [ ] Image blocks (`{type: "image", blob_id}`) in user messages, tool results and Trace load from `/blobs/{id}`. Only IDs of 1 to 39 digits are accepted, and others are skipped (tested) — Android: authenticated with the Bearer header, decoded off the main thread and downsampled — Android status: user messages and tool results (tested: blob IDs); Trace waits. Animated images show their first frame.
+- [x] Image blocks (`{type: "image", blob_id}`) in user messages, tool results and Trace load from `/blobs/{id}`. Only IDs of 1 to 39 digits are accepted, and others are skipped (tested) — Android: authenticated with the Bearer header, decoded off the main thread and downsampled — Android status: chat and Trace share the blob ID check (tested: blob IDs, Trace detail images). Animated images show their first frame.
 - [x] Images load lazily, are described as “Attached image”, and show “Image unavailable” when they fail (screenshot) — Android: fetched as their item is composed, decoded with ImageDecoder off the main thread, downsampled, and kept in a 32 MB memory cache
 - [ ] Tapping an image opens it full size — Android: an in-app viewer rather than a browser tab — Android status: a full-screen dialog with pinch and double-tap zoom that follows predictive back; needs a check on a phone.
 - [ ] An image finishing loading while following keeps the view at the end — Android status: following reacts to any layout change, images included; not under test.
@@ -256,11 +256,11 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 
 - [x] When the first page has 100 events, **Load earlier** appears at the top of the conversation (tested) — Android: earlier history loads by itself as the top comes into view, with a progress pill
 - [x] **Load earlier** fetches `/events?direction=backward&limit=100&from=<oldest cursor>` and is disabled while loading (tested)
-- [x] Loading earlier history keeps the reader's place: it keeps the same Trace row in view, or keeps the distance from the bottom in chat (tested: the list keeps the item in view, even at the very top) — Android: chat only until Trace exists
+- [x] Loading earlier history keeps the reader's place: it keeps the same Trace row in view, or keeps the distance from the bottom in chat (tested: the list keeps the item in view, even at the very top) — Android: chat and Trace are both LazyColumns keyed by row; tested in chat
 - [ ] Loading earlier history stops any glide in progress — Android status: done when the oldest item changes; not under test.
 - [x] Earlier results can finish background calls but never start them, and the chat hint hides if none remain (tested)
 - [x] A failure shows “Could not load earlier messages.” with **Retry** (tested, screenshot) — Android: in the pill over the top of the chat, not a toast
-- [ ] Pages merge into a sparse history by cursor. Calls and results outside the loaded history stay visible and join up when earlier history loads (tested)
+- [x] Pages merge into a sparse history by cursor. Calls and results outside the loaded history stay visible and join up when earlier history loads (tested)
 
 ### Previews and streaming
 
@@ -272,21 +272,21 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 - [x] A compacting preview survives a stale interrupt update and ends only with a later `preview` that clears it (tested)
 - [x] Chat shows the streaming preview's text blocks, sorted by index, as an agent reply in progress (“Agent response in progress”), without a copy button (tested, screenshot)
 - [x] Streaming appends text without recomposing the whole conversation — Android: only the preview item recomposes for each token (tested: composition counts while 20 tokens arrive)
-- [ ] Trace never shows a preview that a committed event has made obsolete (tested)
+- [x] Trace never shows a preview that a committed event has made obsolete (tested)
 
 ### Working indicator and compaction
 
 - [x] The agent counts as working when its turn is `active`, a synchronous tool call is pending, a preview exists, or an interrupt is pending. Async calls alone do not count (tested)
 - [x] The indicator reads “Interrupting…” while an interrupt is pending, “Compacting context…” while compacting, and otherwise “Working…” (tested, screenshot)
-- [ ] In Trace, the indicator names running synchronous tools: “Running <tool>…” for one and “Running N tools…” for several
-- [ ] The indicator hides while the activity is already visible (a preview in chat, or a streaming, generating or running synchronous row in Trace), unless an interrupt is pending or the agent is compacting — Android status: chat done (tested); Trace waits.
-- [ ] “Compacting context…” shows in both chat and Trace, including while the next message is still pending — Android status: chat done (tested, screenshot); Trace waits.
+- [x] In Trace, the indicator names running synchronous tools: “Running <tool>…” for one and “Running N tools…” for several (tested)
+- [x] The indicator hides while the activity is already visible (a preview in chat, or a streaming, generating or running synchronous row in Trace), unless an interrupt is pending or the agent is compacting (tested)
+- [x] “Compacting context…” shows in both chat and Trace, including while the next message is still pending (tested; screenshot in chat)
 - [ ] A stall notice takes the indicator's place — Android status: the indicator hides while the activity reports a stall (tested); the notice comes later.
 
 ### Pending messages
 
 - [x] Steering messages that are not consumed yet appear at once at the end of the chat as the user's messages, with images, keyed by message ID so they stay in place (live ones rise in) (tested, screenshot)
-- [ ] In Trace, pending steering messages show as “Pending” lines with up to 400 characters of text
+- [x] In Trace, pending steering messages show as “Pending” lines with up to 400 characters of text (tested, screenshot)
 
 ### Scrolling and following
 
@@ -297,16 +297,16 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 - [x] A glide eases out (cubic) and reaches its target, even a moving one such as a streaming reply, in 320 ms (tested)
 - [ ] Scrolling by the reader, or focus moving the view, ends a glide and leaves the view where they put it — Android status: the reader's scrolling and flinging end a glide; focus moving the view does not yet.
 - [ ] Scrolling up by more than 1 px stops following. Coming within 2 px of the end resumes it — Android status: done through nested scrolling; needs a check on a phone.
-- [ ] Opening a Trace row stops following and any glide
+- [ ] Opening a Trace row stops following and any glide — Android status: done; not under test, needs a check on a phone.
 - [ ] The latest button (“Scroll to latest”) shows when the view is more than 80 px from the end, and glides to the end and resumes following — Android status: a small floating button 80 dp from the end (screenshot); the glide needs a check on a phone.
-- [ ] Sending a message glides to the end and resumes following — Android status: a send that starts asks the chat to glide to its end and follow; needs a check on a phone.
+- [ ] Sending a message glides to the end and resumes following — Android status: a send that starts asks chat or Trace, whichever shows, to glide to its end and follow; needs a check on a phone.
 - [ ] When the keyboard or composer resizes the view, a following view stays pinned to the end without animation — Android: IME insets with `imePadding`, and no jump while the keyboard animates — Android status: a resized following view jumps to its end; waits for the composer to be checked.
 - [ ] With reduced motion, glides become instant jumps — Android status: glides follow the animator duration scale, and a scale of 0 jumps; needs a check on a phone.
 
 ### Reading position
 
-- [ ] Leaving an agent remembers, for the session, its mode (chat or Trace), its open Trace rows, how much history was loaded, whether it was at the end, its scroll offset, the anchor element at the top, and any focused subagent link — Android status: how much history was loaded, whether it was at the end, and the item at the top with its offset (tested); mode, Trace rows and focus wait for Trace.
-- [ ] Returning to the agent reloads its data, loads history back to the remembered oldest cursor, reopens the same rows and restores the position — Android status: chat done (tested); Trace rows wait.
+- [ ] Leaving an agent remembers, for the session, its mode (chat or Trace), its open Trace rows, how much history was loaded, whether it was at the end, its scroll offset, the anchor element at the top, and any focused subagent link — Android status: all but the focused subagent link (tested).
+- [x] Returning to the agent reloads its data, loads history back to the remembered oldest cursor, reopens the same rows and restores the position (tested)
 - [x] A conversation left at its end reopens at its end, including anything new (tested)
 - [ ] Focus returns to the subagent link it was on, in history or in the running list
 - [ ] After a restore, focus goes to the header title if it is nowhere else — Android: accessibility focus
@@ -317,7 +317,7 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 - [x] Drafts are saved per agent (and for the new-agent page) on every change and when the app goes to the background, and are kept across restarts — Android: in app-private storage, written off the main thread (tested: every change is saved, so going to the background loses nothing)
 - [x] An emptied draft is removed (tested)
 - [x] A draft is restored when its agent is opened (tested: a new process reads drafts back)
-- [ ] Subagents have no composer, and their drafts are neither shown nor saved — Android status: the agent screen shows no composer for a subagent, so no draft is made; not under test.
+- [ ] Subagents have no composer, and their drafts are neither shown nor saved — Android status: the agent screen shows no composer for a subagent (`isSubagent`), in chat or Trace, so no draft is made; not under test.
 - [x] A deleted agent's draft is removed (tested)
 - [ ] The composer shows the agent's role as a link to its role page — Android: a chip or text button — Android status: the role's title is shown as a label beside the composer's actions (screenshot); it links nowhere until role pages exist.
 - [x] Sending trims the text. Text, images or both may be sent, so image-only messages work (tested, and against the sandbox)
@@ -375,109 +375,109 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 
 ### Row model
 
-- [ ] Trace is a compact timeline built from events, pending tool calls, the preview, child summaries and activity. It never changes the stored events (tested)
-- [ ] Each `model_response` block becomes its own row in block order: text, reasoning, tool call, provider tool call, or an unknown block shown with its type (tested)
-- [ ] An empty `model_response` shows “No visible output”
-- [ ] An `input` row shows the message text, or “Empty message”
-- [ ] A `turn_end` row shows “Turn completed”, or “Interrupted” with a stop symbol
-- [ ] A `compaction` row shows “Context compacted” and “Through event <last_event> · N retained inputs”. It does not replay retained inputs or pending calls as new activity (tested)
-- [ ] Unknown event types show their type and stay inspectable as JSON (tested)
-- [ ] Row keys stay stable: `tool:<call id>`, `provider:<call_id>`, `event:<cursor>:<index>` and `event:<cursor>`. Preview rows are keyed `preview:<input cursor>:<index>`, and the committed row takes over that preview row's open state (tested)
-- [ ] Every row has a kind label: “Your message”, “Agent response”, “Reasoning”, “Tool call”, “Provider tool”, “Context compacted”, “Turn ended” or “Event”
-- [ ] A text row's summary is the text on one line, or “Writing…” while streaming, or “Empty response”
-- [ ] A reasoning row uses `content` or `text`, and starts collapsed. Its summary is “Thinking…” while streaming with no text, “Reasoning hidden by provider” when only redacted content exists, or “No reasoning text” (tested)
-- [ ] A provider tool row shows the tool's name, its content as the summary, and the status “Running on provider” while streaming or “Ran on provider” otherwise. It never waits for a Fleet result (tested)
-- [ ] Summaries collapse whitespace and are cut to 240 characters with “…”
+- [x] Trace is a compact timeline built from events, pending tool calls, the preview, child summaries and activity. It never changes the stored events (tested)
+- [x] Each `model_response` block becomes its own row in block order: text, reasoning, tool call, provider tool call, or an unknown block shown with its type (tested)
+- [x] An empty `model_response` shows “No visible output” (tested)
+- [x] An `input` row shows the message text, or “Empty message” (tested, screenshot)
+- [x] A `turn_end` row shows “Turn completed”, or “Interrupted” with a stop symbol (tested, screenshot)
+- [x] A `compaction` row shows “Context compacted” and “Through event <last_event> · N retained inputs”. It does not replay retained inputs or pending calls as new activity (tested)
+- [x] Unknown event types show their type and stay inspectable as JSON (tested)
+- [x] Row keys stay stable: `tool:<call id>`, `provider:<call_id>`, `event:<cursor>:<index>` and `event:<cursor>`. Preview rows are keyed `preview:<input cursor>:<index>`, and the committed row takes over that preview row's open state (tested)
+- [x] Every row has a kind label: “Your message”, “Agent response”, “Reasoning”, “Tool call”, “Provider tool”, “Context compacted”, “Turn ended” or “Event” (tested: in rows' accessible names)
+- [x] A text row's summary is the text on one line, or “Writing…” while streaming, or “Empty response” (tested)
+- [x] A reasoning row uses `content` or `text`, and starts collapsed. Its summary is “Thinking…” while streaming with no text, “Reasoning hidden by provider” when only redacted content exists, or “No reasoning text” (tested)
+- [x] A provider tool row shows the tool's name, its content as the summary, and the status “Running on provider” while streaming or “Ran on provider” otherwise. It never waits for a Fleet result (tested)
+- [x] Summaries collapse whitespace and are cut to 240 characters with “…” (tested)
 
 ### Tool calls and results
 
-- [ ] Each tool call has its own row, and its result attaches to it when it arrives (tested)
-- [ ] A tool row's status is “Completed”, “Tool error” (`is_error`), “Preparing call” (generating in the preview), “Running” (pending), “Stopping”, or “Result unavailable” when there is no result and no pending record. A call is never shown as running without a pending record (tested)
-- [ ] A loaded result takes precedence over a stale pending snapshot (tested)
-- [ ] A call is “Stopping” when the call itself has an interrupt pending, or when the turn has one and the call is synchronous or the interrupt includes async calls (tested)
-- [ ] The same tool row (same key) carries through the preview, pending and result stages (tested)
-- [ ] A result whose call is outside the loaded history shows as a row at the result's place, named from the pending record when there is one. It moves to the call's place when earlier history loads, without changing identity (tested)
-- [ ] Pending synchronous calls outside the loaded history show without invented arguments: “Call <id> · earlier call not loaded”. Pending async calls outside it appear only in the running list (tested)
-- [ ] Deleting a call keeps its result visible as an orphan (tested)
-- [ ] A tool row's outcome is the result summary: its text on one line, or a short summary of structured output (“Empty”, “Empty list”, “Empty text”, or `name value` pairs), or “Tool returned an error”, or “No output”. Errors are prefixed “Error · ” (tested)
-- [ ] A tool row's argument summary uses the first of `command`, `cmd`, `path`, `file_path`, `filename`, `query`, `url`, `pattern` or `title`. Otherwise it lists up to 12 `name value` pairs separated by “ · ”. JSON strings are parsed, and partial JSON is shown as written (tested)
-- [ ] A row with no familiar argument is summarized by its names and values (tested: “role helper · prompt Check it · images empty list”)
+- [x] Each tool call has its own row, and its result attaches to it when it arrives (tested)
+- [x] A tool row's status is “Completed”, “Tool error” (`is_error`), “Preparing call” (generating in the preview), “Running” (pending), “Stopping”, or “Result unavailable” when there is no result and no pending record. A call is never shown as running without a pending record (tested)
+- [x] A loaded result takes precedence over a stale pending snapshot (tested)
+- [x] A call is “Stopping” when the call itself has an interrupt pending, or when the turn has one and the call is synchronous or the interrupt includes async calls (tested)
+- [x] The same tool row (same key) carries through the preview, pending and result stages (tested)
+- [x] A result whose call is outside the loaded history shows as a row at the result's place, named from the pending record when there is one. It moves to the call's place when earlier history loads, without changing identity (tested)
+- [x] Pending synchronous calls outside the loaded history show without invented arguments: “Call <id> · earlier call not loaded”. Pending async calls outside it appear only in the running list (tested)
+- [x] Deleting a call keeps its result visible as an orphan (tested)
+- [x] A tool row's outcome is the result summary: its text on one line, or a short summary of structured output (“Empty”, “Empty list”, “Empty text”, or `name value` pairs), or “Tool returned an error”, or “No output”. Errors are prefixed “Error · ” (tested)
+- [x] A tool row's argument summary uses the first of `command`, `cmd`, `path`, `file_path`, `filename`, `query`, `url`, `pattern` or `title`. Otherwise it lists up to 12 `name value` pairs separated by “ · ”. JSON strings are parsed, and partial JSON is shown as written (tested)
+- [x] A row with no familiar argument is summarized by its names and values (tested: “role helper · prompt Check it · images empty list”)
 
 ### Toolkit aliases
 
-- [ ] A call to a toolkit's tool is labeled `<toolkit> · <tool>` everywhere: preview, history, orphan results, pending rows and the running list (tested)
+- [x] A call to a toolkit's tool is labeled `<toolkit> · <tool>` everywhere: preview, history, orphan results, pending rows and the running list (tested)
 
 ### Expansion details
 
-- [ ] Rows expand inline to show details, which are built only when first opened — Android: built lazily when expanded
-- [ ] A tool row's details show Arguments (“Arguments · generating” while streaming), with “Not in the loaded history. Load earlier messages to see them.” when unknown and “Waiting for arguments…” while empty
-- [ ] Results show as “Result”, or “Error” for errors, with “No output” when empty. Structured output shows as its own “Structured output” section
-- [ ] Without a result, details say “Running…”, “Stopping…” or “Result unavailable”
-- [ ] Other rows show their content under their kind label. Input, response and reasoning text keep its line breaks as prose. Provider tool rows say “Running on provider…” while streaming, or “No readable content from provider”
-- [ ] A tool's text output is shown as the tool wrote it, in a monospaced block
-- [ ] Text over 12,000 characters shows an excerpt with “Show all N characters” (with a thousands separator), and focus moves to the full text — Android: render the excerpt lazily and avoid laying out huge text until asked
-- [ ] Copy controls are “Copy arguments”, “Copy result”, “Copy structured output” and “Copy content”. Copying always gives the full content, and JSON for structured values
-- [ ] A metadata line shows “Call <id>”, “Async”, “Provider call <id>”, the model ID from provenance, and “Events <cursors>”, separated by “ · ”
-- [ ] **Raw events** shows the row's event and result exactly as received, as pretty JSON, under the title “Events <cursors>” — Android: a full-screen dialog or sheet with selectable monospaced text and copy
-- [ ] Streamed argument text appends in place, so any selection is kept
+- [x] Rows expand inline to show details, which are built only when first opened — Android: built lazily when expanded (tested)
+- [x] A tool row's details show Arguments (“Arguments · generating” while streaming), with “Not in the loaded history. Load earlier messages to see them.” when unknown and “Waiting for arguments…” while empty (tested, screenshot)
+- [x] Results show as “Result”, or “Error” for errors, with “No output” when empty. Structured output shows as its own “Structured output” section (tested, screenshot)
+- [x] Without a result, details say “Running…”, “Stopping…” or “Result unavailable” (tested)
+- [ ] Other rows show their content under their kind label. Input, response and reasoning text keep its line breaks as prose. Provider tool rows say “Running on provider…” while streaming, or “No readable content from provider” — Android status: done; prose and provider notes not under test.
+- [x] A tool's text output is shown as the tool wrote it, in a monospaced block (screenshot) — Android: wrapped rather than scrolled sideways, so a huge line cannot exceed layout limits
+- [ ] Text over 12,000 characters shows an excerpt with “Show all N characters” (with a thousands separator), and focus moves to the full text — Android: render the excerpt lazily and avoid laying out huge text until asked — Android status: the excerpt and button are done; focus does not move, and it is not under test.
+- [ ] Copy controls are “Copy arguments”, “Copy result”, “Copy structured output” and “Copy content”. Copying always gives the full content, and JSON for structured values — Android status: done (tested: what each section copies); the clipboard needs a check on a phone.
+- [x] A metadata line shows “Call <id>”, “Async”, “Provider call <id>”, the model ID from provenance, and “Events <cursors>”, separated by “ · ” (screenshot)
+- [ ] **Raw events** shows the row's event and result exactly as received, as pretty JSON, under the title “Events <cursors>” — Android: a full-screen dialog or sheet with selectable monospaced text and copy — Android status: a full-screen dialog with selectable text and **Copy events**; not under test, needs a check on a phone.
+- [ ] Streamed argument text appends in place, so any selection is kept — Android status: the text is replaced as it grows, and a selection may not survive; needs a check on a phone.
 
 ### Argument and structured value views
 
-- [ ] Objects passed as arguments, and structured output, read as named values. Short values come first and sit beside their names. Longer text, lists and records go below
-- [ ] A value counts as long when it is text over 80 characters or containing a newline, a non-empty object, a list of more than 12 items, a list with non-scalar items, or a list whose items joined with “, ” exceed 80 characters (tested)
-- [ ] Short lists of scalars show as separate items. Text that is empty or has leading or trailing spaces is quoted. Non-string scalars use the code face, so `5` and `"5"` look different
-- [ ] Empty lists read “Empty list” and empty objects read “Empty”
-- [ ] Lists and records show their first 50 rows, then “Show more (N left)”, which reveals 500 more each time and moves focus to the first revealed row
-- [ ] Layout stops after 1000 rows per value, or deeper than 4 levels, and the rest is shown as JSON
-- [ ] Long text inside values uses the same 12,000-character excerpt rule
-- [ ] Copying still gives the value's JSON
+- [x] Objects passed as arguments, and structured output, read as named values. Short values come first and sit beside their names. Longer text, lists and records go below (tested, screenshot)
+- [x] A value counts as long when it is text over 80 characters or containing a newline, a non-empty object, a list of more than 12 items, a list with non-scalar items, or a list whose items joined with “, ” exceed 80 characters (tested)
+- [x] Short lists of scalars show as separate items. Text that is empty or has leading or trailing spaces is quoted. Non-string scalars use the code face, so `5` and `"5"` look different (tested, screenshot)
+- [x] Empty lists read “Empty list” and empty objects read “Empty” (tested)
+- [ ] Lists and records show their first 50 rows, then “Show more (N left)”, which reveals 500 more each time and moves focus to the first revealed row — Android status: the rows are done (tested); focus does not move yet.
+- [x] Layout stops after 1000 rows per value, or deeper than 4 levels, and the rest is shown as JSON (tested: depth; the row budget follows Fleet Web's code)
+- [ ] Long text inside values uses the same 12,000-character excerpt rule — Android status: done with the same excerpt; not under test.
+- [x] Copying still gives the value's JSON (tested)
 
 ### Turn markers, open rows and focus
 
-- [ ] Turn ends and compactions are small markers in Trace
-- [ ] Open rows stay open through live updates, through switching between chat and Trace, and when leaving and returning to the agent
-- [ ] Rows are keyed so focus stays on the same row as updates arrive
-- [ ] A row's accessible name joins its kind, name, status, summary, agent count and outcome — Android: merged semantics on the row header
+- [x] Turn ends and compactions are small markers in Trace (screenshot)
+- [x] Open rows stay open through live updates, through switching between chat and Trace, and when leaving and returning to the agent (tested)
+- [ ] Rows are keyed so focus stays on the same row as updates arrive — Android status: the LazyColumn is keyed by row; focus needs a check with TalkBack on a phone.
+- [x] A row's accessible name joins its kind, name, status, summary, agent count and outcome — Android: merged semantics on the row header (tested)
 
 ### Subagent links
 
-- [ ] Opening Trace loads the agent's children with `GET /agents?parent=<id>`, following every page, at most once per collection rebuild
-- [ ] A failed child listing shows “Could not load all subagents.” with **Retry**, without discarding the conversation
-- [ ] A tool row that created agents shows a count, “1 agent” or “N agents” (“Agents created by this call”). Children are matched by their `parent.call` metadata, never by tool names, inputs or outputs (tested)
-- [ ] An expanded call lists the agents it created under “Agents created”, each with a state dot, title, status and chevron, and links to that agent
-- [ ] An agent link's status is its stall status, else “Interrupting…”, “Working” or “Idle”, followed by “ · <relative time>” since its inbox state when not stalled. A stall reason is added on its own line
-- [ ] An agent link's dot is stalled, busy or pending
-- [ ] Agents created by finished calls outside the loaded history appear once those calls load (tested)
-- [ ] A child update that arrives before its call is committed does not hide the call's preview row (tested)
-- [ ] Opening a subagent shows its ordinary conversation and Trace at any depth, without stacking panels or embedding transcripts — Android: push the child's destination onto the back stack
-- [ ] A subagent has no composer, status menu, title editor or inbox controls
-- [ ] The header of a subagent shows a back link with the parent's title (“Back to the creating call in <name>”, read as “Back to <name>'s trace”), which opens the parent at `?call=<call id>` — Android: an up affordance to the parent's call. The system back gesture returns along the back stack
+- [x] Opening Trace loads the agent's children with `GET /agents?parent=<id>`, following every page, at most once per collection rebuild (tested)
+- [x] A failed child listing shows “Could not load all subagents.” with **Retry**, without discarding the conversation (tested)
+- [x] A tool row that created agents shows a count, “1 agent” or “N agents” (“Agents created by this call”). Children are matched by their `parent.call` metadata, never by tool names, inputs or outputs (tested, screenshot)
+- [x] An expanded call lists the agents it created under “Agents created”, each with a state dot, title, status and chevron, and links to that agent (tested, screenshot)
+- [x] An agent link's status is its stall status, else “Interrupting…”, “Working” or “Idle”, followed by “ · <relative time>” since its inbox state when not stalled. A stall reason is added on its own line (tested, screenshot)
+- [x] An agent link's dot is stalled, busy or pending (tested)
+- [x] Agents created by finished calls outside the loaded history appear once those calls load (tested)
+- [x] A child update that arrives before its call is committed does not hide the call's preview row (tested)
+- [ ] Opening a subagent shows its ordinary conversation and Trace at any depth, without stacking panels or embedding transcripts — Android: push the child's destination onto the back stack — Android status: done (screenshot of a subagent over its parent); the back gesture needs a check on a phone.
+- [ ] A subagent has no composer, status menu, title editor or inbox controls — Android status: the composer and its queued messages are hidden by `isSubagent` in AgentScreen.kt; the other controls do not exist yet and must check it too.
+- [x] The header of a subagent shows a back link with the parent's title (“Back to the creating call in <name>”, read as “Back to <name>'s trace”), which opens the parent at `?call=<call id>` — Android: an up affordance to the parent's call. The system back gesture returns along the back stack — Android status: up with “Back to <name>’s trace” and “Subagent of <name>” under the title (screenshot); up returns to the parent entry when it is below, or replaces the subagent with the parent at the call.
 
 ### Parent link back to the creating call
 
-- [ ] Opening an agent with a target call opens it in Trace with that call's row expanded, loading earlier history until the call is found
-- [ ] The view scrolls to the call's row, leaving room for the status pill (44 px), and focuses the row
-- [ ] Remembered state is restored on the way back: expanded rows, loaded history and the reading position, while the data reloads
+- [x] Opening an agent with a target call opens it in Trace with that call's row expanded, loading earlier history until the call is found (tested)
+- [ ] The view scrolls to the call's row, leaving room for the status pill (44 px), and focuses the row — Android status: Trace opens at the row (tested); the pill sits above the list, so needs no room; focus waits.
+- [x] Remembered state is restored on the way back: expanded rows, loaded history and the reading position, while the data reloads (tested)
 
 ### Chat and Trace position mapping
 
-- [ ] Switching between chat and Trace keeps the same event in view. When the reader was partway through a long message, the other view starts at that message (tested)
-- [ ] Switching back without scrolling in between returns to the exact earlier position (tested)
-- [ ] A reader at the end stays at the end in the other view
-- [ ] Only the reader's own scrolling (touch, wheel, keys, pointer) counts as moving
+- [x] Switching between chat and Trace keeps the same event in view. When the reader was partway through a long message, the other view starts at that message (tested)
+- [x] Switching back without scrolling in between returns to the exact earlier position (tested)
+- [x] A reader at the end stays at the end in the other view (tested)
+- [ ] Only the reader's own scrolling (touch, wheel, keys, pointer) counts as moving — Android status: user-input nested scrolling counts; keys do not yet, and it needs a check on a phone.
 
 ## Async tool calls and background work
 
 - [ ] Async calls can outlive their turn. They are left out of the working indicator and out of the interrupt button's condition
-- [ ] Async calls stay pending across turn boundaries and resolve in place (tested)
-- [ ] Once the turn ends, chat shows only a quiet “Running in background” line while async calls run
-- [ ] Trace lists running async calls at its end under “Running in background”, including calls older than the loaded history (tested)
-- [ ] The running list includes calls that Fleet reports as pending and async with no loaded result, ordered with unloaded calls first, then by cursor and block index (tested)
-- [ ] A call leaves the list as soon as Fleet reports it resolved or its result loads (tested)
-- [ ] Each entry shows the tool's name and its argument summary, or “No arguments”, or “Earlier call not loaded”. The summary is left out when every created agent's title repeats it
-- [ ] Each entry lists the agents the call created, with their links and live status (tested)
-- [ ] Each entry links to the original call (“Show call”). When the call is loaded, it opens in place and is focused. Otherwise the app navigates and loads history until the call is found
-- [ ] Focus is kept when entries update. If the focused entry leaves, focus moves to the next link or to the header
+- [x] Async calls stay pending across turn boundaries and resolve in place (tested, and against the sandbox)
+- [x] Once the turn ends, chat shows only a quiet “Running in background” line while async calls run (tested, screenshot)
+- [x] Trace lists running async calls at its end under “Running in background”, including calls older than the loaded history (tested, screenshot)
+- [x] The running list includes calls that Fleet reports as pending and async with no loaded result, ordered with unloaded calls first, then by cursor and block index (tested)
+- [x] A call leaves the list as soon as Fleet reports it resolved or its result loads (tested, and against the sandbox)
+- [x] Each entry shows the tool's name and its argument summary, or “No arguments”, or “Earlier call not loaded”. The summary is left out when every created agent's title repeats it (screenshot)
+- [x] Each entry lists the agents the call created, with their links and live status (tested, screenshot)
+- [ ] Each entry links to the original call (“Show call”). When the call is loaded, it opens in place and is focused. Otherwise the app navigates and loads history until the call is found — Android status: the call opens and comes into view, loading earlier history first when it is not loaded, without navigating (tested); focus waits.
+- [ ] Focus is kept when entries update. If the focused entry leaves, focus moves to the next link or to the header — Android status: entries are keyed; moving focus waits.
 - [ ] **Stop background work** in the status menu sends `POST /agents/{id}/interrupts` with `{"include_async_tool_calls": true}`, which also stops any running turn
 - [ ] **Stop background work** is offered only while async calls run, the activity's interrupt does not already include them, and no stop is pending from this client
 - [ ] While stopping, interrupt shows as pending and repeat requests are blocked
@@ -487,16 +487,16 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 
 ### Reasons
 
-- [ ] Stall reasons are built from `kind` and named fields. Fleet sends no text (tested). The wording for each kind:
-- [ ] `role_not_found`: Role “<role>” doesn’t exist.
-- [ ] `model_not_found`: Role “<role>” uses model “<model>”, which doesn’t exist.
-- [ ] `tool_not_found`: Role “<role>” uses tool “<tool>”, which doesn’t exist.
-- [ ] `toolkit_not_found`: Role “<role>” uses toolkit “<toolkit>”, which doesn’t exist.
-- [ ] `invalid_model_parameters`, `invalid_tool_parameters`, `invalid_toolkit_parameters` and `invalid_extension_parameters`: Role “<role>” can’t apply the agent’s parameters to its model / tools / toolkits / extensions.
-- [ ] `model_error`, `tool_error` and `toolkit_error`: Model / Tool / Toolkit “<name>” can’t be used until its connection or settings are fixed. With a deadline: … is unavailable until <time>.
-- [ ] `tools_error`: Role “<role>” can’t load its tools and toolkits until a connection or settings are fixed. With a deadline: … until <time>.
-- [ ] `unknown_tool_error`: A call to unknown tool “<toolkit · alias>” can’t be answered until its tool provider is fixed. With a deadline: … until <time>. The toolkit is named when present (tested)
-- [ ] Unknown kinds, or reasons missing a required string field, give no detail (tested)
+- [x] Stall reasons are built from `kind` and named fields. Fleet sends no text (tested). The wording for each kind (tested, every kind):
+- [x] `role_not_found`: Role “<role>” doesn’t exist.
+- [x] `model_not_found`: Role “<role>” uses model “<model>”, which doesn’t exist.
+- [x] `tool_not_found`: Role “<role>” uses tool “<tool>”, which doesn’t exist.
+- [x] `toolkit_not_found`: Role “<role>” uses toolkit “<toolkit>”, which doesn’t exist.
+- [x] `invalid_model_parameters`, `invalid_tool_parameters`, `invalid_toolkit_parameters` and `invalid_extension_parameters`: Role “<role>” can’t apply the agent’s parameters to its model / tools / toolkits / extensions.
+- [x] `model_error`, `tool_error` and `toolkit_error`: Model / Tool / Toolkit “<name>” can’t be used until its connection or settings are fixed. With a deadline: … is unavailable until <time>.
+- [x] `tools_error`: Role “<role>” can’t load its tools and toolkits until a connection or settings are fixed. With a deadline: … until <time>.
+- [x] `unknown_tool_error`: A call to unknown tool “<toolkit · alias>” can’t be answered until its tool provider is fixed. With a deadline: … until <time>. The toolkit is named when present (tested)
+- [x] Unknown kinds, or reasons missing a required string field, give no detail (tested)
 
 ### Notices
 
@@ -540,7 +540,7 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 - [x] A cleared stall unmarks its root until it stalls again (tested)
 - [ ] The open agent's root stays marked while its notice holds through a retry, so the mark does not flicker (tested) — Android status: `stalledRoots` takes the held root (tested); the conversation's notice will pass it.
 - [x] Marked rows show a red dot and “Stalled” in place of the role, and lead Ready (see Agent list) (tested, screenshot)
-- [ ] Trace's agent links show “Stalled”, “Waiting until <time>” (with “ · N stalled below” when there are stalls below), “Subagent stalled” or “N subagents stalled”, with the reason (tested)
+- [x] Trace's agent links show “Stalled”, “Waiting until <time>” (with “ · N stalled below” when there are stalls below), “Subagent stalled” or “N subagents stalled”, with the reason (tested, screenshot)
 - [x] A settled agent that stalled before launch shows once Settled is opened (tested)
 
 ## Status menu
