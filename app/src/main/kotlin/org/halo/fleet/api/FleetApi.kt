@@ -16,6 +16,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import okhttp3.Headers
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -168,6 +169,38 @@ class FleetApi(
     }
 
     /**
+     * Sends one request of an upload, which carries raw bytes rather than
+     * JSON, and returns the response's headers. An error status without a
+     * message from Fleet reads “Upload failed (<status>).”.
+     *
+     * @throws ApiError when Fleet answers with an error status.
+     * @throws IOException when there is no answer.
+     */
+    suspend fun transfer(
+        session: Session,
+        path: String,
+        method: String,
+        body: RequestBody? = null,
+        headers: Map<String, String> = emptyMap(),
+        timeout: Duration,
+    ): Headers = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url(session.server.endpoint(path))
+            .header("Authorization", "Bearer ${session.token}")
+            .header("Accept", "application/json")
+            .apply { headers.forEach { (name, value) -> header(name, value) } }
+            .method(method, body)
+            .build()
+        val call = requestClient.newCall(request)
+        call.timeout().timeout(timeout.inWholeMilliseconds, TimeUnit.MILLISECONDS)
+        call.await().use { response ->
+            val text = call.cancelWith { response.body.string() }
+            if (!response.isSuccessful) throw apiError(session, response.code, text, fallback = "Upload failed")
+            response.headers
+        }
+    }
+
+    /**
      * Sends a prepared write, retrying a failure that may be temporary. Every
      * attempt repeats the operation exactly, so Fleet applies it at most once.
      */
@@ -299,7 +332,7 @@ class FleetApi(
         }
     }
 
-    private suspend fun apiError(session: Session, status: Int, body: String): ApiError {
+    private suspend fun apiError(session: Session, status: Int, body: String, fallback: String = "Request failed"): ApiError {
         val detail = try {
             json.decodeFromString<ErrorBody>(body).error
         } catch (_: SerializationException) {
@@ -308,7 +341,7 @@ class FleetApi(
             null
         }
         if (status == 401 && detail?.code == SIGN_IN_REQUIRED) onTokenRejected(session)
-        val message = detail?.message?.takeIf(String::isNotEmpty) ?: "Request failed ($status)."
+        val message = detail?.message?.takeIf(String::isNotEmpty) ?: "$fallback ($status)."
         return ApiError(status, detail?.code, message)
     }
 

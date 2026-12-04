@@ -58,9 +58,16 @@ class TestServer : Closeable {
             }
         }
 
-        fun respond(status: Int, body: String = "", type: String = "application/json") {
+        val method: String get() = requestLine.substringBefore(' ')
+        val path: String get() = requestLine.substringAfter(' ').substringBefore(' ')
+
+        /** Reads the request's body, as long as its Content-Length says. */
+        fun body(): ByteArray = socket.getInputStream().readNBytes(headers["content-length"]?.toInt() ?: 0)
+
+        fun respond(status: Int, body: String = "", type: String = "application/json", headers: Map<String, String> = emptyMap()) {
             val bytes = body.encodeToByteArray()
-            write("HTTP/1.1 $status X\r\nContent-Type: $type\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n")
+            val extra = headers.entries.joinToString("") { (name, value) -> "$name: $value\r\n" }
+            write("HTTP/1.1 $status X\r\nContent-Type: $type\r\nContent-Length: ${bytes.size}\r\n${extra}Connection: close\r\n\r\n")
             output.write(bytes)
             output.flush()
             socket.close()
