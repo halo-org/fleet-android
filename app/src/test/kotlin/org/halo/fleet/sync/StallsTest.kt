@@ -81,6 +81,21 @@ class StallsTest {
     }
 
     @Test
+    fun `a deadline that is not a number is no deadline`() {
+        fun activity(until: String) = FleetJson.decodeFromString(
+            Activity.serializer(),
+            """{"turn":"idle","stalled":{"kind":"model_error"},"stalled_until":$until}""",
+        )
+        for (until in listOf("\"1796335500000\"", "true", "{}", "[1]", "null")) {
+            val activity = activity(until)
+            assertNull(until, activity.stalledUntil)
+            assertTrue(activity.needsAttention)
+        }
+        assertEquals(today, activity("$today").deadline)
+        assertEquals(today, activity("$today.0").deadline)
+    }
+
+    @Test
     fun `a cleared stall unmarks its root until it stalls again`() {
         val list = AgentList()
         list.page(listOf(agent("2", "10").copy(stalled = toolNotFound)))

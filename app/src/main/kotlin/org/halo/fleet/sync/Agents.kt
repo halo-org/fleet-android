@@ -67,6 +67,7 @@ data class AgentSummary(
     val until: Long? = null,
     @SerialName("interrupt_pending") val interruptPending: Boolean = false,
     override val stalled: StallReason? = null,
+    @Serializable(with = StallDeadlineSerializer::class)
     @SerialName("stalled_until") override val stalledUntil: Long? = null,
     @SerialName("stalled_descendants") override val stalledDescendants: Long = 0,
     /** `<inbox>:<order>:<id>`, the agent's place in the collection. */
@@ -112,6 +113,7 @@ data class Activity(
     @SerialName("interrupt_pending") val interruptPending: Boolean = false,
     @SerialName("interrupt_includes_async_tool_calls") val interruptIncludesAsyncToolCalls: Boolean = false,
     override val stalled: StallReason? = null,
+    @Serializable(with = StallDeadlineSerializer::class)
     @SerialName("stalled_until") override val stalledUntil: Long? = null,
     @SerialName("stalled_descendants") override val stalledDescendants: Long = 0,
 ) : StallReport

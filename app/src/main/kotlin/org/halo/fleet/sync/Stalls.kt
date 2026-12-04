@@ -1,6 +1,19 @@
 package org.halo.fleet.sync
 
 import android.text.format.DateFormat
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.builtins.nullable
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.longOrNull
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -54,3 +67,22 @@ fun deadlineTime(until: Long, now: Long, zone: ZoneId, locale: Locale, is24Hour:
 
 /** JavaScript's limit for dates, which Fleet Web uses to tell a deadline from nonsense. */
 private const val MAX_DATE = 8_640_000_000_000_000L
+
+/**
+ * Reads `stalled_until` as Fleet Web does: a number is a time, and anything
+ * else, such as a string, means no deadline rather than an unreadable agent.
+ */
+internal object StallDeadlineSerializer : KSerializer<Long?> {
+    override val descriptor: SerialDescriptor = PrimitiveSerialDescriptor("org.halo.fleet.sync.StallDeadline", PrimitiveKind.LONG)
+
+    override fun deserialize(decoder: Decoder): Long? {
+        val input = decoder as? JsonDecoder ?: throw SerializationException("Deadlines are read from JSON")
+        val value = input.decodeJsonElement() as? JsonPrimitive ?: return null
+        if (value.isString) return null
+        return value.longOrNull ?: value.doubleOrNull?.takeIf { it.isFinite() && it in -MAX_DATE.toDouble()..MAX_DATE.toDouble() }?.toLong()
+    }
+
+    override fun serialize(encoder: Encoder, value: Long?) {
+        Long.serializer().nullable.serialize(encoder, value)
+    }
+}
