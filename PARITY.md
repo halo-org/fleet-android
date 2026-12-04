@@ -14,7 +14,7 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 - [ ] A 401 with any other code, such as `authorization_required` from a provider connection, is shown as an ordinary error and does not sign out (tested in `api.test.mjs`)
 - [ ] A 401 on a subscription goes to sign-in and ends that subscription without retrying
 - [ ] **Sign out** under Settings first turns off notifications for this device (unsubscribe, then `DELETE /notifications/devices/{id}`) and continues even if that fails — Android: it then forgets the stored token and returns to sign-in. There is no `DELETE /session`
-- [ ] Signing out leaves local drafts, draft image references and the unconfirmed send in place (Fleet Web does not clear them) — Android: keep them scoped to the server address they belong to
+- [ ] Signing out leaves local drafts, draft image references and the unconfirmed send in place (Fleet Web does not clear them) — Android: keep them scoped to the server address they belong to — Android status: drafts, image references and the unconfirmed send are kept in a file named for the server address and are not touched by signing out; not under test.
 
 ## Connection, sync and reconnection
 
@@ -116,13 +116,13 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 - [ ] A write tries up to 3 times, with a 20 s timeout per try and waits of 400 ms and then 800 ms. A response below 500 is not retried
 - [ ] A request that failed with no response, or with a 5xx, is uncertain: the client keeps the exact operation so a manual retry repeats it, and never treats it as rejected
 - [ ] A 4xx response is certain: the operation is dropped and a new attempt gets a new key
-- [ ] The latest unconfirmed send (new agent or message) is stored with its fingerprint, agent ID and exact operation, and survives restarts — Android: in app-private storage, written before the request starts
-- [ ] Retrying the unconfirmed send repeats it with the same IDs and key, so Fleet cannot create a duplicate
-- [ ] A plain send (with no delivery choice) retries the unconfirmed send in its original mode
-- [ ] Sending a different message while one is unconfirmed is blocked with “An earlier send is still unconfirmed. Retry it before sending a different message.” and a **Restore** action
-- [ ] **Restore** puts back the unconfirmed message's text and images (and, for a new agent, its role and parameters) and opens the agent or new-agent page it belongs to
-- [ ] A send that fails with a 4xx other than 409 clears the unconfirmed send. A 409 keeps it
-- [ ] An unconfirmed send to an agent that turns out not to exist (404 on load) is dropped
+- [x] The latest unconfirmed send (new agent or message) is stored with its fingerprint, agent ID and exact operation, and survives restarts — Android: in app-private storage, written before the request starts (tested, also across a new process)
+- [x] Retrying the unconfirmed send repeats it with the same IDs and key, so Fleet cannot create a duplicate (tested, and against the sandbox)
+- [x] A plain send (with no delivery choice) retries the unconfirmed send in its original mode (tested)
+- [x] Sending a different message while one is unconfirmed is blocked with “An earlier send is still unconfirmed. Retry it before sending a different message.” and a **Restore** action (tested) — Android: a snackbar
+- [ ] **Restore** puts back the unconfirmed message's text and images (and, for a new agent, its role and parameters) and opens the agent or new-agent page it belongs to — Android status: the text and images go back into the draft (tested), and the new-agent page gets its role and parameters back and opens, which is not under test.
+- [x] A send that fails with a 4xx other than 409 clears the unconfirmed send. A 409 keeps it (tested)
+- [x] An unconfirmed send to an agent that turns out not to exist (404 on load) is dropped (tested)
 - [ ] Interrupts (`POST /agents/{id}/interrupts`), resumes, inbox changes, pins, titles and roles use idempotent writes
 - [ ] Agent deletion uses the same retry policy but sends no `Idempotency-Key`, relying on DELETE being idempotent (tested). README says that writes reuse idempotency keys
 - [ ] Provider, plugin and connection writes (`PUT`/`DELETE /providers/…`, `/plugins/…`, `/connections/…/credential`, previews, OAuth starts and callbacks) are sent once, without an idempotency key or automatic retry. README does not mention this exception
@@ -162,7 +162,7 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 
 ## New agent
 
-- [ ] The new-agent page shows the selected role's title and description, the role's parameter fields, and the composer below them — Android: the role title, description and parameter fields are done (screenshot); `NewAgentContent` has a `composer` slot below them that is still empty until the composer is built
+- [x] The new-agent page shows the selected role's title and description, the role's parameter fields, and the composer below them (screenshot)
 - [x] Roles come from `GET /roles`. Roles that are hidden or have an `error` are not offered. Role titles are taken from every listed role, hidden ones included — Android: `Roles.list` and `RoleList.Loaded.offered` (tested)
 - [x] While roles load, the page shows “Loading roles…”. A failure shows “Could not load roles.” with **Retry**, and an empty list shows “No roles available.” — Android: Retry reads the roles again (tested); all three states (screenshot)
 - [x] The initially selected role is the last role used to create an agent, if it is still offered, or else the first role — Android: kept per server address in app-private preferences (tested). Remembering it after a create is the composer's: it calls `NewAgentViewModel.created(role)`
@@ -177,9 +177,9 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 - [x] Each role keeps its own parameter form during the session, so switching roles and back keeps the values entered — Android: forms live in `NewAgentViewModel`, which survives configuration changes, for as long as the session (tested)
 - [ ] Saving or deleting a role refreshes the role list and discards that role's form — Android: no role editor yet. A role's form is already rebuilt when its listed parameters change
 - [ ] **New agent with this role** on a role page selects the role and opens the new-agent page — Android: no role pages yet
-- [ ] Sending without a selected role focuses the role picker instead of sending — Android: needs the composer. `NewAgentViewModel.newAgent()` returns `NoRole` for it
-- [ ] Parameter values that fail to read block the send and report the first field with a problem — Android: needs the composer. `newAgent()` returns `Invalid` with the message, and the field shows the problem and takes focus (tested)
-- [ ] On a successful create, the app remembers the role and opens the new agent at `#agent/<id>` — Android: navigates to it, replacing the new-agent destination in the back stack; needs the composer
+- [ ] Sending without a selected role focuses the role picker instead of sending — Android status: a role is always selected once roles have loaded, and send stays disabled until then; the composer still focuses the role button if `newAgent()` returns `NoRole`. Not under test.
+- [x] Parameter values that fail to read block the send and report the first field with a problem — Android: `newAgent()` returns `Invalid`, the composer sends nothing (tested), and the field shows the problem and takes focus (tested)
+- [ ] On a successful create, the app remembers the role and opens the new agent at `#agent/<id>` — Android: navigates to it, replacing the new-agent destination in the back stack, and the new agent's composer takes focus if the new-agent one had it — Android status: the composer reports the created agent and its role (tested); remembering the role and the navigation are not under test and need a check on a phone.
 
 ### Parameter controls from schema
 
@@ -216,7 +216,7 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 
 - [x] Opening an agent already known to be deleted shows “This agent was deleted.” (tested, screenshot)
 - [x] A 404 while loading shows “This agent could not be found.”, or “This agent was deleted.” if it is among the deleted IDs. Other failures show “Could not load this conversation.”. Both have **Retry**, except the deleted case (tested, screenshot) — Android: in place of the conversation
-- [ ] The composer stays in place while a conversation loads and cannot be used until Fleet says whether the agent takes messages
+- [ ] The composer stays in place while a conversation loads and cannot be used until Fleet says whether the agent takes messages — Android status: the field is disabled until the agent's metadata or summary is known, and send until the conversation has loaded; not under test.
 - [ ] The header shows the agent's title as soon as it is known, falling back to “Agent · <last 6 digits of ID>” — Android: the window or task title is “<title> · Fleet” where that applies — Android status: the title is the newer of the collection summary and the agent's own metadata; the window title is not set.
 - [ ] **Trace** in the header appears once the agent's metadata is known and shows whether it is on
 - [x] A conversation with nothing to show (no events, pending messages, work, background calls or stall) says “No messages yet” (tested, screenshot) — Android: a stall counts while the agent's activity reports one, until the stall notice exists
@@ -299,7 +299,7 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 - [ ] Scrolling up by more than 1 px stops following. Coming within 2 px of the end resumes it — Android status: done through nested scrolling; needs a check on a phone.
 - [ ] Opening a Trace row stops following and any glide
 - [ ] The latest button (“Scroll to latest”) shows when the view is more than 80 px from the end, and glides to the end and resumes following — Android status: a small floating button 80 dp from the end (screenshot); the glide needs a check on a phone.
-- [ ] Sending a message glides to the end and resumes following
+- [ ] Sending a message glides to the end and resumes following — Android status: a send that starts asks the chat to glide to its end and follow; needs a check on a phone.
 - [ ] When the keyboard or composer resizes the view, a following view stays pinned to the end without animation — Android: IME insets with `imePadding`, and no jump while the keyboard animates — Android status: a resized following view jumps to its end; waits for the composer to be checked.
 - [ ] With reduced motion, glides become instant jumps — Android status: glides follow the animator duration scale, and a scale of 0 jumps; needs a check on a phone.
 
@@ -313,63 +313,63 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 
 ## Composer
 
-- [ ] The composer is a multi-line field with a 200,000 character limit. Its placeholder is “Describe your task…” on the new-agent page and “Send a message…” in an agent
-- [ ] Drafts are saved per agent (and for the new-agent page) on every change and when the app goes to the background, and are kept across restarts — Android: in app-private storage, written off the main thread
-- [ ] An emptied draft is removed
-- [ ] A draft is restored when its agent is opened
-- [ ] Subagents have no composer, and their drafts are neither shown nor saved
-- [ ] A deleted agent's draft is removed
-- [ ] The composer shows the agent's role as a link to its role page — Android: a chip or text button
-- [ ] Sending trims the text. Text, images or both may be sent, so image-only messages work
-- [ ] Sending is blocked while another send is in progress, while uploads are unfinished, in a subagent, or before the agent has loaded
-- [ ] A new agent is created with `POST /agents` and `{id, role, parameters, title, message: {id, mode, content}}`. The title is the first message on one line: whitespace and control characters collapse to single spaces, the line is trimmed, and it is cut to 100 characters (code points). It falls back to “Image” for an image-only message and “Message” otherwise (tested)
-- [ ] A message to an existing agent is sent with `POST /agents/{id}/messages` and `{id, mode, content}`, where the content is a text block followed by image blocks
-- [ ] On success, the draft is cleared only if it still holds the sent text, the attachments that were sent are removed, and the unconfirmed send is cleared
-- [ ] On failure the composer shows “<error message> Your draft is kept.” with **Retry**. Nothing is shown if the agent has been deleted in the meantime
-- [ ] Short messages appear as one at a time at the composer, with a dismiss button (“Dismiss notification”). They hide after 6.5 s, or 12 s when they have an action, and any about a deleted agent are removed — Android: a Snackbar with matching durations
+- [x] The composer is a multi-line field with a 200,000 character limit. Its placeholder is “Describe your task…” on the new-agent page and “Send a message…” in an agent (screenshot) — Android: up to eight lines, then it scrolls
+- [x] Drafts are saved per agent (and for the new-agent page) on every change and when the app goes to the background, and are kept across restarts — Android: in app-private storage, written off the main thread (tested: every change is saved, so going to the background loses nothing)
+- [x] An emptied draft is removed (tested)
+- [x] A draft is restored when its agent is opened (tested: a new process reads drafts back)
+- [ ] Subagents have no composer, and their drafts are neither shown nor saved — Android status: the agent screen shows no composer for a subagent, so no draft is made; not under test.
+- [x] A deleted agent's draft is removed (tested)
+- [ ] The composer shows the agent's role as a link to its role page — Android: a chip or text button — Android status: the role's title is shown as a label beside the composer's actions (screenshot); it links nowhere until role pages exist.
+- [x] Sending trims the text. Text, images or both may be sent, so image-only messages work (tested, and against the sandbox)
+- [x] Sending is blocked while another send is in progress, while uploads are unfinished, in a subagent, or before the agent has loaded (tested) — Android: a subagent has no composer, and send is disabled until the conversation has loaded
+- [x] A new agent is created with `POST /agents` and `{id, role, parameters, title, message: {id, mode, content}}`. The title is the first message on one line: whitespace and control characters collapse to single spaces, the line is trimmed, and it is cut to 100 characters (code points). It falls back to “Image” for an image-only message and “Message” otherwise (tested)
+- [x] A message to an existing agent is sent with `POST /agents/{id}/messages` and `{id, mode, content}`, where the content is a text block followed by image blocks (tested)
+- [x] On success, the draft is cleared only if it still holds the sent text, the attachments that were sent are removed, and the unconfirmed send is cleared (tested)
+- [x] On failure the composer shows “<error message> Your draft is kept.” with **Retry**. Nothing is shown if the agent has been deleted in the meantime (tested, screenshot) — Android: a snackbar. Network failures read “Could not reach Fleet.” or “Fleet did not answer in time.”
+- [x] Short messages appear as one at a time at the composer, with a dismiss button (“Dismiss notification”). They hide after 6.5 s, or 12 s when they have an action, and any about a deleted agent are removed — Android: a Snackbar with matching durations (tested, screenshot) — Android: floating above the composer, and longer when accessibility settings ask for more time
 
 ### Keyboard
 
-- [ ] Ctrl/⌘ Enter sends
-- [ ] Alt Enter queues for the next turn (when queueing is available)
-- [ ] Enter sends with a fine pointer and inserts a newline on touch devices. Shift Enter always inserts a newline. Nothing is sent while an IME is composing — Android: the soft keyboard's Enter inserts a newline. Hardware-keyboard Enter sends
-- [ ] Pressing send keeps the on-screen keyboard open when the composer had focus
+- [x] Ctrl/⌘ Enter sends (tested)
+- [x] Alt Enter queues for the next turn (when queueing is available) (tested) — Android: otherwise it sends
+- [x] Enter sends with a fine pointer and inserts a newline on touch devices. Shift Enter always inserts a newline. Nothing is sent while an IME is composing — Android: the soft keyboard's Enter inserts a newline. Hardware-keyboard Enter sends (tested) — Android: telling a hardware keyboard from the on-screen one needs a check on a phone
+- [ ] Pressing send keeps the on-screen keyboard open when the composer had focus — Android status: sending never disables the field or takes its focus, and a created agent's composer takes focus; needs a check on a phone.
 
 ### Steering, queueing and interrupting
 
-- [ ] A message sent while the agent works steers the current turn (`mode: "steer"`). A plain send uses steer
-- [ ] While the agent is interruptible and the message can be sent, a clock button beside send (“Queue for the next turn (Alt Enter)”) sends with `mode: "queue"`
-- [ ] Holding the send button for 400 ms (canceled by moving more than 10 px) opens a delivery menu with **Steer** (“Join the current turn”) and **Queue** (“Send after this turn”). The menu can be chosen by sliding onto an option and releasing, or by releasing and then tapping — Android: long-press on send, with a short haptic tick (web vibrates for 10 ms)
-- [ ] Right-clicking send, or pressing the context-menu key, opens the same menu — Android: long-press, and the context-menu key or Shift+F10 on hardware keyboards
-- [ ] Send describes itself as “Send now. Hold for steer or queue.” while the choice is available — Android: in its content description and with an accessibility custom action for each option
-- [ ] Escape or a tap outside closes the delivery menu, and focus returns to the composer if it had focus
-- [ ] Queued messages stack above the composer as single lines with a clock, showing up to 400 characters of text, and “1 image” or “N images” and “1 attachment” or “N attachments” for other blocks, until their turn starts
-- [ ] With an empty composer, no attachments and an interruptible agent (an active turn or a pending synchronous tool call), send becomes **Interrupt agent** with a stop icon (tested)
-- [ ] Interrupt shows “Interrupting…” and is disabled while an interrupt is pending, whether from this client or from activity. Typing switches back to send, and clearing the field switches back to interrupt (tested)
-- [ ] A pending interrupt does not block sending content (tested)
-- [ ] Interrupting sends `POST /agents/{id}/interrupts` with `{"include_async_tool_calls": false}`, which leaves async calls running. A failure shows its message
-- [ ] Send is disabled with no content, while sending or while uploads are pending. Images make the composer send rather than interrupt, even while they upload (tested)
+- [x] A message sent while the agent works steers the current turn (`mode: "steer"`). A plain send uses steer (tested, and against the sandbox)
+- [x] While the agent is interruptible and the message can be sent, a clock button beside send (“Queue for the next turn (Alt Enter)”) sends with `mode: "queue"` (screenshot, and queueing against the sandbox) — Android: a tonal icon button labeled “Queue for the next turn”
+- [ ] Holding the send button for 400 ms (canceled by moving more than 10 px) opens a delivery menu with **Steer** (“Join the current turn”) and **Queue** (“Send after this turn”). The menu can be chosen by sliding onto an option and releasing, or by releasing and then tapping — Android: long-press on send, with a short haptic tick (web vibrates for 10 ms) — Android status: done with the platform's long-press timeout and touch slop, a long-press haptic, and slide-and-release onto an option; the menu (screenshot) needs a check on a phone.
+- [ ] Right-clicking send, or pressing the context-menu key, opens the same menu — Android: long-press, and the context-menu key or Shift+F10 on hardware keyboards — Android status: done; needs a check with a mouse and a keyboard.
+- [x] Send describes itself as “Send now. Hold for steer or queue.” while the choice is available — Android: in its content description and with an accessibility custom action for each option (tested)
+- [ ] Escape or a tap outside closes the delivery menu, and focus returns to the composer if it had focus — Android status: Escape, back and a tap outside close it; a menu opened by touch does not take focus, so the keyboard stays up. Needs a check on a phone.
+- [x] Queued messages stack above the composer as single lines with a clock, showing up to 400 characters of text, and “1 image” or “N images” and “1 attachment” or “N attachments” for other blocks, until their turn starts (tested, screenshot)
+- [x] With an empty composer, no attachments and an interruptible agent (an active turn or a pending synchronous tool call), send becomes **Interrupt agent** with a stop icon (tested, screenshot)
+- [x] Interrupt shows “Interrupting…” and is disabled while an interrupt is pending, whether from this client or from activity. Typing switches back to send, and clearing the field switches back to interrupt (tested, screenshot)
+- [x] A pending interrupt does not block sending content (tested)
+- [x] Interrupting sends `POST /agents/{id}/interrupts` with `{"include_async_tool_calls": false}`, which leaves async calls running. A failure shows its message (tested, and against the sandbox)
+- [x] Send is disabled with no content, while sending or while uploads are pending. Images make the composer send rather than interrupt, even while they upload (tested)
 
 ### Image attachments
 
-- [ ] Images can be attached with a button (“Attach images”), by pasting, or by dropping onto the composer — Android: the system photo picker, pasting image content from the clipboard or keyboard (rich content receiver), drag and drop on large screens, and images shared to the app (opening the new-agent page)
-- [ ] Only PNG, JPEG, GIF and WebP are accepted: “Attach a PNG, JPEG, GIF, or WebP image.” (tested)
-- [ ] Each image must be between 1 byte and 10 MiB: “Images must be between 1 byte and 10 MiB.” (tested)
-- [ ] A message can have at most 20 images (“You can attach up to 20 images.”) and 40 MiB in total (“Images can total up to 40 MiB per message.”)
-- [ ] Two uploads run at a time, and the rest queue
-- [ ] An upload creates `POST /uploads` with `{id, media_type, size}`, reads the accepted offset with `HEAD /uploads/{id}`, sends 1 MiB `PATCH` chunks with `Content-Type: application/offset+octet-stream` and `Upload-Offset`, then calls `POST /uploads/{id}/complete` and gets a `blob_id`
-- [ ] Each upload request times out after 30 s
-- [ ] An upload tries 3 times. Retries happen after network errors, 5xx and 409. They resume from the server's accepted offset (from `HEAD`) and keep the same upload ID, so lost acknowledgements and an uncertain completion do not resend bytes (tested)
-- [ ] An `Upload-Offset` that is missing, not a whole number or larger than the file fails the upload with “The server returned an invalid upload offset.”. A chunk that is not fully accepted fails with “The server did not accept the complete chunk.”
-- [ ] Validation failures (4xx other than 409) are not retried (tested)
-- [ ] An invalid `blob_id` from completion fails the upload
-- [ ] Each tile shows a preview and “Uploading N%” while uploading, the error when the upload failed, or the image's name once ready
-- [ ] A failed tile has **Retry** (the same upload resumes) and every tile has a remove button (“Remove <name>”)
-- [ ] Removing an image cancels its upload and sends `DELETE /uploads/{id}` (tested)
-- [ ] Attaching and the attachment tiles are disabled while sending
-- [ ] Completed image references (type, blob ID, name, size) are saved with the draft and survive restarts. Image bytes are never written to storage — Android: keep only references. Unfinished uploads keep their source only while the app process lives, or by URI permission
-- [ ] Restored references show as ready, using the server's copy
-- [ ] A deleted agent's saved images are forgotten and their uploads canceled
+- [ ] Images can be attached with a button (“Attach images”), by pasting, or by dropping onto the composer — Android: the system photo picker, pasting image content from the clipboard or keyboard (rich content receiver), drag and drop on large screens, and images shared to the app (opening the new-agent page) — Android status: all four are done, with images read as streams through the content resolver; none can run without a device, so each needs a check on a phone.
+- [x] Only PNG, JPEG, GIF and WebP are accepted: “Attach a PNG, JPEG, GIF, or WebP image.” (tested)
+- [x] Each image must be between 1 byte and 10 MiB: “Images must be between 1 byte and 10 MiB.” (tested)
+- [x] A message can have at most 20 images (“You can attach up to 20 images.”) and 40 MiB in total (“Images can total up to 40 MiB per message.”) (tested)
+- [x] Two uploads run at a time, and the rest queue (tested)
+- [x] An upload creates `POST /uploads` with `{id, media_type, size}`, reads the accepted offset with `HEAD /uploads/{id}`, sends 1 MiB `PATCH` chunks with `Content-Type: application/offset+octet-stream` and `Upload-Offset`, then calls `POST /uploads/{id}/complete` and gets a `blob_id` (tested against a local server, and against the sandbox)
+- [ ] Each upload request times out after 30 s — Android status: each request has a 30 s call timeout; not under test.
+- [x] An upload tries 3 times. Retries happen after network errors, 5xx and 409. They resume from the server's accepted offset (from `HEAD`) and keep the same upload ID, so lost acknowledgements and an uncertain completion do not resend bytes (tested)
+- [x] An `Upload-Offset` that is missing, not a whole number or larger than the file fails the upload with “The server returned an invalid upload offset.”. A chunk that is not fully accepted fails with “The server did not accept the complete chunk.” (tested)
+- [x] Validation failures (4xx other than 409) are not retried (tested)
+- [x] An invalid `blob_id` from completion fails the upload (tested)
+- [x] Each tile shows a preview and “Uploading N%” while uploading, the error when the upload failed, or the image's name once ready (screenshot) — Android: a system thumbnail of the picked file, or Fleet's copy for a restored image
+- [x] A failed tile has **Retry** (the same upload resumes) and every tile has a remove button (“Remove <name>”) (tested, screenshot)
+- [x] Removing an image cancels its upload and sends `DELETE /uploads/{id}` (tested)
+- [ ] Attaching and the attachment tiles are disabled while sending — Android status: done; not under test.
+- [x] Completed image references (type, blob ID, name, size) are saved with the draft and survive restarts. Image bytes are never written to storage — Android: keep only references. Unfinished uploads keep their source only while the app process lives, or by URI permission (tested)
+- [x] Restored references show as ready, using the server's copy (tested)
+- [x] A deleted agent's saved images are forgotten and their uploads canceled (tested)
 
 ## Trace
 
@@ -855,8 +855,8 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 
 - [ ] Ctrl/⌘ Shift O starts a new agent — Android: Ctrl+Shift+O on hardware keyboards
 - [ ] Ctrl/⌘ B shows or hides the list — Android: Ctrl+B on expanded layouts. On compact layouts it goes back to or forward from the list
-- [ ] Ctrl/⌘ Enter sends a message
-- [ ] Alt Enter queues for the next turn
+- [x] Ctrl/⌘ Enter sends a message (tested) — Android: Ctrl+Enter, or plain Enter, on a hardware keyboard
+- [x] Alt Enter queues for the next turn (tested)
 - [ ] Escape closes the open dialog or menu first, then the drawer — Android: Escape and the back key follow the same order
 - [ ] Settings lists these shortcuts: “New agent”, “Show or hide the sidebar”, “Send a message” and “Queue for the next turn” — Android: also register them with the Keyboard Shortcuts Helper (Meta+/)
 - [ ] Tab stays within the open drawer on phones — Android: Compose focus handling, so focus does not leave the visible pane
@@ -888,7 +888,7 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 - [ ] A **New agent** launcher shortcut opens the new-agent page — Android: a static app shortcut
 - [ ] The app opens full screen, follows the device appearance and leaves room for system bars and cutouts — Android: edge-to-edge with correct insets
 - [ ] Scroll areas keep overscroll effects to themselves and do not trigger pull-to-refresh — Android: the platform's stretch overscroll on each scrolling container only
-- [ ] Drafts and unconfirmed sends survive app updates, and updates never replay writes
+- [x] Drafts and unconfirmed sends survive app updates, and updates never replay writes — Android: they live in app-private files, which updates keep, and are only sent again by the user (tested: a new process sends nothing by itself)
 
 ## Not applicable
 
