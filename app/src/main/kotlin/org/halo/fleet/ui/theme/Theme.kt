@@ -3,13 +3,17 @@ package org.halo.fleet.ui.theme
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 
-/** Material You colors from the wallpaper, following the system's dark setting. */
+/**
+ * Material 3 Expressive with Material You colors from the wallpaper,
+ * following the system's dark setting.
+ */
 @Composable
 fun FleetTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
     val context = LocalContext.current
@@ -21,5 +25,5 @@ fun FleetTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable 
 
 @Composable
 fun FleetTheme(colorScheme: ColorScheme, content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = colorScheme, content = content)
+    MaterialTheme(colorScheme = colorScheme, motionScheme = MotionScheme.expressive(), content = content)
 }
