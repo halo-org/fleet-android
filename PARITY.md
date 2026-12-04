@@ -1,0 +1,911 @@
+# Parity with Fleet Web
+
+Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the Android app must have. An item is checked only when it is implemented, tested where it can be tested (unit or screenshot test), and verified on a build. The Android note after an item explains how the app adapts it. Where Fleet Web's README and its code disagree, the code wins, and the item says so. Quoted strings are Fleet Web's wording and should be kept unless a note says otherwise.
+
+## Sign-in and session
+
+- [ ] A sign-in screen titled “Sign in to Fleet” asks for the admin token in a password field and has a **Sign in** button — Android: it also asks for the Fleet API base URL. The token is sent as `Authorization: Bearer` on every request, with no cookie session and no `POST /session`
+- [ ] A rejected token (401) shows “That token is not valid.” — Android: check it with an authenticated read such as `GET /roles` before saving
+- [ ] Any other sign-in failure, including a network error, shows “Could not sign in. Try again.”
+- [ ] A successful sign-in opens the app at its start (the new-agent page)
+- [ ] The server address must be HTTPS. Cleartext HTTP is allowed only after an explicit choice and only for a local address — Android: this is required by the Android brief, not by Fleet Web
+- [ ] The token and server address survive restarts — Android: the token is encrypted with an Android Keystore key and never logged or put in backups
+- [ ] Any response with HTTP 401 and error code `sign_in_required` returns to the sign-in screen
+- [ ] A 401 with any other code, such as `authorization_required` from a provider connection, is shown as an ordinary error and does not sign out (tested in `api.test.mjs`)
+- [ ] A 401 on a subscription goes to sign-in and ends that subscription without retrying
+- [ ] **Sign out** under Settings first turns off notifications for this device (unsubscribe, then `DELETE /notifications/devices/{id}`) and continues even if that fails — Android: it then forgets the stored token and returns to sign-in. There is no `DELETE /session`
+- [ ] Signing out leaves local drafts, draft image references and the unconfirmed send in place (Fleet Web does not clear them) — Android: keep them scoped to the server address they belong to
+
+## Connection, sync and reconnection
+
+### Requests
+
+- [ ] Every request sends `Accept: application/json`, and sends `Content-Type: application/json` when it has a body
+- [ ] Error responses take their message from `error.message` in the JSON body, or fall back to “Request failed (<status>).”, and keep the status and `error.code`
+- [ ] An empty successful body (such as 201 or 204) reads as no data rather than as an error (tested)
+- [ ] Every read records the response's `Read-Revision` header with its data
+- [ ] Reads time out after 15 s
+- [ ] IDs the client creates (agent IDs, message IDs, upload IDs, notification device IDs) are random 128-bit numbers written in decimal
+- [ ] Cursors, revisions and versions are compared as arbitrary-precision integers, never as floating-point numbers (tested with 39-digit values)
+
+### Server-Sent Events framing
+
+- [ ] SSE lines may end in `\r\n`, `\n` or `\r`. A `\r` at the end of a chunk waits for the next chunk before the line is ended (tested with input fed one character at a time)
+- [ ] Lines that start with `:` are comments, such as heartbeats, and are ignored
+- [ ] `field: value` drops a single leading space from the value. A line without a colon is a field with an empty value
+- [ ] Several `data` lines are joined with `\n`, and preview text keeps its leading spaces and trailing newlines (tested)
+- [ ] `event` sets the event type, which defaults to `message`. `id` sets the event ID unless the value contains NUL
+- [ ] A blank line sends the event only when it has data, then resets the type and ID
+- [ ] An event cut off at the end of a stream is never sent, so a partial revision batch is never applied (tested)
+- [ ] The resume point advances only after an event with an `id` has been handled
+
+### Resumable subscriptions
+
+- [ ] A subscription asks for `Accept: text/event-stream` and sends `Last-Event-ID` with the last applied revision when there is one
+- [ ] A successful response that is not `text/event-stream` counts as a failed connection and is retried
+- [ ] Each reconnect resumes from the last event ID received, not from the revision it first started at (tested)
+- [ ] Reconnection waits 500 ms first, doubles the wait after each failure up to 15 s, and goes back to 500 ms once a stream connects
+- [ ] A stream that receives no bytes for 45 s, heartbeats included, is dropped and reconnected (tested: a heartbeat at 30 s pushes the timeout back)
+- [ ] A subscription reconnects at once when the app returns to the foreground (tested) — Android: on the lifecycle ON_START of the screen that owns it
+- [ ] A subscription reconnects at once when the device regains network — Android: use the ConnectivityManager network callback
+- [ ] HTTP 400, 404 or 410 on a subscription is a reset: the client stops retrying and reports the status to whoever owns the subscription (tested with 404)
+- [ ] Cancelling a subscription, for example by navigating away, stops it and its retry timer straight away — Android: tie it to a coroutine scope that is cancelled with the screen or ViewModel
+
+### Read revisions and merging
+
+- [ ] Each resource map keeps a revision for every record and a floor. A snapshot sets the floor to its revision, and an update at or below the floor is ignored, so a replayed update cannot bring back a resource that the snapshot no longer has (tested)
+- [ ] An update older than a record's own revision is ignored. Deletions are kept as tombstones with their revision
+- [ ] The agent collection merges list pages by each summary's `version`, so an older page cannot replace a newer update (tested)
+- [ ] A collection update merges `agents` and applies `removed` as tombstones at that revision
+- [ ] Deleted agent IDs are kept for the whole session and are never shown again, even if a later page, update or rebuilt list includes them (tested)
+- [ ] A summary whose `parent.agent` was deleted is itself treated as deleted, so late subagent summaries do not appear (tested)
+- [ ] Deleting an agent locally removes its known subagents recursively, and reports only the IDs that were newly removed (tested)
+- [ ] Conversation events merge by cursor. A history page records the range it covers (from its oldest cursor up to the cursor it was loaded before) with its read revision, and an update older than that page for an event inside the range is ignored. Later edits and deletions are kept (tested)
+- [ ] An event with `status: "deleted"` removes that event
+- [ ] Agent metadata (`agent`) and `activity` are each replaced only by an update whose revision is at least the one already held (tested)
+- [ ] Pending messages and pending tool calls are snapshot maps. A record whose status is no longer `pending` is removed (tested)
+- [ ] A message stops being pending once an `input` event with its `message_id` is loaded, even if the message update has not arrived yet (tested)
+- [ ] Pending messages are ordered by `position`
+- [ ] Metadata from the collection and from the agent's own stream is reconciled by `metadata_version`, not by collection version or read revision (tested)
+- [ ] An explicit `title: null` with a newer metadata version clears the title (tested)
+- [ ] Activity can arrive before metadata during start-up without being lost (tested)
+- [ ] Preview text never enters the durable event store (tested)
+
+### Agent collection
+
+- [ ] The list loads `GET /agents?inbox=unsettled&direction=backward&limit=100` and then follows `next` with `&from=<next>` until every unsettled page has loaded
+- [ ] The collection subscription `/agents/subscription` starts after the first page, from the first page's revision, and handles only `update` events
+- [ ] When the list is rebuilt (on reconnect or retry), the deleted IDs are kept and the subscription resumes from the last applied collection revision, so deletions made in the meantime are learned
+- [ ] A reset of the collection subscription (400/404/410) reloads the list from scratch without resuming
+- [ ] A failure while loading list pages retries the whole list after 5 s
+- [ ] Collection updates re-render the open conversation when Trace is open or the agent is stalled, because subagent summaries feed both
+
+### Conversation streams
+
+- [ ] Opening an agent reads `GET /agents/{id}`, `/events?direction=backward&limit=100`, `/messages`, `/activity` and `/tool-calls` in parallel
+- [ ] The agent subscription `/agents/{id}/subscription` starts after the smallest of those five read revisions and handles `update` events
+- [ ] The preview subscription `/agents/{id}/preview/subscription` starts without `Last-Event-ID` and handles `preview`, `preview_block` and `preview_text`
+- [ ] When the preview stream goes offline, the preview is cleared
+- [ ] A 404 reset of the agent subscription means the agent was deleted: its tree is removed locally and the view leaves it
+- [ ] Any other reset of the agent subscription reloads the conversation from scratch
+- [ ] At most three subscriptions are open: the collection stream always, plus the open agent's state and preview streams. Navigating away cancels the agent's two streams
+- [ ] Subagent child pages (`GET /agents?parent={id}&limit=100&from=…`) merge into the same collection by summary version
+
+### Connection status
+
+- [ ] The connection counts as live only when the collection stream is live and, once a conversation has loaded, its state stream is live too
+- [ ] A device that reports no network counts as down even while streams look open (tested)
+- [ ] An interruption shorter than 4 s shows nothing (tested)
+- [ ] From 4 s the status reads “Reconnecting…”, or “Connecting…” if the app has never connected (tested)
+- [ ] From 15 s it reads “Can’t reach Fleet. Retrying…” (tested). README disagrees: it says “Can’t reach Fleet” with Retry
+- [ ] At 15 s and beyond, a **Retry now** button appears only while the collection stream is not live. It reconnects the list and reloads the open conversation if that has not loaded
+- [ ] Without network, once the 4 s grace period ends the status reads “You’re offline. Waiting for network…” (tested). README calls it “You’re offline”
+- [ ] Repeated reconnect attempts do not restart the timing of an outage that is still going on (tested)
+- [ ] Returning to the foreground, or regaining network, starts a new 4 s grace period (tested)
+- [ ] The status is a small pill below the header. Quiet stages show a spinner and alert stages show a dot
+- [ ] When the status clears after a problem was shown, screen readers hear “Reconnected” once — Android: an accessibility announcement or polite live region
+- [ ] On a phone, while the drawer is open the pill moves into the drawer below its header — Android: on phone layouts, show it on whichever screen is visible, including the agent list
+- [ ] Errors that need the user, such as a conversation failing to load, show at once in the same place and replace connection messages
+- [ ] A conversation that is still loading after 1 s shows “Loading…”. This gives way to the lost and offline messages
+- [ ] If the status's button had focus and disappears, focus moves to a nearby control
+
+## Writes
+
+- [ ] Each write is prepared once with a random `Idempotency-Key`. Retries reuse the same key, method, path, body and preconditions (tested)
+- [ ] Updates send `If-Match: "<version>"` and creates send `If-None-Match: *` where the API requires them
+- [ ] A write tries up to 3 times, with a 20 s timeout per try and waits of 400 ms and then 800 ms. A response below 500 is not retried
+- [ ] A request that failed with no response, or with a 5xx, is uncertain: the client keeps the exact operation so a manual retry repeats it, and never treats it as rejected
+- [ ] A 4xx response is certain: the operation is dropped and a new attempt gets a new key
+- [ ] The latest unconfirmed send (new agent or message) is stored with its fingerprint, agent ID and exact operation, and survives restarts — Android: in app-private storage, written before the request starts
+- [ ] Retrying the unconfirmed send repeats it with the same IDs and key, so Fleet cannot create a duplicate
+- [ ] A plain send (with no delivery choice) retries the unconfirmed send in its original mode
+- [ ] Sending a different message while one is unconfirmed is blocked with “An earlier send is still unconfirmed. Retry it before sending a different message.” and a **Restore** action
+- [ ] **Restore** puts back the unconfirmed message's text and images (and, for a new agent, its role and parameters) and opens the agent or new-agent page it belongs to
+- [ ] A send that fails with a 4xx other than 409 clears the unconfirmed send. A 409 keeps it
+- [ ] An unconfirmed send to an agent that turns out not to exist (404 on load) is dropped
+- [ ] Interrupts (`POST /agents/{id}/interrupts`), resumes, inbox changes, pins, titles and roles use idempotent writes
+- [ ] Agent deletion uses the same retry policy but sends no `Idempotency-Key`, relying on DELETE being idempotent (tested). README says that writes reuse idempotency keys
+- [ ] Provider, plugin and connection writes (`PUT`/`DELETE /providers/…`, `/plugins/…`, `/connections/…/credential`, previews, OAuth starts and callbacks) are sent once, without an idempotency key or automatic retry. README does not mention this exception
+- [ ] Writes are never replayed automatically after an app restart or update. Only the user can retry them
+
+## Agent list
+
+- [ ] The agent list shows root agents only. Subagents never appear in any section or among the pins, including when they arrive through live updates (tested) — Android: the list pane of a list-detail layout. It sits beside the conversation on wide screens and is a separate screen on phones
+- [ ] Pinned agents are shown first, then a divider, then the Ready agents
+- [ ] An agent is pinned when `pinned` is not null and its inbox is `pending` or `busy`. Pins are ordered by their `pinned` value, then by ID (tested)
+- [ ] A snoozed or settled pin leaves the pins, and a snoozed pin returns to the top when it wakes (tested)
+- [ ] Pins are hidden while another section is being shown
+- [ ] **Working**, **Snoozed** and **Settled** sit at the foot of the list in a fixed order. Working and Snoozed show their counts and Settled has no count
+- [ ] Choosing a section lists its agents instead of the Ready ones and marks the section as selected. Choosing it again returns to Ready. The section buttons never move
+- [ ] Each visit starts with Ready — Android: each app launch
+- [ ] Within a section, agents are ordered by the second part of `position` (`<inbox>:<order>:<id>`), then by ID: descending for Ready, Working and Settled, and ascending for Snoozed
+- [ ] Stalled roots that need attention move to the top of Ready from whichever section they are in, newest `since` first then by ID descending, and return to their section once the stall clears. Pinned stalled agents stay among the pins (tested)
+- [ ] The Ready empty state says nothing while agents are pinned, while unsettled pages are still loading, or while there are no unsettled agents and Settled has not loaded
+- [ ] Once everything has loaded, an empty Ready list says “Nothing waiting for you”, or “No agents yet” when there are no root agents at all, settled ones included
+- [ ] When no unsettled agents exist, the first Settled page is loaded automatically to decide between those two texts. README says that Settled loads only when first listed
+- [ ] Empty sections say “No working agents”, “No snoozed agents” and “No settled agents”. Settled says “Loading…” while it loads
+- [ ] Settled agents load when Settled is first shown, with `GET /agents?inbox=settled&direction=backward&limit=100`. **Load more** fetches the next page and is disabled while loading
+- [ ] A failed Settled load shows “Could not load settled agents.” with **Retry**
+- [ ] Each row shows the agent's title on the first line, with the time beside it. The second line has a state dot and then, in order of priority: “Stalled”, “Waiting until <time>”, “Interrupting…” while an interrupt is pending, or the role's title
+- [ ] The time is how long the agent has been in its state (`since`), or how long until it wakes (`until`) when snoozed
+- [ ] Relative times read “now” under a minute, then `Nm`, `Nh` (under 24 h) and `Nd`. Future times read `in Nm`, `in Nh` and `in Nd`, rounded up
+- [ ] The full local date and time of a row's timestamp is available — Android: in the row's content description or a long-press tooltip
+- [ ] Relative times and deadline days refresh every 60 s, including the change of day at midnight
+- [ ] The state dot's color reflects the inbox state (pending, busy, snoozed, settled) or stalled
+- [ ] The open agent's row is marked as current — Android: selected state in the list pane, and the selected semantics
+- [ ] Rows are keyed by agent ID, so focus and scroll position survive updates
+- [ ] If a focused row moves to a section that is not showing, focus moves to that section's button
+- [ ] While any agent is marked stalled, the control that shows the list gets a red dot and reads “Open sidebar, N stalled” — Android: a badge on the navigation affordance when the list pane is hidden, with a content description that gives the count
+- [ ] The list can be hidden on large screens with Ctrl/⌘ B, and that choice is kept across launches — Android: a hide-list-pane control on expanded layouts, with the shortcut on hardware keyboards
+- [ ] Settings and New agent are reachable from the list — Android: from the list pane's top bar or a FAB
+- [ ] An agent deleted here or elsewhere leaves the list at once and never comes back (tested)
+
+## New agent
+
+- [ ] The new-agent page shows the selected role's title and description, the role's parameter fields, and the composer below them
+- [ ] Roles come from `GET /roles`. Roles that are hidden or have an `error` are not offered. Role titles are taken from every listed role, hidden ones included
+- [ ] While roles load, the page shows “Loading roles…”. A failure shows “Could not load roles.” with **Retry**, and an empty list shows “No roles available.”
+- [ ] The initially selected role is the last role used to create an agent, if it is still offered, or else the first role
+- [ ] The role button reads “Change role: <title>” for assistive technology and opens a role chooser titled “Choose a role” — Android: a modal bottom sheet on phones and a dialog on larger screens
+- [ ] The chooser sorts roles by title (or by name when there is no title), using locale order
+- [ ] Each option shows its title, its name too when the title differs from the name ignoring case, and its description. The selected role is marked with a check
+- [ ] The search field (“Search roles…”) matches every whitespace-separated term, ignoring case, against name, title and description
+- [ ] With no match, the chooser says “No matching roles”
+- [ ] The chooser supports arrow keys, Home, End and Enter (which picks the first or selected match), and typing a character returns to search — Android: with a hardware keyboard
+- [ ] The search field is focused on open only with a fine pointer — Android: do not open the IME automatically on touch devices
+- [ ] Choosing a role closes the chooser, shows that role's parameters and returns focus to the role button
+- [ ] Each role keeps its own parameter form during the session, so switching roles and back keeps the values entered
+- [ ] Saving or deleting a role refreshes the role list and discards that role's form
+- [ ] **New agent with this role** on a role page selects the role and opens the new-agent page
+- [ ] Sending without a selected role focuses the role picker instead of sending
+- [ ] Parameter values that fail to read block the send and report the first field with a problem
+- [ ] On a successful create, the app remembers the role and opens the new agent at `#agent/<id>` — Android: navigates to it, replacing the new-agent destination in the back stack
+
+### Parameter controls from schema
+
+- [ ] A field's label is the definition's `title`, else the schema's `title`, else its name. Its description is the definition's or the schema's `description`
+- [ ] The type is the single type other than `null`. A type that also allows null keeps the control of its type (tested)
+- [ ] A schema with `enum`, or with `oneOf` whose entries all have `const`, is a choice. It uses option titles, or the const as text
+- [ ] A choice has a first option “Default”, or “Default: <title>” when the definition has a default. Picking it leaves the value unset
+- [ ] A saved choice that is no longer among the options is added, shown as JSON
+- [ ] A boolean is a switch. Left unset it shows the default, which is off when the schema gives none, and it always sends what it shows
+- [ ] An array with `uniqueItems` whose items are a choice uses a checkbox for each option, unless the saved value cannot be shown in option order, in which case it uses JSON
+- [ ] An array of strings, integers or numbers (not nullable and not choices) uses a multi-line field with one item per line (“One to a line”). Blank lines are skipped and items are trimmed. A saved list that would not read back unchanged uses JSON
+- [ ] A number line that does not parse fails with “Line N is not a whole number.” or “Line N is not a number.”
+- [ ] An object whose schema names properties and sets `additionalProperties: false` is a group with a field for each property. Required properties come first, and saved keys the schema does not name keep their own fields
+- [ ] An array whose items are such objects is a list of entries, each with its fields, a remove button (“Remove <title> N”), and **Add** (“Add to <title>”)
+- [ ] An object with no `properties` whose `additionalProperties` is such an object is a set of named entries, each with a “Name” field. Missing names fail with “Enter a name.” and repeated names with “This name is used twice.”
+- [ ] Removing an entry renumbers the rest and moves focus to the next entry's remove button, or to **Add** after the last one
+- [ ] A string, integer or number uses a single field. Numbers get a numeric keyboard and honor `minimum`, `maximum` and `multipleOf` (integer step 1). Strings honor `minLength`, `maxLength` and `pattern`
+- [ ] A `writeOnly` string is a password field. The formats `email`, `uri`, `date` and `time` get matching inputs — Android: keyboard types and date and time pickers
+- [ ] A string with a `text/*` `contentMediaType`, or whose saved value or default contains line breaks, uses a multi-line field
+- [ ] An empty field's placeholder is the schema's default when that is a string or number, else “Not set”, or nothing when the field is required
+- [ ] An emptied nullable field sends `null`
+- [ ] Anything else, or a value the control could not show faithfully, uses a JSON field with the placeholder “JSON list”, “JSON object” or “JSON”, and errors “Enter valid JSON.”, “Enter a JSON object.” or “Enter a JSON array.”
+- [ ] When the definition's default would need a different control from the saved value, the field uses JSON
+- [ ] **Reset** (“Reset <title>”) appears only after a change and never on required fields. It returns the field to the default and leaves the value out
+- [ ] Required fields show “Required” while they are missing and fail with “Enter a value.”. A required list may be emptied on purpose
+- [ ] Under each field, a hint says what an empty field stands for: “Role default”, “Default”, “Not set”, “Empty list” or “Empty”
+- [ ] Only fields that were given a value are sent. A saved value that was not edited is sent exactly as it was
+- [ ] A field error is reported once on the field at fault and focuses it. Fields around it only add their names (“<title>: <message>”, and “<list title> N: …” inside entries)
+- [ ] A number field that is not finite fails with “Enter a number.”
+
+## Conversation
+
+### Loading and errors
+
+- [ ] Opening an agent already known to be deleted shows “This agent was deleted.”
+- [ ] A 404 while loading shows “This agent could not be found.”, or “This agent was deleted.” if it is among the deleted IDs. Other failures show “Could not load this conversation.”. Both have **Retry**, except the deleted case
+- [ ] The composer stays in place while a conversation loads and cannot be used until Fleet says whether the agent takes messages
+- [ ] The header shows the agent's title as soon as it is known, falling back to “Agent · <last 6 digits of ID>” — Android: the window or task title is “<title> · Fleet” where that applies
+- [ ] **Trace** in the header appears once the agent's metadata is known and shows whether it is on
+- [ ] A conversation with nothing to show (no events, pending messages, work, background calls or stall) says “No messages yet”
+
+### Chat rendering
+
+- [ ] Chat shows `input` events as the user's messages, with their text and images
+- [ ] In a user message, non-text blocks other than images are shown as `[type]`
+- [ ] Chat shows `model_response` events as agent replies, rendering only their text blocks as Markdown. A reply with no text shows nothing
+- [ ] A finished reply has **Copy response**, which copies its text blocks joined by blank lines
+- [ ] Chat shows a `tool_result` only when it has images, as an agent message labeled “Tool images”
+- [ ] A `compaction` event shows a small “Context compacted” marker
+- [ ] A `turn_end` with reason `interrupted` shows a small “Interrupted” marker. Other turn ends show nothing
+- [ ] Tool calls, reasoning, models and subagents are never shown in chat
+- [ ] Messages that arrive live at the end rise into place (140 ms, 6 px). History, earlier pages and replacements appear without animation
+- [ ] A message that replaces its preview or pending bubble does not animate as new
+- [ ] Rendered messages are keyed by cursor and re-rendered only when their content changes — Android: LazyColumn keys and content types, with stable item models
+
+### Markdown
+
+- [ ] Agent text renders as Markdown without line-break conversion (`breaks: false`)
+- [ ] Rendered Markdown is sanitized: no raw HTML, images, inputs, forms, buttons, video, audio or styles, and no `style`, `id` or `name` attributes — Android: render Markdown natively, never as HTML in a WebView. Model output is untrusted
+- [ ] Links open outside the app, without a referrer — Android: only `http`, `https` and `mailto` open, in the browser or a Custom Tab, never inside the app's process
+- [ ] Each code block has **Copy code**
+- [ ] Copy buttons show a check and “Copied” for 1.5 s. When copying is unavailable they say “Copy unavailable. Select the text to copy it.” — Android: the system clipboard, keeping the in-app confirmation (Android 13+ also shows its own)
+- [ ] Code blocks and tables scroll sideways without blocking vertical scrolling of the conversation
+- [ ] Text in messages can be selected — Android: SelectionContainer
+
+### Images
+
+- [ ] Image blocks (`{type: "image", blob_id}`) in user messages, tool results and Trace load from `/blobs/{id}`. Only IDs of 1 to 39 digits are accepted, and others are skipped (tested) — Android: authenticated with the Bearer header, decoded off the main thread and downsampled
+- [ ] Images load lazily, are described as “Attached image”, and show “Image unavailable” when they fail
+- [ ] Tapping an image opens it full size — Android: an in-app viewer rather than a browser tab
+- [ ] An image finishing loading while following keeps the view at the end
+
+### Older history
+
+- [ ] When the first page has 100 events, **Load earlier** appears at the top of the conversation
+- [ ] **Load earlier** fetches `/events?direction=backward&limit=100&from=<oldest cursor>` and is disabled while loading
+- [ ] Loading earlier history keeps the reader's place: it keeps the same Trace row in view, or keeps the distance from the bottom in chat
+- [ ] Loading earlier history stops any glide in progress
+- [ ] Earlier results can finish background calls but never start them, and the chat hint hides if none remain
+- [ ] A failure shows “Could not load earlier messages.” with **Retry**
+- [ ] Pages merge into a sparse history by cursor. Calls and results outside the loaded history stay visible and join up when earlier history loads (tested)
+
+### Previews and streaming
+
+- [ ] A `preview` event replaces the preview when its status is `streaming` or `compacting`, and clears it otherwise. It also clears the current block
+- [ ] A `preview_block` event (only while streaming) selects the block at `index`. With a `type`, it starts that block fresh (empty `text`, `input` and `content`), replacing any block with the same index (tested)
+- [ ] A `preview_text` event appends raw text to the selected block: to `input` for `tool_call` blocks (partial JSON), to `content` for `provider_tool_call` blocks, and to `text` otherwise (tested)
+- [ ] `preview_block` and `preview_text` are ignored while compacting (tested)
+- [ ] A preview is discarded once a loaded event has a cursor after the preview's `input_cursor` and is a `model_response`, `compaction` or `turn_end`, or is of any type while compacting. This holds whether the event comes from a page or an update, and whichever stream arrives first (tested)
+- [ ] A compacting preview survives a stale interrupt update and ends only with a later `preview` that clears it (tested)
+- [ ] Chat shows the streaming preview's text blocks, sorted by index, as an agent reply in progress (“Agent response in progress”), without a copy button
+- [ ] Streaming appends text without recomposing the whole conversation — Android: only the preview item recomposes for each token
+- [ ] Trace never shows a preview that a committed event has made obsolete (tested)
+
+### Working indicator and compaction
+
+- [ ] The agent counts as working when its turn is `active`, a synchronous tool call is pending, a preview exists, or an interrupt is pending. Async calls alone do not count
+- [ ] The indicator reads “Interrupting…” while an interrupt is pending, “Compacting context…” while compacting, and otherwise “Working…”
+- [ ] In Trace, the indicator names running synchronous tools: “Running <tool>…” for one and “Running N tools…” for several
+- [ ] The indicator hides while the activity is already visible (a preview in chat, or a streaming, generating or running synchronous row in Trace), unless an interrupt is pending or the agent is compacting
+- [ ] “Compacting context…” shows in both chat and Trace, including while the next message is still pending
+- [ ] A stall notice takes the indicator's place
+
+### Pending messages
+
+- [ ] Steering messages that are not consumed yet appear at once at the end of the chat as the user's messages, with images, keyed by message ID so they stay in place (live ones rise in)
+- [ ] In Trace, pending steering messages show as “Pending” lines with up to 400 characters of text
+
+### Scrolling and following
+
+- [ ] A conversation opens following its end
+- [ ] While following, new content keeps the end in view until the newest response would start above the viewport. The view then stops at the top of that response (16 px above it) and stops following (tested)
+- [ ] A step of up to a quarter of the viewport height is applied at once. A larger step glides, or stays put when the response's start is already within two thirds of the viewport (tested)
+- [ ] Following never scrolls back up when content shrinks (tested)
+- [ ] A glide eases out (cubic) and reaches its target, even a moving one such as a streaming reply, in 320 ms (tested)
+- [ ] Scrolling by the reader, or focus moving the view, ends a glide and leaves the view where they put it
+- [ ] Scrolling up by more than 1 px stops following. Coming within 2 px of the end resumes it
+- [ ] Opening a Trace row stops following and any glide
+- [ ] The latest button (“Scroll to latest”) shows when the view is more than 80 px from the end, and glides to the end and resumes following
+- [ ] Sending a message glides to the end and resumes following
+- [ ] When the keyboard or composer resizes the view, a following view stays pinned to the end without animation — Android: IME insets with `imePadding`, and no jump while the keyboard animates
+- [ ] With reduced motion, glides become instant jumps
+
+### Reading position
+
+- [ ] Leaving an agent remembers, for the session, its mode (chat or Trace), its open Trace rows, how much history was loaded, whether it was at the end, its scroll offset, the anchor element at the top, and any focused subagent link
+- [ ] Returning to the agent reloads its data, loads history back to the remembered oldest cursor, reopens the same rows and restores the position
+- [ ] A conversation left at its end reopens at its end, including anything new
+- [ ] Focus returns to the subagent link it was on, in history or in the running list
+- [ ] After a restore, focus goes to the header title if it is nowhere else — Android: accessibility focus
+
+## Composer
+
+- [ ] The composer is a multi-line field with a 200,000 character limit. Its placeholder is “Describe your task…” on the new-agent page and “Send a message…” in an agent
+- [ ] Drafts are saved per agent (and for the new-agent page) on every change and when the app goes to the background, and are kept across restarts — Android: in app-private storage, written off the main thread
+- [ ] An emptied draft is removed
+- [ ] A draft is restored when its agent is opened
+- [ ] Subagents have no composer, and their drafts are neither shown nor saved
+- [ ] A deleted agent's draft is removed
+- [ ] The composer shows the agent's role as a link to its role page — Android: a chip or text button
+- [ ] Sending trims the text. Text, images or both may be sent, so image-only messages work
+- [ ] Sending is blocked while another send is in progress, while uploads are unfinished, in a subagent, or before the agent has loaded
+- [ ] A new agent is created with `POST /agents` and `{id, role, parameters, title, message: {id, mode, content}}`. The title is the first message on one line: whitespace and control characters collapse to single spaces, the line is trimmed, and it is cut to 100 characters (code points). It falls back to “Image” for an image-only message and “Message” otherwise (tested)
+- [ ] A message to an existing agent is sent with `POST /agents/{id}/messages` and `{id, mode, content}`, where the content is a text block followed by image blocks
+- [ ] On success, the draft is cleared only if it still holds the sent text, the attachments that were sent are removed, and the unconfirmed send is cleared
+- [ ] On failure the composer shows “<error message> Your draft is kept.” with **Retry**. Nothing is shown if the agent has been deleted in the meantime
+- [ ] Short messages appear as one at a time at the composer, with a dismiss button (“Dismiss notification”). They hide after 6.5 s, or 12 s when they have an action, and any about a deleted agent are removed — Android: a Snackbar with matching durations
+
+### Keyboard
+
+- [ ] Ctrl/⌘ Enter sends
+- [ ] Alt Enter queues for the next turn (when queueing is available)
+- [ ] Enter sends with a fine pointer and inserts a newline on touch devices. Shift Enter always inserts a newline. Nothing is sent while an IME is composing — Android: the soft keyboard's Enter inserts a newline. Hardware-keyboard Enter sends
+- [ ] Pressing send keeps the on-screen keyboard open when the composer had focus
+
+### Steering, queueing and interrupting
+
+- [ ] A message sent while the agent works steers the current turn (`mode: "steer"`). A plain send uses steer
+- [ ] While the agent is interruptible and the message can be sent, a clock button beside send (“Queue for the next turn (Alt Enter)”) sends with `mode: "queue"`
+- [ ] Holding the send button for 400 ms (canceled by moving more than 10 px) opens a delivery menu with **Steer** (“Join the current turn”) and **Queue** (“Send after this turn”). The menu can be chosen by sliding onto an option and releasing, or by releasing and then tapping — Android: long-press on send, with a short haptic tick (web vibrates for 10 ms)
+- [ ] Right-clicking send, or pressing the context-menu key, opens the same menu — Android: long-press, and the context-menu key or Shift+F10 on hardware keyboards
+- [ ] Send describes itself as “Send now. Hold for steer or queue.” while the choice is available — Android: in its content description and with an accessibility custom action for each option
+- [ ] Escape or a tap outside closes the delivery menu, and focus returns to the composer if it had focus
+- [ ] Queued messages stack above the composer as single lines with a clock, showing up to 400 characters of text, and “1 image” or “N images” and “1 attachment” or “N attachments” for other blocks, until their turn starts
+- [ ] With an empty composer, no attachments and an interruptible agent (an active turn or a pending synchronous tool call), send becomes **Interrupt agent** with a stop icon (tested)
+- [ ] Interrupt shows “Interrupting…” and is disabled while an interrupt is pending, whether from this client or from activity. Typing switches back to send, and clearing the field switches back to interrupt (tested)
+- [ ] A pending interrupt does not block sending content (tested)
+- [ ] Interrupting sends `POST /agents/{id}/interrupts` with `{"include_async_tool_calls": false}`, which leaves async calls running. A failure shows its message
+- [ ] Send is disabled with no content, while sending or while uploads are pending. Images make the composer send rather than interrupt, even while they upload (tested)
+
+### Image attachments
+
+- [ ] Images can be attached with a button (“Attach images”), by pasting, or by dropping onto the composer — Android: the system photo picker, pasting image content from the clipboard or keyboard (rich content receiver), drag and drop on large screens, and images shared to the app (opening the new-agent page)
+- [ ] Only PNG, JPEG, GIF and WebP are accepted: “Attach a PNG, JPEG, GIF, or WebP image.” (tested)
+- [ ] Each image must be between 1 byte and 10 MiB: “Images must be between 1 byte and 10 MiB.” (tested)
+- [ ] A message can have at most 20 images (“You can attach up to 20 images.”) and 40 MiB in total (“Images can total up to 40 MiB per message.”)
+- [ ] Two uploads run at a time, and the rest queue
+- [ ] An upload creates `POST /uploads` with `{id, media_type, size}`, reads the accepted offset with `HEAD /uploads/{id}`, sends 1 MiB `PATCH` chunks with `Content-Type: application/offset+octet-stream` and `Upload-Offset`, then calls `POST /uploads/{id}/complete` and gets a `blob_id`
+- [ ] Each upload request times out after 30 s
+- [ ] An upload tries 3 times. Retries happen after network errors, 5xx and 409. They resume from the server's accepted offset (from `HEAD`) and keep the same upload ID, so lost acknowledgements and an uncertain completion do not resend bytes (tested)
+- [ ] An `Upload-Offset` that is missing, not a whole number or larger than the file fails the upload with “The server returned an invalid upload offset.”. A chunk that is not fully accepted fails with “The server did not accept the complete chunk.”
+- [ ] Validation failures (4xx other than 409) are not retried (tested)
+- [ ] An invalid `blob_id` from completion fails the upload
+- [ ] Each tile shows a preview and “Uploading N%” while uploading, the error when the upload failed, or the image's name once ready
+- [ ] A failed tile has **Retry** (the same upload resumes) and every tile has a remove button (“Remove <name>”)
+- [ ] Removing an image cancels its upload and sends `DELETE /uploads/{id}` (tested)
+- [ ] Attaching and the attachment tiles are disabled while sending
+- [ ] Completed image references (type, blob ID, name, size) are saved with the draft and survive restarts. Image bytes are never written to storage — Android: keep only references. Unfinished uploads keep their source only while the app process lives, or by URI permission
+- [ ] Restored references show as ready, using the server's copy
+- [ ] A deleted agent's saved images are forgotten and their uploads canceled
+
+## Trace
+
+### Row model
+
+- [ ] Trace is a compact timeline built from events, pending tool calls, the preview, child summaries and activity. It never changes the stored events (tested)
+- [ ] Each `model_response` block becomes its own row in block order: text, reasoning, tool call, provider tool call, or an unknown block shown with its type (tested)
+- [ ] An empty `model_response` shows “No visible output”
+- [ ] An `input` row shows the message text, or “Empty message”
+- [ ] A `turn_end` row shows “Turn completed”, or “Interrupted” with a stop symbol
+- [ ] A `compaction` row shows “Context compacted” and “Through event <last_event> · N retained inputs”. It does not replay retained inputs or pending calls as new activity (tested)
+- [ ] Unknown event types show their type and stay inspectable as JSON (tested)
+- [ ] Row keys stay stable: `tool:<call id>`, `provider:<call_id>`, `event:<cursor>:<index>` and `event:<cursor>`. Preview rows are keyed `preview:<input cursor>:<index>`, and the committed row takes over that preview row's open state (tested)
+- [ ] Every row has a kind label: “Your message”, “Agent response”, “Reasoning”, “Tool call”, “Provider tool”, “Context compacted”, “Turn ended” or “Event”
+- [ ] A text row's summary is the text on one line, or “Writing…” while streaming, or “Empty response”
+- [ ] A reasoning row uses `content` or `text`, and starts collapsed. Its summary is “Thinking…” while streaming with no text, “Reasoning hidden by provider” when only redacted content exists, or “No reasoning text” (tested)
+- [ ] A provider tool row shows the tool's name, its content as the summary, and the status “Running on provider” while streaming or “Ran on provider” otherwise. It never waits for a Fleet result (tested)
+- [ ] Summaries collapse whitespace and are cut to 240 characters with “…”
+
+### Tool calls and results
+
+- [ ] Each tool call has its own row, and its result attaches to it when it arrives (tested)
+- [ ] A tool row's status is “Completed”, “Tool error” (`is_error`), “Preparing call” (generating in the preview), “Running” (pending), “Stopping”, or “Result unavailable” when there is no result and no pending record. A call is never shown as running without a pending record (tested)
+- [ ] A loaded result takes precedence over a stale pending snapshot (tested)
+- [ ] A call is “Stopping” when the call itself has an interrupt pending, or when the turn has one and the call is synchronous or the interrupt includes async calls (tested)
+- [ ] The same tool row (same key) carries through the preview, pending and result stages (tested)
+- [ ] A result whose call is outside the loaded history shows as a row at the result's place, named from the pending record when there is one. It moves to the call's place when earlier history loads, without changing identity (tested)
+- [ ] Pending synchronous calls outside the loaded history show without invented arguments: “Call <id> · earlier call not loaded”. Pending async calls outside it appear only in the running list (tested)
+- [ ] Deleting a call keeps its result visible as an orphan (tested)
+- [ ] A tool row's outcome is the result summary: its text on one line, or a short summary of structured output (“Empty”, “Empty list”, “Empty text”, or `name value` pairs), or “Tool returned an error”, or “No output”. Errors are prefixed “Error · ” (tested)
+- [ ] A tool row's argument summary uses the first of `command`, `cmd`, `path`, `file_path`, `filename`, `query`, `url`, `pattern` or `title`. Otherwise it lists up to 12 `name value` pairs separated by “ · ”. JSON strings are parsed, and partial JSON is shown as written (tested)
+- [ ] A row with no familiar argument is summarized by its names and values (tested: “role helper · prompt Check it · images empty list”)
+
+### Toolkit aliases
+
+- [ ] A call to a toolkit's tool is labeled `<toolkit> · <tool>` everywhere: preview, history, orphan results, pending rows and the running list (tested)
+
+### Expansion details
+
+- [ ] Rows expand inline to show details, which are built only when first opened — Android: built lazily when expanded
+- [ ] A tool row's details show Arguments (“Arguments · generating” while streaming), with “Not in the loaded history. Load earlier messages to see them.” when unknown and “Waiting for arguments…” while empty
+- [ ] Results show as “Result”, or “Error” for errors, with “No output” when empty. Structured output shows as its own “Structured output” section
+- [ ] Without a result, details say “Running…”, “Stopping…” or “Result unavailable”
+- [ ] Other rows show their content under their kind label. Input, response and reasoning text keep its line breaks as prose. Provider tool rows say “Running on provider…” while streaming, or “No readable content from provider”
+- [ ] A tool's text output is shown as the tool wrote it, in a monospaced block
+- [ ] Text over 12,000 characters shows an excerpt with “Show all N characters” (with a thousands separator), and focus moves to the full text — Android: render the excerpt lazily and avoid laying out huge text until asked
+- [ ] Copy controls are “Copy arguments”, “Copy result”, “Copy structured output” and “Copy content”. Copying always gives the full content, and JSON for structured values
+- [ ] A metadata line shows “Call <id>”, “Async”, “Provider call <id>”, the model ID from provenance, and “Events <cursors>”, separated by “ · ”
+- [ ] **Raw events** shows the row's event and result exactly as received, as pretty JSON, under the title “Events <cursors>” — Android: a full-screen dialog or sheet with selectable monospaced text and copy
+- [ ] Streamed argument text appends in place, so any selection is kept
+
+### Argument and structured value views
+
+- [ ] Objects passed as arguments, and structured output, read as named values. Short values come first and sit beside their names. Longer text, lists and records go below
+- [ ] A value counts as long when it is text over 80 characters or containing a newline, a non-empty object, a list of more than 12 items, a list with non-scalar items, or a list whose items joined with “, ” exceed 80 characters (tested)
+- [ ] Short lists of scalars show as separate items. Text that is empty or has leading or trailing spaces is quoted. Non-string scalars use the code face, so `5` and `"5"` look different
+- [ ] Empty lists read “Empty list” and empty objects read “Empty”
+- [ ] Lists and records show their first 50 rows, then “Show more (N left)”, which reveals 500 more each time and moves focus to the first revealed row
+- [ ] Layout stops after 1000 rows per value, or deeper than 4 levels, and the rest is shown as JSON
+- [ ] Long text inside values uses the same 12,000-character excerpt rule
+- [ ] Copying still gives the value's JSON
+
+### Turn markers, open rows and focus
+
+- [ ] Turn ends and compactions are small markers in Trace
+- [ ] Open rows stay open through live updates, through switching between chat and Trace, and when leaving and returning to the agent
+- [ ] Rows are keyed so focus stays on the same row as updates arrive
+- [ ] A row's accessible name joins its kind, name, status, summary, agent count and outcome — Android: merged semantics on the row header
+
+### Subagent links
+
+- [ ] Opening Trace loads the agent's children with `GET /agents?parent=<id>`, following every page, at most once per collection rebuild
+- [ ] A failed child listing shows “Could not load all subagents.” with **Retry**, without discarding the conversation
+- [ ] A tool row that created agents shows a count, “1 agent” or “N agents” (“Agents created by this call”). Children are matched by their `parent.call` metadata, never by tool names, inputs or outputs (tested)
+- [ ] An expanded call lists the agents it created under “Agents created”, each with a state dot, title, status and chevron, and links to that agent
+- [ ] An agent link's status is its stall status, else “Interrupting…”, “Working” or “Idle”, followed by “ · <relative time>” since its inbox state when not stalled. A stall reason is added on its own line
+- [ ] An agent link's dot is stalled, busy or pending
+- [ ] Agents created by finished calls outside the loaded history appear once those calls load (tested)
+- [ ] A child update that arrives before its call is committed does not hide the call's preview row (tested)
+- [ ] Opening a subagent shows its ordinary conversation and Trace at any depth, without stacking panels or embedding transcripts — Android: push the child's destination onto the back stack
+- [ ] A subagent has no composer, status menu, title editor or inbox controls
+- [ ] The header of a subagent shows a back link with the parent's title (“Back to the creating call in <name>”, read as “Back to <name>'s trace”), which opens the parent at `?call=<call id>` — Android: an up affordance to the parent's call. The system back gesture returns along the back stack
+
+### Parent link back to the creating call
+
+- [ ] Opening an agent with a target call opens it in Trace with that call's row expanded, loading earlier history until the call is found
+- [ ] The view scrolls to the call's row, leaving room for the status pill (44 px), and focuses the row
+- [ ] Remembered state is restored on the way back: expanded rows, loaded history and the reading position, while the data reloads
+
+### Chat and Trace position mapping
+
+- [ ] Switching between chat and Trace keeps the same event in view. When the reader was partway through a long message, the other view starts at that message (tested)
+- [ ] Switching back without scrolling in between returns to the exact earlier position (tested)
+- [ ] A reader at the end stays at the end in the other view
+- [ ] Only the reader's own scrolling (touch, wheel, keys, pointer) counts as moving
+
+## Async tool calls and background work
+
+- [ ] Async calls can outlive their turn. They are left out of the working indicator and out of the interrupt button's condition
+- [ ] Async calls stay pending across turn boundaries and resolve in place (tested)
+- [ ] Once the turn ends, chat shows only a quiet “Running in background” line while async calls run
+- [ ] Trace lists running async calls at its end under “Running in background”, including calls older than the loaded history (tested)
+- [ ] The running list includes calls that Fleet reports as pending and async with no loaded result, ordered with unloaded calls first, then by cursor and block index (tested)
+- [ ] A call leaves the list as soon as Fleet reports it resolved or its result loads (tested)
+- [ ] Each entry shows the tool's name and its argument summary, or “No arguments”, or “Earlier call not loaded”. The summary is left out when every created agent's title repeats it
+- [ ] Each entry lists the agents the call created, with their links and live status (tested)
+- [ ] Each entry links to the original call (“Show call”). When the call is loaded, it opens in place and is focused. Otherwise the app navigates and loads history until the call is found
+- [ ] Focus is kept when entries update. If the focused entry leaves, focus moves to the next link or to the header
+- [ ] **Stop background work** in the status menu sends `POST /agents/{id}/interrupts` with `{"include_async_tool_calls": true}`, which also stops any running turn
+- [ ] **Stop background work** is offered only while async calls run, the activity's interrupt does not already include them, and no stop is pending from this client
+- [ ] While stopping, interrupt shows as pending and repeat requests are blocked
+- [ ] Notifications are sent even when async calls are still running (server behavior), so nothing in the app should assume a finished agent has no work
+
+## Stalls
+
+### Reasons
+
+- [ ] Stall reasons are built from `kind` and named fields. Fleet sends no text (tested). The wording for each kind:
+- [ ] `role_not_found`: Role “<role>” doesn’t exist.
+- [ ] `model_not_found`: Role “<role>” uses model “<model>”, which doesn’t exist.
+- [ ] `tool_not_found`: Role “<role>” uses tool “<tool>”, which doesn’t exist.
+- [ ] `toolkit_not_found`: Role “<role>” uses toolkit “<toolkit>”, which doesn’t exist.
+- [ ] `invalid_model_parameters`, `invalid_tool_parameters`, `invalid_toolkit_parameters` and `invalid_extension_parameters`: Role “<role>” can’t apply the agent’s parameters to its model / tools / toolkits / extensions.
+- [ ] `model_error`, `tool_error` and `toolkit_error`: Model / Tool / Toolkit “<name>” can’t be used until its connection or settings are fixed. With a deadline: … is unavailable until <time>.
+- [ ] `tools_error`: Role “<role>” can’t load its tools and toolkits until a connection or settings are fixed. With a deadline: … until <time>.
+- [ ] `unknown_tool_error`: A call to unknown tool “<toolkit · alias>” can’t be answered until its tool provider is fixed. With a deadline: … until <time>. The toolkit is named when present (tested)
+- [ ] Unknown kinds, or reasons missing a required string field, give no detail (tested)
+
+### Notices
+
+- [ ] An agent counts as stalled when its activity has `stalled` or `stalled_descendants > 0`. Without these fields, no notice shows
+- [ ] The notice replaces the working indicator in chat and Trace with a title, a reason and **Retry**
+- [ ] Notice titles: “This agent can’t continue.”, “This agent and N subagent(s) can’t continue.”, “A subagent can’t continue.” and “N subagents can’t continue.”
+- [ ] The agent's own reason comes first. For a stall below it, the notice starts general and gains the found subagent's reason once the search finds one (tested)
+- [ ] The subagent search goes breadth first from the agent, listing children only along branches whose `stalled_descendants > 0`, and returns the first `stalled` agent (tested)
+- [ ] A search that races with a cleared stall finds nothing, and a failed search keeps the general line (tested)
+- [ ] The search runs again whenever the activity revision or the collection changes. While it runs, a previously found agent keeps its place only if Fleet still reports it stalled
+- [ ] A subagent's notice leaves when Fleet reports its stall cleared, and returns if it stalls again
+
+### Deadlines
+
+- [ ] `stalled_until` is the deadline when it is a number that forms a valid date. Otherwise the stall needs someone (tested)
+- [ ] Deadlines show in the device's locale and time zone as hours and minutes, with a short month and day when the deadline is not today (tested: “14:05”, “5 Dec, 17:30”) — Android: `DateTimeFormatter` with the device locale and 12/24-hour setting
+- [ ] The agent's own stall with a deadline reads “This agent is waiting until <time>.”, without the red dot. Its reason uses the “until then” wording (tested)
+- [ ] An agent waiting with stalls below it reads “This agent is waiting until <time>, and N subagent(s) can’t continue.”
+- [ ] A lone stalled subagent with a deadline reads “A subagent is waiting until <time>.”
+- [ ] With several stalled subagents, the title stays “N subagents can’t continue.” and the found subagent's reason carries its time, or reads “One is waiting until <time>.” (tested)
+- [ ] With a deadline, the button reads **Retry now**, and Fleet resumes the agent by itself at the deadline
+
+### Retry
+
+- [ ] **Retry** sends `POST /agents/{id}/resumes` with `{}`, then reads `/agents/{id}/activity` and merges it like any update (tested)
+- [ ] While a retry settles, the notice stays in place with “Retrying…” and the button disabled. A second press sends nothing (tested)
+- [ ] A retry is reported once the activity revision passes the retry's revision (or reaches the confirmed revision read after the 202) (tested)
+- [ ] For the agent's own stall, the retry settles once the conversation moves on (a new event, or streamed output that differs from what was streaming before) or once no work remains (no active turn, pending tools or unconsumed messages). Output that was already streaming is not progress (tested)
+- [ ] For a stall below, the retry settles as soon as Fleet reports the stall cleared (tested)
+- [ ] If the agent stalls again, the notice offers Retry once more
+- [ ] An uncertain resume keeps its idempotency key until the activity revision changes. A rejected one drops it (tested)
+- [ ] A reload that reads a revision earlier than the retry's forgets the retry (tested)
+- [ ] A failed retry shows “Could not confirm the retry. Try again.” when the result is uncertain, or the error message otherwise
+- [ ] Sending the agent a message or stopping it also clears its own stall (server behavior). The notice follows activity
+- [ ] When the notice disappears while it has focus, focus moves to the header. If the stall returns before the conversation moves on, focus goes back to Retry
+
+### List marks and counts
+
+- [ ] A root is marked when it is stalled without a deadline, or has `stalled_descendants > 0`. Stalls below always mark their root, because Fleet does not say whether they have deadlines (tested)
+- [ ] A root whose only stall is its own with a deadline is not marked. It keeps its place and dot, shows “Waiting until <time>” in place of its role, and is not counted (tested)
+- [ ] A cleared stall unmarks its root until it stalls again (tested)
+- [ ] The open agent's root stays marked while its notice holds through a retry, so the mark does not flicker (tested)
+- [ ] Marked rows show a red dot and “Stalled” in place of the role, and lead Ready (see Agent list)
+- [ ] Trace's agent links show “Stalled”, “Waiting until <time>” (with “ · N stalled below” when there are stalls below), “Subagent stalled” or “N subagents stalled”, with the reason (tested)
+- [ ] A settled agent that stalled before launch shows once Settled is opened
+
+## Status menu
+
+- [ ] A status button in the header shows the agent's inbox state with a dot and a label: “Ready”, “Working”, “Snoozed” or “Settled”, or “More” when the state is unknown — Android: a top-bar action that opens a dropdown menu, or a bottom sheet on phones
+- [ ] Its accessible label adds “until <date>” for snoozed agents and “, pinned” for pinned ones. Its tooltip is “Until <date>”, “Change status” or “Agent actions”
+- [ ] It is hidden for subagents and while nothing is known about the agent
+- [ ] It opens only once the agent is known, for root agents, and while no inbox or pin write is in progress
+- [ ] A snoozed agent's menu starts with a note: “Until <month day, time>”
+- [ ] **Rename…** shows whenever the agent's metadata is known
+- [ ] **Pin** or **Unpin** shows when the summary is known and the agent is not settled
+- [ ] **Restore** (“Wake now” for snoozed agents) and **Settle** show for idle agents, hiding the option for the current state. They are hidden while the agent is busy
+- [ ] **Snooze** has **For an hour**, **For three hours**, **Until tomorrow morning** (9:00 the next day, local time) and **Choose a time…**
+- [ ] **Choose a time…** opens a dialog titled “Snooze” with an “Until” date and time field. It starts at the next full hour and cannot be earlier than now. **Snooze agent** checks the time, and a time not in the future shows “Choose a time in the future.” — Android: Material date and time pickers
+- [ ] **Stop background work** is offered as described under Async tool calls
+- [ ] **Delete agent…** is last, styled as dangerous, and offered for any root agent in the list, working ones included
+- [ ] Separators appear only between groups that are shown
+- [ ] Inbox changes send `PUT /agents/{id}/inbox` with `{state}`, plus `until` in Unix milliseconds when snoozing, and `If-Match` the summary's `version`
+- [ ] A 412 inbox conflict shows “This agent changed. Review its state and try again.”. Other errors show their message, in the snooze dialog when it is open
+- [ ] Settling or snoozing the open agent opens the next Ready agent (pins first, then Ready order), or the new-agent page if there is none
+- [ ] Settling unpins the agent (server behavior). The list reflects it
+- [ ] Pinning sends `PUT /agents/{id}/pinned` with `{pinned: true|false}` and `If-Match` the newest `metadata_version`
+- [ ] A 412 pin conflict shows “This agent changed.” with **Retry**
+- [ ] Dialogs cannot be dismissed while their write is in flight
+- [ ] Choosing a menu item closes the menu and returns focus to the status button
+- [ ] The menu supports arrow keys, Home and End, and Escape or Tab closes it. It closes if its layout changes between sheet and popup — Android: hardware keyboard navigation in the menu. Closing on a configuration change is acceptable
+- [ ] If the focused item becomes hidden, the menu closes and focus returns to the status button
+- [ ] A settled agent opened by its address before Settled has loaded shows **More**, with only **Rename…** — Android: applies when an agent is opened from a notification or a deep link before its summary is known
+
+## Titles
+
+- [ ] An agent's title is its `title`, or “<role title> · <last 6 digits of ID>” (tested)
+- [ ] The newest title is chosen between the collection summary and the agent's own metadata by `metadata_version` (tested)
+- [ ] **Rename…** opens “Rename agent” with a title field (100 characters at most) and the help text “Leave blank to use the role and agent ID.”. The field starts with the current title selected
+- [ ] **Clear** empties the field. **Cancel** closes the dialog. **Save title** saves
+- [ ] Saving sends `PUT /agents/{id}/title` with `{"title": "<one line>"}`, or `{"title": null}` when blank, with `If-Match` the `metadata_version` and an idempotency key. Fleet answers 204 (tested)
+- [ ] The saved title is one trimmed line, with whitespace and control characters collapsed (tested)
+- [ ] A title longer than 100 characters is refused: “Titles can have at most 100 characters.” (tested)
+- [ ] While saving, the button reads “Saving…” and the field is disabled
+- [ ] After an uncertain failure, the field is locked, the button reads “Retry save”, and the message reads “Could not confirm the change. Your draft is kept; retry this save to confirm it.”. The retry uses the same key, body and precondition (tested)
+- [ ] Changing the text of an unconfirmed edit is refused: “Retry the unconfirmed edit before changing its title.” (tested)
+- [ ] On 412, the current title is loaded automatically and the message reads “The title changed elsewhere to “<title>” (or no title). Your draft is kept. Review it, then save again.”. The draft is kept (tested)
+- [ ] When that load fails, the message reads “Could not load the current title. Your draft is kept. Load it before saving again.”, and **Load current title** appears with save blocked (tested)
+- [ ] After a conflict, a new save uses the new version and a new key (tested)
+- [ ] Other errors show “<message> Your draft is kept.”
+- [ ] After saving, the agent is read again and merged by revision, rather than the title being set locally
+- [ ] The dialog cannot be closed while saving
+- [ ] Older title labels stored only in the browser are not used or uploaded
+
+## Deletion
+
+- [ ] **Delete agent…** opens a confirmation titled “Delete <title>?” with Cancel focused. Its text is “The agent, its subagents and their history are permanently deleted.”, followed by “Its running work will be stopped.” when the agent is working (busy, active turn or pending tools). The text updates live (tested)
+- [ ] The confirm button reads “Delete agent”, “Deleting…” while sending, or “Retry delete” after an uncertain failure (tested)
+- [ ] Deletion sends `DELETE /agents/{id}` and allows one request at a time. A second press sends nothing (tested)
+- [ ] A deletion survives its dialog closing, and reopening the dialog shows its state rather than sending again
+- [ ] An uncertain failure shows “Could not confirm the deletion. Retry to confirm it.”, and the retry repeats the same request (tested)
+- [ ] A 403 shows “Subagents can’t be deleted on their own. Delete the agent that created it.” (tested)
+- [ ] The dialog cannot be dismissed while the deletion is pending
+- [ ] The agent stays listed until Fleet confirms the deletion, or until the collection reports it removed
+- [ ] A deleted agent and its subagents leave the list and the open view. The view returns to the new-agent page without keeping a back-stack entry for the deleted agent, and focus moves to the header so typing does not carry into the new-agent draft
+- [ ] An agent deleted elsewhere shows “This agent was deleted.”, unless this client had asked to delete it
+- [ ] Deleting removes the agent's draft, images, unconfirmed send, reading position, retry, interrupt and stop state, pending messages about it, and its notification
+- [ ] Deleted IDs are never reused, and stale pages and updates never restore them (tested)
+
+## Roles
+
+- [ ] **Roles** is reached from Settings and from the composer's role link — Android: a destination with predictive back
+- [ ] The role list shows every role, hidden ones included, sorted by title or name. Each entry shows the title, the name in code when the title differs (ignoring case), a “Hidden” badge and the description
+- [ ] An empty role list says “No roles are defined.”
+- [ ] A slow load shows “Loading…” after 500 ms. Failures show “Could not load roles.”, “This role could not be found.” (404) or “This role could not be loaded.”, with the error detail (except for 404) and **Retry**
+- [ ] Returning to the list from a role focuses that role's entry
+- [ ] The role list header has **New role** and a role page header has **Edit**
+- [ ] A role page (`GET /roles/{name}`) shows the title, the name in code, a “Hidden” badge, the description, and **New agent with this role** (not for hidden roles)
+- [ ] The **Model** section shows the model name, a count (“1 setting” or “N settings”) and its configuration on opening
+- [ ] The **Tools** section shows each tool by alias alone (or “No tools”), with a settings count, and opens to its provider tool name and configuration
+- [ ] The **Toolkits** section is shown only when the role has toolkits, with the same layout
+- [ ] The **Workspace** section is shown when set, with its name, ID and configuration
+- [ ] The **Parameters** section shows each parameter by title or name, with its target path (such as `tools.<alias>.<path>`) and current value, shortened to 48 characters when long
+- [ ] An opened parameter shows its description, its name when it has a title, “Accepts” with the schema in words or “Schema” with the full schema, and the full value when long
+- [ ] Schemas are put in words such as “Text”, “On or off”, “Whole number, 1 to 20”, “Whole number, 0 or more, optional. Default 65536”, “One of Low, High. Default High”, “Web address, up to 200 characters”, “List of text, optional”, “Any of read, write”, “List, each one of read, write”, “JSON object” and “Any value”. A schema with rules that have no such words is shown in full (tested)
+- [ ] The **Compaction** section shows Threshold and Instructions when set
+- [ ] The **System prompt** section has **Copy system prompt**, which copies the prompt exactly as written, or says “No system prompt”
+- [ ] The system prompt renders as Markdown in literal mode: hand-wrapped lines join their paragraph, and tags such as `<instructions>` stay visible text. A tag on its own line stands apart as its own paragraph, while autolinks stay links
+- [ ] In literal mode, headings rank two levels below their place, task checkboxes show as `[x]` or `[ ]`, and images show as their Markdown text
+- [ ] Tool and toolkit details are fetched with `GET /providers/{provider}/tools` when a row is first opened, once per provider per visit (tested)
+- [ ] While details load, the row shows “Loading…”. A failure shows “Could not load tools.”, an unknown provider (404 `provider_not_found`) shows “No provider named <p>.”, and a tool the provider does not offer shows “Not offered by its provider.” (tested)
+- [ ] A server without the route (other 404s), or a name without `provider:item`, opens to the configuration alone (tested)
+- [ ] A name splits at its first colon into provider and item (tested)
+- [ ] An opened tool shows the provider's description, then a Title fact when the title says more than the alias (comparing without case, spaces, `_` or `-`), then its configuration
+- [ ] An opened toolkit lists its tools by alias, with the tool's name when that differs, and the title or the first line of the description (tested)
+- [ ] Agents using a deleted role stall on their next turn. Recreating the role and retrying recovers them (server behavior, shown in the delete text)
+
+## Role editor
+
+- [ ] The editor opens from **New role** (title “New role”) or a role's **Edit** (title “Edit <title>”)
+- [ ] Fields: Name (new roles only: “Letters, digits, - and _. It cannot be changed later.”), Title (100 characters at most), Description (2000 characters at most), Hidden switch (“Hidden roles stay usable by name but are not offered for new agents.”) and System prompt (multi-line)
+- [ ] Settings have fields for Model (Name “provider:model”, Configuration), Tools and Toolkits by alias (Name, Hidden “Kept in the role, but not shown to the model.”, Configuration), Workspace (Name, ID matching `[0-9]{1,39}`, Configuration), Parameters by name (Title, Description, Target, Schema) and Compaction (Threshold 0 to 4294967295, Instructions). Every setting Fleet stores has a field (tested)
+- [ ] A Target has Sets (“The model’s configuration”, “A tool’s configuration”, “A toolkit’s configuration”, “The workspace”), Tool, Toolkit and Path (one key per line)
+- [ ] Provider configurations and parameter schemas are JSON fields, because Fleet does not describe their shape
+- [ ] Tools, toolkits and parameters are entries with **Add** and a remove button, using the parameter controls described under New agent
+- [ ] **Edit as JSON** shows model, tools, toolkits, workspace, parameters and compaction as one JSON object, and **Edit as fields** returns
+- [ ] The switch happens only once the other view can show what the current one holds. Otherwise the error is shown (“The settings cannot be shown as fields. …”) and nothing is dropped
+- [ ] Settings must be a JSON object (“Settings are not valid JSON. …”, “Settings must be a JSON object.”) and must not repeat a plain field (“Remove “<field>” from settings.”) (tested)
+- [ ] Saving needs a model name (“Model: Name: Enter a value.”). A parameter target that sets a tool or toolkit must name it (“Parameters <name>: Target: Enter the tool it sets.”) and keeps only that alias (tested)
+- [ ] The title is saved as one line. Blank titles and descriptions are left out, and `hidden` is sent only when true (tested)
+- [ ] The role name must match `^[\w-]+$`: “Enter a role name.” or “Role names may contain only ASCII letters, digits, - and _.”
+- [ ] Creating sends `PUT /roles/{name}` with `If-None-Match: *`. A 412 means “A role with this name already exists. Choose another name.” (tested)
+- [ ] Updating sends `PUT /roles/{name}` with `If-Match` the version. On 412, the current version is loaded automatically, the draft is kept, and the message reads “This role changed while you were editing. Your changes are kept. Save again to replace it, or cancel to keep the current version.” (tested)
+- [ ] When that load fails, the message reads “Could not load the current role. Your changes are kept. Load it before saving again.”, with **Load current version**, and saving is blocked. A 404 reads “This role was deleted while you were editing.”
+- [ ] Save reads “Save” or “Create role”, then “Saving…”, then “Retry save” after an uncertain failure, which keeps the exact operation and shows “Could not confirm the save. Your changes are kept. Retry to confirm it.”
+- [ ] The fields are disabled while saving, deleting, or while an unconfirmed operation is held
+- [ ] After saving, the draft is discarded, the role list and picker refresh, and the role's page opens
+- [ ] Drafts are kept per role (or for a new role) until saved or canceled, and survive restarts — Android: in app-private storage
+- [ ] A draft is stored only when something differs from the loaded role. Settings that were only reordered are not a change (tested)
+- [ ] A draft keeps the settings as they last were complete while a field is still being filled in
+- [ ] A draft keeps the version it was editing, so saving after a restart still detects conflicts
+- [ ] A restored draft shows “Unsaved changes were restored.” with **Discard**, which reloads the role
+- [ ] **Cancel** discards the draft and returns to the role page, or to the list for a new role — Android: so does back from the editor, unless an explicit choice is made here to keep drafts on back
+- [ ] **Delete role** (editing only) asks for confirmation: “Delete <title>?” and “Agents with this role stall on their next turn. To recover a stalled agent, recreate <name> and resume it.”
+- [ ] Deleting sends `DELETE /roles/{name}` with `If-Match` the loaded version. The button reads “Delete role”, then “Deleting…”, then “Retry delete” after an uncertain failure, which keeps the same key and version (tested)
+- [ ] A 412 on delete reads the current role. If it is gone (404), the deletion counts as done. Otherwise only the delete precondition moves to the new version, and the message reads “This role changed since you opened it. Delete again to delete the current version.” (tested)
+- [ ] When that check fails, the message reads “Could not check the current role. Try again.”
+- [ ] A successful delete discards the draft, refreshes the picker and returns to the role list
+- [ ] The editor focuses Save, or **Load current version** during a conflict, when focus is lost
+
+## Providers and plugins
+
+### List
+
+- [ ] **Providers**, under Settings, loads `GET /providers`, `GET /connections` and `GET /plugins` together
+- [ ] A 404 from `/plugins` makes the pages read-only, with no management actions (tested). Other plugin failures show “Could not load plugins. <message>” and still list the providers (tested)
+- [ ] Providers are grouped under the plugin they use. Groups with providers come first, then unused plugins, each by name. Providers Fleet could not read form a last group named “Unknown plugin” (tested)
+- [ ] Within a group, a bundled plugin comes before an installed one of the same name (tested)
+- [ ] Each plugin's name links to its page. A plugin that failed to load has a failed dot, with “failed to load” for screen readers
+- [ ] When managed, a **+** beside a loaded plugin (“Add <plugin> provider”) adds a provider of that plugin
+- [ ] Each provider row shows its name and a status line (tested):
+- [ ] “Failed to load”, with a failed dot
+- [ ] “Asks for more access” or “Not signed in” (prefixed with the connection title when there are several), with a sign-in dot
+- [ ] “N connected”, “Signed in as <email>”, “Connected”, “Not connected”, or nothing
+- [ ] With no providers, the list says “No providers configured.”
+- [ ] When managed, **Add plugin** comes at the end of the list
+- [ ] Lists refresh without clearing text being typed or moving focus. A refresh overtaken by a newer one continues with the newest result (tested)
+- [ ] A slow load shows “Loading…” after 500 ms. A first-load failure shows “Could not load providers.” with the detail and **Retry**. A failure after the first load shows as an alert line
+
+### Pages and navigation
+
+- [ ] Each page has its own route: list, provider, edit provider, new provider (optionally for a plugin), plugin, upgrade plugin and add plugin (tested) — Android: navigation destinations with predictive back
+- [ ] Page titles are “Providers”, “<name>”, “Edit <name>”, “Add provider”, “<plugin>”, “Upgrade <plugin>” and “Add plugin”
+- [ ] Back leaves forms and returns to the page they came from. Leaving to the page you came from pops history instead of pushing
+- [ ] A form is discarded when you leave it. Sign-ins in progress continue on other pages
+- [ ] Returning to the list focuses the entry you came from
+- [ ] Missing pages say “This provider could not be found.”, “This plugin could not be found.”, “This Fleet can’t change plugins or providers.”, “This provider can’t be edited.”, “<plugin> isn’t loaded, so it can’t have new providers.” or “Only installed plugins can be upgraded.”
+- [ ] A form drawn before Fleet turned out not to manage plugins is disabled with “This Fleet can’t change plugins or providers.”
+
+### Provider page
+
+- [ ] The header shows the provider's name and “Plugin <link>” when readable, then “Failed to load: <error>” (or “Failed to load.”) when it failed
+- [ ] A **Sign-in** section shows its connection cards, and is hidden when there are none
+- [ ] **Configuration** lists values by key, as text, lists and named rows. Values nested too deep are shown as JSON
+- [ ] **Access** lists the granted capabilities in plain words, marked “(high risk)” where it applies, or “No access”
+- [ ] When managed and readable, the header has **Edit**. When managed, the page has **Delete provider**
+- [ ] **Delete provider** confirms with “Delete <name>?” and “Its saved sign-ins are deleted too. Roles that use it stop working until it is recreated.”, then sends `DELETE /providers/{name}` with `If-Match` the version. The button reads “Deleting…” while sending
+- [ ] A 412 closes the confirmation, refreshes the lists and shows “<name> changed elsewhere. Check it before deleting it.”, adding “ Could not load the current version. …” if the refresh fails. Other errors show in the dialog
+- [ ] After deleting, the app returns to the provider list
+- [ ] A provider's errors show only on its own page, and are kept until that page next opens
+
+### Plugin page
+
+- [ ] The header shows the plugin's name and “Installed” or “Bundled”, then its load failure
+- [ ] **Providers** lists its providers with status, or “No providers”, and has **Add provider** when the plugin is loaded
+- [ ] **Component** shows the Address, SHA-256 and “Can use” (its imports, or “Nothing”)
+- [ ] An installed plugin shadowed by a bundled one is shown under “Installed, not used” with its own details
+- [ ] **Remove plugin** is offered for installed plugins that no provider uses, and for shadowed installed plugins
+- [ ] **Remove plugin** confirms with “Remove <name>?” and “Providers can no longer be created from it.”, then sends `DELETE /plugins/{name}` with `If-Match`. The button reads “Removing…”. A 412 shows “<name> changed elsewhere. Check it before removing it.”
+- [ ] An installed plugin's header has **Upgrade** when managed
+
+### Add and upgrade plugin
+
+- [ ] The add form asks for a Name (letters, digits, - and _, which cannot be changed later) and an Address (“https://… or oci://…”, “An HTTP or HTTPS URL, or an oci:// reference.”)
+- [ ] The upgrade form asks for the Address only, prefilled with the current one
+- [ ] The address must match `^(https?|oci)://\S+$`: “Enter an HTTP or HTTPS URL, or an oci:// reference.”. The name must be valid: “Enter a plugin name of letters, digits, - and _.”
+- [ ] **Check** (“Checking…”) sends `POST /plugin-previews` with `{url, name?}` and shows the SHA-256 and the imports under “Can use” (or “Nothing.”)
+- [ ] An upgrade lists providers before the preview, so that a provider changed after it was listed fails the upgrade
+- [ ] An upgrade says “This is the installed component.” when the hash is unchanged
+- [ ] An upgrade shows changed imports (“Can now use”, “Can no longer use”, or “No change in what the code can use.”)
+- [ ] For each provider, an upgrade shows “Fails with this version: <error>”, or “The new version does not describe what it needs.”, or the change in what it needs (“Now needs”, “No longer needs”, “No change in what it needs.”), or “It needs no access.” for a new one
+- [ ] When an upgrade would change a readable provider's grant, or it newly needs workspaces that were not chosen, the form offers “Update this provider’s access” (tested)
+- [ ] Checking that box shows the access changes and directory and workspace choices, which start from the provider's existing choices (tested)
+- [ ] An upgrade replaces only the chosen providers' capabilities, at their listed version, and never sends their config (tested)
+- [ ] Any edit invalidates the check result. Submit is disabled for 600 ms after a check, so a second tap cannot install
+- [ ] **Install** (“Installing…”) sends `PUT /plugins/{name}` with `{url, sha256}` and `If-None-Match: *`. **Upgrade** (“Upgrading…”) sends `PUT` with `If-Match`, adding `providers` only when some were chosen (tested)
+- [ ] Install errors: 412 reads “A plugin named <name> already exists. Nothing was changed.”, and other 4xx read “<message>\nNothing was changed.”
+- [ ] A 412 on upgrade reloads the plugin and shows “<message>\nNothing was changed.”, or leaves the page if the plugin was removed elsewhere (“<name> was removed elsewhere.”) (tested)
+- [ ] A 5xx or network error reads “<message> The change may still have been made. Check before trying again.”
+- [ ] A new plugin opens on its page
+
+### Provider form
+
+- [ ] The new-provider form asks for a Name (letters, digits, - and _: “Enter a provider name of letters, digits, - and _.”) and a Plugin chosen among loaded plugins, defaulting to the chosen plugin. With no loaded plugins it says “No plugins are loaded.” and cannot submit
+- [ ] The edit form shows the plugin as fixed text
+- [ ] The configuration form follows the plugin's schema, with the same controls and rules as role parameters, or a single JSON “Configuration” field when the plugin describes no properties
+- [ ] A value that may also be null has the control of its type
+- [ ] A switch left unset shows its default, which is off when the schema gives none
+- [ ] An empty field shows the schema's default as its placeholder, and emptying a saved value saves null
+- [ ] A list of text or numbers is written one item per line. Reset leaves it unset and out of the config, while emptied it is saved as an empty list, and the field says which
+- [ ] An object that takes only the properties its schema names has a field for each. A list of such objects has entries with **Add** and remove, and objects by name have a name on each entry
+- [ ] A saved value that was not edited is sent exactly as it was
+- [ ] Required fields say “Required” and are asked for before the review
+- [ ] Only values with no schema to lay them out, or saved values that the fields could not show unchanged, keep a JSON field
+- [ ] Saved keys the schema does not name keep their own fields
+- [ ] When the saved configuration cannot be read, the form says “The saved configuration can’t be shown. Enter it again.” and requires JSON (“Enter the configuration as JSON, or {} for none.”)
+- [ ] Each setting is a row with its label and description beside its control, or below it on a phone
+- [ ] Each form keeps its error and actions in view at the end — Android: a sticky bottom bar above the IME
+- [ ] Secret (`writeOnly`) fields start empty, with the hint “Leave empty to keep the saved value.”. Left empty, they are left out of the config so Fleet keeps the saved secret (tested)
+- [ ] **Remove saved value** beside a secret, when editing, disables the field and sends `null`, which removes it (tested)
+- [ ] A new provider's secrets are read like any other field
+- [ ] Changing the plugin rebuilds the configuration fields
+
+### Access review
+
+- [ ] **Review access** (“Checking…”) sends `POST /provider-previews` with `{plugin, config, name?}` and shows the access the requirements need. Any later edit other than the name invalidates the review
+- [ ] Without requirements, the review says “The plugin does not describe what it needs.” and starts from the current grant (or nothing for a new provider)
+- [ ] Access lines use these words, one per grant (tested):
+- [ ] `blobs` reads “Read and create attachments” and `workers` reads “Keep private workers between calls”
+- [ ] `credentials` reads “Read saved sign-ins for this provider”
+- [ ] `agents` reads “Create agents, message them and read their history”
+- [ ] `tool_calls` reads “Read and cancel the agent’s other tool calls”
+- [ ] `http` origins read “Send requests to <origin>”
+- [ ] `filesystem` mounts read “Mount <host_path or ‘a directory’>[ read-only] at <guest_path>”
+- [ ] `process` entries read “Run: <program args…>” with “(in <cwd>, setting <env>, with Fleet’s environment)” and shell-style quoting, and `process: true` reads “Run any program on the server” (high risk)
+- [ ] `workspaces` read “Use workspaces from <name>”, or “Use workspaces”
+- [ ] `roles: "read"` reads “Read roles”, and `roles: true` reads “Read and write roles” (high risk)
+- [ ] `registry: "read"` reads “View plugins and providers”, and `registry: true` reads “Manage plugins and providers, with full control of Fleet” (high risk)
+- [ ] Unknown capabilities read “<key>: <JSON>”, and false, null and empty values are skipped
+- [ ] High-risk lines are marked “(high risk)” and styled as a caution
+- [ ] Editing also lists “Added access” and “Removed access”, or “No change to access.” (tested)
+- [ ] Each mount that needs a host directory has a field, “Directory for <guest path>” (“Server directory”, “[Read-only. ]A path on the server, relative to Fleet’s config directory.”)
+- [ ] Workspace requirements offer “Workspaces from” checkboxes of provider names, or “No providers to choose from.”
+- [ ] An empty grant is left out of what is sent, and grants are compared by what they allow, ignoring order and empty grants (tested)
+- [ ] **Edit as JSON** holds the exact capabilities that will be granted and stays in step with the choice fields both ways. Bad JSON reads “Access is not valid JSON. …” or “Access must be a JSON object.” (tested)
+- [ ] A mount without a directory blocks saving with “Choose a server directory for <guest path>.”, which focuses its field or the JSON
+- [ ] After the review, the submit button reads **Create** or **Save** (“Saving…”), and is disabled for 600 ms after the review appears
+- [ ] Saving sends `PUT /providers/{name}` with `{plugin, config, capabilities}`, using `If-None-Match: *` to create or `If-Match` the version to edit (tested)
+- [ ] A 412 when creating reads “A provider named <name> already exists.”
+- [ ] A 412 when editing reloads the lists and shows the form again with “This provider changed elsewhere and was reloaded. Review it and save again.”, or leaves with “<name> changed elsewhere and can’t be read.” or “<name> was deleted elsewhere.”
+- [ ] A new provider opens on its own page, ready to sign in. An edit returns to the page it came from
+
+## Connections and OAuth sign-in
+
+- [ ] Each connection card shows the connection's title, the account (its email, “Connected” or “Not connected”) and its description
+- [ ] A connected card has **Manage connection** (only for `https://` URLs, opened outside the app) and **Sign out**
+- [ ] **Sign out** sends `DELETE /connections/{id}/credential` and refreshes. If `revocation_confirmed` is false it says “Signed out locally. Remote revocation could not be confirmed. You can disconnect the app in your provider’s settings.”
+- [ ] Sign-in choices: API-key methods, plus OAuth methods unless `available` is false. With no choice left, an unconnected card says “No sign-in offered.” (tested)
+- [ ] A connected card with `requested_scopes` says “This service asked for more access.” and offers its OAuth methods. A single method is titled “Grant access”. The current sign-in stays until the new one completes (tested)
+- [ ] Sign-in methods are shown as equal choices in one row
+- [ ] An API-key method is a password field (placeholder: the method title, read as “<connection> API key”) with **Save** (“Save <method>”). It sends `PUT /connections/{id}/credential` with `{method, key}`, clears the field only if it still holds the sent value, and refreshes
+- [ ] An OAuth method button starts `POST /connections/{id}/authorizations` with `{method}`. While starting a resource method, the button reads “Connecting…”, and all of the card's sign-in buttons are disabled during the attempt
+- [ ] A resource method refreshes the connections before starting, so Fleet can discover its sign-in server
+- [ ] Once started, the card says “Sign in at <issuer host> to connect <resource host>.” when an issuer and resource are known, or otherwise “Complete sign-in in the browser.” (tested), with **Open sign-in page**, which is focused for resource methods
+- [ ] Non-resource methods open the sign-in page straight away — Android: open `attempt.url` in a Custom Tab or the default browser. Never use a WebView for provider sign-in
+- [ ] The app polls `GET /connections/{id}/authorizations/{attempt}` every second, with a 40 s timeout per request, for up to 11 minutes. `failed` shows its error or “Sign-in failed. Please try again.”, and running out of time shows “Sign-in expired. Please try again.”
+- [ ] On completion or failure, the attempt is cleared, the buttons are re-enabled and the lists refresh
+- [ ] When an attempt returns to a loopback address (or names none), the card says “If the sign-in page can’t reach Fleet, paste the address it finished on here.”, with a URL field (“Sign-in page address”) and **Finish sign-in** (tested)
+- [ ] **Finish sign-in** sends `POST /connections/{id}/authorizations/{attempt}/callback` with `{url}` and clears the field if unchanged. Polling then reports the outcome
+- [ ] What the callback page does, finishing a sign-in from the address it ended on, is covered by the paste form — Android: the app cannot receive `127.0.0.1` redirects or pass its own `redirect_uri`. It always sends no `redirect_uri`, so Fleet listens itself or uses its public callback, and relies on the paste form. A URL shared to the app or pasted from the clipboard may fill the form
+- [ ] The callback page's messages have Android equivalents for the paste flow: success is shown by polling, and a failed callback shows Fleet's error or “Sign-in failed.”
+- [ ] Attempts in progress continue while the user moves to other pages. Errors belong to the provider's page
+- [ ] Redraws keep the text in the key and address fields, and the focused control with its caret (tested) — Android: hold state in the ViewModel, keyed by connection and method
+
+## Notifications
+
+- [ ] Settings has a **Notify when agents finish** switch, with the hint “In this browser” — Android: “On this device”. Shown only when a push transport is available
+- [ ] Turning the switch on asks for notification permission only then — Android: `POST_NOTIFICATIONS`
+- [ ] Denied permission hides the switch and says “Notifications are blocked. Allow them for this site in your browser settings.” — Android: “Notifications are blocked. Allow them for Fleet in system settings.”, with a link to the app's notification settings
+- [ ] Turning on reads `GET /notifications` for the VAPID public key (base64url), subscribes with it, then registers the device — Android: UnifiedPush behind a `PushTransport` interface. Register for Web Push with that VAPID key and generate P-256 `p256dh` and `auth` keys. Decrypt `aes128gcm` messages (RFC 8291) in the app. Without a distributor, explain that one is needed
+- [ ] Registration sends `PUT /notifications/devices/{id}` with `{transport: "web_push", label, endpoint, keys: {p256dh, auth}}`. The ID is a random 128-bit decimal, created once per device and reused
+- [ ] The label names the browser and platform, such as “Chrome on Android” (tested) — Android: “Fleet on <device model>” or “Fleet on Android”
+- [ ] A subscription whose server key differs from the one Fleet now reports is dropped and replaced (tested) — Android: compare the stored VAPID key and re-register with the distributor when it changes
+- [ ] A failure to turn on shows “Notifications could not be turned on. <message>” and leaves the device unsubscribed. A server without the endpoints reports this error
+- [ ] Turning off unsubscribes, sends `DELETE /notifications/devices/{id}` and forgets the device ID
+- [ ] On each return to the foreground, the state is resynced. Without a subscription or permission, the app unsubscribes and removes the device. With both, it re-registers at most once an hour
+- [ ] Switch changes are serialized, and the switch shows busy until the queue drains
+- [ ] Payloads use Declarative Web Push (`web_push: 8030`) with `notification.title`, `body`, `navigate` and `tag`. A message that cannot be read shows a general notification, “Fleet” with “An agent finished”
+- [ ] Each agent has at most one notification, tagged `agent-<id>`. A later one replaces it — Android: use the tag as the notification tag or ID
+- [ ] No notification is shown while that agent is open and visible
+- [ ] Selecting a notification opens that agent in the existing app, or starts the app — Android: a PendingIntent to the agent destination. Read the agent from `tag` or from the `#agent/<id>` in `navigate`, and never follow other URLs
+- [ ] Opening an agent, or returning to the app with it open, closes its notification
+- [ ] Deleting an agent closes its notification
+- [ ] Delivery is at least once, so a repeat after a server restart is replaced by tag rather than doubled
+- [ ] Interrupted turns do not notify, and turns that complete with queued messages do not either (server behavior)
+- [ ] Sign-out removes this device from Fleet. Other devices keep their subscriptions
+
+## Settings
+
+- [ ] Settings is reached from the gear at the foot of the agent list — Android: a settings destination from the list pane
+- [ ] Settings has rows for **Roles**, **Providers**, **Notify when agents finish**, the keyboard shortcuts and **Sign out**
+- [ ] During a connection problem other than being offline, Settings explains that Fleet is unreachable — Android: name the configured server address and suggest checking it, rather than the web's port 1337 and FLEET_API_URL wording
+- [ ] Choosing Roles or Providers closes Settings and opens that page
+- [ ] The server address and token can be changed — Android: an addition required by direct connection. Changing the server signs out first
+
+## Errors, offline and loading states
+
+- [ ] Write failures show their message briefly (toasts or snackbars) and never block the view
+- [ ] View load failures show in the status area at once, with **Retry**
+- [ ] Role and provider pages show “Loading…” only after 500 ms, and conversations only after 1 s
+- [ ] Without a connection, drafts, attachment references and the unconfirmed send stay available, but nothing is sent until Fleet is reachable
+- [ ] API responses, credentials, model streams and writes are never cached for offline use — Android: no HTTP cache for API calls
+- [ ] Errors use Fleet's own messages where available, and keep the user's draft wherever a write fails
+- [ ] Toasts and snackbars about an agent go with it when it is deleted
+
+## Keyboard shortcuts
+
+- [ ] Ctrl/⌘ Shift O starts a new agent — Android: Ctrl+Shift+O on hardware keyboards
+- [ ] Ctrl/⌘ B shows or hides the list — Android: Ctrl+B on expanded layouts. On compact layouts it goes back to or forward from the list
+- [ ] Ctrl/⌘ Enter sends a message
+- [ ] Alt Enter queues for the next turn
+- [ ] Escape closes the open dialog or menu first, then the drawer — Android: Escape and the back key follow the same order
+- [ ] Settings lists these shortcuts: “New agent”, “Show or hide the sidebar”, “Send a message” and “Queue for the next turn” — Android: also register them with the Keyboard Shortcuts Helper (Meta+/)
+- [ ] Tab stays within the open drawer on phones — Android: Compose focus handling, so focus does not leave the visible pane
+- [ ] Shortcuts are ignored while a dialog or menu is open
+
+## Accessibility and motion
+
+- [ ] Every icon-only control has a label: “New agent”, “Settings”, “Trace”, “Scroll to latest”, “Attach images”, “Send message”, “Interrupt agent”, “Queue for the next turn”, “Close …”, “Remove <name>”, “Copy …” and “Dismiss notification” — Android: content descriptions with touch targets of at least 48 dp
+- [ ] Messages announce themselves as “Your message”, “Agent response” and “Agent response in progress” — Android: semantics on each message
+- [ ] Status, stall notices, the working indicator and attachment progress are announced politely, and form errors are announced as alerts — Android: liveRegion semantics
+- [ ] Toggle and pressed states are exposed for Trace and the list sections, and expanded states for menus and rows
+- [ ] Focus moves to the page heading when a page opens, unless the user moved it. On returning to a list, focus goes to the item they came from
+- [ ] Focus is never lost when a focused control disappears. It moves to the nearest sensible control
+- [ ] After a tap, click or swipe, the control that receives focus draws no focus ring until a key is pressed — Android: the platform default for touch mode
+- [ ] Rows and buttons respond visibly when pressed
+- [ ] Menus and dialogs open and close in about a tenth of a second (0.12 s), and sheets and the drawer in about a quarter (0.24 s)
+- [ ] New messages rise in over 140 ms, removed elements fade over 100 ms, the composer moves between pages over 220 ms, and the docked list slides over 180 ms
+- [ ] A sheet follows a downward drag from its top, or from content scrolled to its top. It closes when released past a third of its height or flicked (faster than 0.5 px/ms) — Android: Material bottom sheets
+- [ ] A tap outside a dialog closes it unless an action is pending
+- [ ] The phone drawer follows the finger and settles by projected position, so a flick opens or closes it (velocity over 0.3 px/ms) — Android: on phones the list is its own screen. Predictive back animates returning to it
+- [ ] Reduced motion turns off every animation, including scroll glides, apart from a sheet following the finger that drags it — Android: honor the system “Remove animations” setting (animator duration scale 0) and the reduce-motion accessibility setting
+- [ ] High-contrast modes keep focus indicators visible — Android: honor high-contrast text and keep contrast in dynamic color
+- [ ] Text scales with the system font size without clipping or losing controls — Android: test at 200 %
+- [ ] The app follows the device's light or dark appearance — Android: with Material You dynamic color and a fallback palette based on Fleet's charcoal (#19191c) and light (#fafaf9) colors
+
+## Updates and install
+
+- [ ] The app has regular, adaptive and monochrome launcher icons — Android: an adaptive icon with a monochrome layer for themed icons
+- [ ] A **New agent** launcher shortcut opens the new-agent page — Android: a static app shortcut
+- [ ] The app opens full screen, follows the device appearance and leaves room for system bars and cutouts — Android: edge-to-edge with correct insets
+- [ ] Scroll areas keep overscroll effects to themselves and do not trigger pull-to-refresh — Android: the platform's stretch overscroll on each scrolling container only
+- [ ] Drafts and unconfirmed sends survive app updates, and updates never replay writes
+
+## Not applicable
+
+- Service worker and offline shell caching: Android ships its code in the APK, so there is no app shell to cache or version.
+- Install prompt and the **Install app** row in Settings: the app is installed from an APK, not from a browser.
+- **Update** button, the 30-minute and on-visibility version checks, and the dot on the sidebar button: updates come through the APK installer.
+- The Node server's static file serving, ETags, gzip and Content-Security-Policy: there is no web server in the app.
+- The Node server's `/api` proxy and its cross-origin check: the app calls Fleet directly with a Bearer token.
+- Cookie session, `login.html` redirects and `DELETE /session`: replaced by the stored Bearer token (see Sign-in and session).
+- `callback.html` and `fleet-oauth:<state>` local storage: the app cannot receive loopback redirects, and the paste form covers finishing a sign-in (see Connections and OAuth sign-in).
+- Passing a loopback `redirect_uri` when opened at `http://127.0.0.1`: only works for a browser on the Fleet machine or behind an SSH tunnel.
+- Opening a blank popup before starting OAuth to dodge popup blockers: Android opens the URL once the attempt exists.
+- Service worker `showing` and `navigate` messages between windows: the app checks its own foreground state and navigates in-process.
+- Safari and iOS rules (Add to Home Screen first, declarative push shown by the browser even while the agent is open, Apple touch icon): not Android.
+- Web app manifest `theme_color` and `background_color`, `theme-color` meta tags and WebAPK colors: replaced by the app theme and splash screen.
+- Restricting pinch and double-tap zoom in the installed app: native views do not zoom like pages.
+- The “Skip to message” link: there is no page tab order to skip in a Compose screen. The composer is reachable directly.
+- Shared localStorage between several open windows (removing only one agent's entries): the app has one process and one store.
+- Browser-specific code-block sideways-scroll workarounds and the `transition-behavior` fallback: these are CSS details.
+- The “Copy unavailable” case for insecure origins: the Android clipboard is always available. A failure path is still kept.
