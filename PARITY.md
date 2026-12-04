@@ -175,8 +175,8 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 - [ ] The search field is focused on open only with a fine pointer — Android: do not open the IME automatically on touch devices; implemented as focusing it only when a hardware keyboard is attached; needs a check on a phone
 - [ ] Choosing a role closes the chooser, shows that role's parameters and returns focus to the role button — Android: it closes and shows the role's parameters (the sheet animates away first). Returning focus to the role button is left to the platform and needs a check with a keyboard
 - [x] Each role keeps its own parameter form during the session, so switching roles and back keeps the values entered — Android: forms live in `NewAgentViewModel`, which survives configuration changes, for as long as the session (tested)
-- [ ] Saving or deleting a role refreshes the role list and discards that role's form — Android: no role editor yet. A role's form is already rebuilt when its listed parameters change
-- [ ] **New agent with this role** on a role page selects the role and opens the new-agent page — Android: no role pages yet
+- [x] Saving or deleting a role refreshes the role list and discards that role's form — Android: `NewAgentViewModel.roleChanged`, called by the role editor (tested)
+- [ ] **New agent with this role** on a role page selects the role and opens the new-agent page — Android status: it chooses the role and shows the new-agent page in place of the role screens; not under test, needs a check on a phone.
 - [ ] Sending without a selected role focuses the role picker instead of sending — Android status: a role is always selected once roles have loaded, and send stays disabled until then; the composer still focuses the role button if `newAgent()` returns `NoRole`. Not under test.
 - [x] Parameter values that fail to read block the send and report the first field with a problem — Android: `newAgent()` returns `Invalid`, the composer sends nothing (tested), and the field shows the problem and takes focus (tested)
 - [ ] On a successful create, the app remembers the role and opens the new agent at `#agent/<id>` — Android: navigates to it, replacing the new-agent destination in the back stack, and the new agent's composer takes focus if the new-agent one had it — Android status: the composer reports the created agent and its role (tested); remembering the role and the navigation are not under test and need a check on a phone.
@@ -319,7 +319,7 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 - [x] A draft is restored when its agent is opened (tested: a new process reads drafts back)
 - [ ] Subagents have no composer, and their drafts are neither shown nor saved — Android status: the agent screen shows no composer for a subagent (`isSubagent`), in chat or Trace, so no draft is made; not under test.
 - [x] A deleted agent's draft is removed (tested)
-- [ ] The composer shows the agent's role as a link to its role page — Android: a chip or text button — Android status: the role's title is shown as a label beside the composer's actions (screenshot); it links nowhere until role pages exist.
+- [x] The composer shows the agent's role as a link to its role page — Android: a chip beside the composer's actions that opens the role page over the agent, with the click label “Open role” (tested, screenshot)
 - [x] Sending trims the text. Text, images or both may be sent, so image-only messages work (tested, and against the sandbox)
 - [x] Sending is blocked while another send is in progress, while uploads are unfinished, in a subagent, or before the agent has loaded (tested) — Android: a subagent has no composer, and send is disabled until the conversation has loaded
 - [x] A new agent is created with `POST /agents` and `{id, role, parameters, title, message: {id, mode, content}}`. The title is the first message on one line: whitespace and control characters collapse to single spaces, the line is trimmed, and it is cut to 100 characters (code points). It falls back to “Image” for an image-only message and “Message” otherwise (tested)
@@ -607,64 +607,64 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 
 ## Roles
 
-- [ ] **Roles** is reached from Settings and from the composer's role link — Android: a destination with predictive back
-- [ ] The role list shows every role, hidden ones included, sorted by title or name. Each entry shows the title, the name in code when the title differs (ignoring case), a “Hidden” badge and the description
-- [ ] An empty role list says “No roles are defined.”
-- [ ] A slow load shows “Loading…” after 500 ms. Failures show “Could not load roles.”, “This role could not be found.” (404) or “This role could not be loaded.”, with the error detail (except for 404) and **Retry**
-- [ ] Returning to the list from a role focuses that role's entry
-- [ ] The role list header has **New role** and a role page header has **Edit**
-- [ ] A role page (`GET /roles/{name}`) shows the title, the name in code, a “Hidden” badge, the description, and **New agent with this role** (not for hidden roles)
-- [ ] The **Model** section shows the model name, a count (“1 setting” or “N settings”) and its configuration on opening
-- [ ] The **Tools** section shows each tool by alias alone (or “No tools”), with a settings count, and opens to its provider tool name and configuration
-- [ ] The **Toolkits** section is shown only when the role has toolkits, with the same layout
-- [ ] The **Workspace** section is shown when set, with its name, ID and configuration
-- [ ] The **Parameters** section shows each parameter by title or name, with its target path (such as `tools.<alias>.<path>`) and current value, shortened to 48 characters when long
-- [ ] An opened parameter shows its description, its name when it has a title, “Accepts” with the schema in words or “Schema” with the full schema, and the full value when long
-- [ ] Schemas are put in words such as “Text”, “On or off”, “Whole number, 1 to 20”, “Whole number, 0 or more, optional. Default 65536”, “One of Low, High. Default High”, “Web address, up to 200 characters”, “List of text, optional”, “Any of read, write”, “List, each one of read, write”, “JSON object” and “Any value”. A schema with rules that have no such words is shown in full (tested)
-- [ ] The **Compaction** section shows Threshold and Instructions when set
-- [ ] The **System prompt** section has **Copy system prompt**, which copies the prompt exactly as written, or says “No system prompt”
-- [ ] The system prompt renders as Markdown in literal mode: hand-wrapped lines join their paragraph, and tags such as `<instructions>` stay visible text. A tag on its own line stands apart as its own paragraph, while autolinks stay links
-- [ ] In literal mode, headings rank two levels below their place, task checkboxes show as `[x]` or `[ ]`, and images show as their Markdown text
-- [ ] Tool and toolkit details are fetched with `GET /providers/{provider}/tools` when a row is first opened, once per provider per visit (tested)
-- [ ] While details load, the row shows “Loading…”. A failure shows “Could not load tools.”, an unknown provider (404 `provider_not_found`) shows “No provider named <p>.”, and a tool the provider does not offer shows “Not offered by its provider.” (tested)
-- [ ] A server without the route (other 404s), or a name without `provider:item`, opens to the configuration alone (tested)
-- [ ] A name splits at its first colon into provider and item (tested)
-- [ ] An opened tool shows the provider's description, then a Title fact when the title says more than the alias (comparing without case, spaces, `_` or `-`), then its configuration
-- [ ] An opened toolkit lists its tools by alias, with the tool's name when that differs, and the title or the first line of the description (tested)
-- [ ] Agents using a deleted role stall on their next turn. Recreating the role and retrying recovers them (server behavior, shown in the delete text)
+- [ ] **Roles** is reached from Settings and from the composer's role link — Android: a destination with predictive back — Android status: reached from the composer's role chip and from a Roles action in the new-agent page's top app bar, which stands in until Settings exists; Settings is not built.
+- [x] The role list shows every role, hidden ones included, sorted by title or name. Each entry shows the title, the name in code when the title differs (ignoring case), a “Hidden” badge and the description — Android: segmented list items, sorted with the device language's collator (tested, screenshot)
+- [x] An empty role list says “No roles are defined.” (screenshot)
+- [x] A slow load shows “Loading…” after 500 ms. Failures show “Could not load roles.”, “This role could not be found.” (404) or “This role could not be loaded.”, with the error detail (except for 404) and **Retry** — Android: a reload keeps the page in view (tested, screenshot)
+- [ ] Returning to the list from a role focuses that role's entry — Android status: the list scrolls to the entry and requests focus on it; focus shows only with a keyboard, which needs a check on a device.
+- [x] The role list header has **New role** and a role page header has **Edit** — Android: **New role** is an extended floating action button, and **Edit** a pencil action in the top app bar (screenshot)
+- [x] A role page (`GET /roles/{name}`) shows the title, the name in code, a “Hidden” badge, the description, and **New agent with this role** (not for hidden roles) — Android: the title and name in a large top app bar (screenshot, hidden role too)
+- [x] The **Model** section shows the model name, a count (“1 setting” or “N settings”) and its configuration on opening (screenshot)
+- [x] The **Tools** section shows each tool by alias alone (or “No tools”), with a settings count, and opens to its provider tool name and configuration (tested, screenshot)
+- [x] The **Toolkits** section is shown only when the role has toolkits, with the same layout (tested, screenshot)
+- [x] The **Workspace** section is shown when set, with its name, ID and configuration (screenshot)
+- [x] The **Parameters** section shows each parameter by title or name, with its target path (such as `tools.<alias>.<path>`) and current value, shortened to 48 characters when long (tested, screenshot)
+- [x] An opened parameter shows its description, its name when it has a title, “Accepts” with the schema in words or “Schema” with the full schema, and the full value when long (tested, screenshot)
+- [x] Schemas are put in words such as “Text”, “On or off”, “Whole number, 1 to 20”, “Whole number, 0 or more, optional. Default 65536”, “One of Low, High. Default High”, “Web address, up to 200 characters”, “List of text, optional”, “Any of read, write”, “List, each one of read, write”, “JSON object” and “Any value”. A schema with rules that have no such words is shown in full (tested)
+- [x] The **Compaction** section shows Threshold and Instructions when set (screenshot)
+- [x] The **System prompt** section has **Copy system prompt**, which copies the prompt exactly as written, or says “No system prompt” (screenshot)
+- [x] The system prompt renders as Markdown in literal mode: hand-wrapped lines join their paragraph, and tags such as `<instructions>` stay visible text. A tag on its own line stands apart as its own paragraph, while autolinks stay links — Android: `parseMarkdown(literal = true)`, a block to a list item (tested, screenshot)
+- [x] In literal mode, headings rank two levels below their place, task checkboxes show as `[x]` or `[ ]`, and images show as their Markdown text (tested)
+- [x] Tool and toolkit details are fetched with `GET /providers/{provider}/tools` when a row is first opened, once per provider per visit (tested) — Android: a visit lasts while the role page is in the back stack
+- [x] While details load, the row shows “Loading…”. A failure shows “Could not load tools.”, an unknown provider (404 `provider_not_found`) shows “No provider named <p>.”, and a tool the provider does not offer shows “Not offered by its provider.” (tested)
+- [x] A server without the route (other 404s), or a name without `provider:item`, opens to the configuration alone (tested)
+- [x] A name splits at its first colon into provider and item (tested)
+- [x] An opened tool shows the provider's description, then a Title fact when the title says more than the alias (comparing without case, spaces, `_` or `-`), then its configuration (screenshot)
+- [x] An opened toolkit lists its tools by alias, with the tool's name when that differs, and the title or the first line of the description (tested) — Android: an arrow between alias and name, read as “runs” (screenshot)
+- [x] Agents using a deleted role stall on their next turn. Recreating the role and retrying recovers them (server behavior, shown in the delete text) (screenshot of the delete text)
 
 ## Role editor
 
-- [ ] The editor opens from **New role** (title “New role”) or a role's **Edit** (title “Edit <title>”)
-- [ ] Fields: Name (new roles only: “Letters, digits, - and _. It cannot be changed later.”), Title (100 characters at most), Description (2000 characters at most), Hidden switch (“Hidden roles stay usable by name but are not offered for new agents.”) and System prompt (multi-line)
-- [ ] Settings have fields for Model (Name “provider:model”, Configuration), Tools and Toolkits by alias (Name, Hidden “Kept in the role, but not shown to the model.”, Configuration), Workspace (Name, ID matching `[0-9]{1,39}`, Configuration), Parameters by name (Title, Description, Target, Schema) and Compaction (Threshold 0 to 4294967295, Instructions). Every setting Fleet stores has a field (tested)
-- [ ] A Target has Sets (“The model’s configuration”, “A tool’s configuration”, “A toolkit’s configuration”, “The workspace”), Tool, Toolkit and Path (one key per line)
-- [ ] Provider configurations and parameter schemas are JSON fields, because Fleet does not describe their shape
-- [ ] Tools, toolkits and parameters are entries with **Add** and a remove button, using the parameter controls described under New agent
-- [ ] **Edit as JSON** shows model, tools, toolkits, workspace, parameters and compaction as one JSON object, and **Edit as fields** returns
-- [ ] The switch happens only once the other view can show what the current one holds. Otherwise the error is shown (“The settings cannot be shown as fields. …”) and nothing is dropped
-- [ ] Settings must be a JSON object (“Settings are not valid JSON. …”, “Settings must be a JSON object.”) and must not repeat a plain field (“Remove “<field>” from settings.”) (tested)
-- [ ] Saving needs a model name (“Model: Name: Enter a value.”). A parameter target that sets a tool or toolkit must name it (“Parameters <name>: Target: Enter the tool it sets.”) and keeps only that alias (tested)
-- [ ] The title is saved as one line. Blank titles and descriptions are left out, and `hidden` is sent only when true (tested)
-- [ ] The role name must match `^[\w-]+$`: “Enter a role name.” or “Role names may contain only ASCII letters, digits, - and _.”
-- [ ] Creating sends `PUT /roles/{name}` with `If-None-Match: *`. A 412 means “A role with this name already exists. Choose another name.” (tested)
-- [ ] Updating sends `PUT /roles/{name}` with `If-Match` the version. On 412, the current version is loaded automatically, the draft is kept, and the message reads “This role changed while you were editing. Your changes are kept. Save again to replace it, or cancel to keep the current version.” (tested)
-- [ ] When that load fails, the message reads “Could not load the current role. Your changes are kept. Load it before saving again.”, with **Load current version**, and saving is blocked. A 404 reads “This role was deleted while you were editing.”
-- [ ] Save reads “Save” or “Create role”, then “Saving…”, then “Retry save” after an uncertain failure, which keeps the exact operation and shows “Could not confirm the save. Your changes are kept. Retry to confirm it.”
-- [ ] The fields are disabled while saving, deleting, or while an unconfirmed operation is held
-- [ ] After saving, the draft is discarded, the role list and picker refresh, and the role's page opens
-- [ ] Drafts are kept per role (or for a new role) until saved or canceled, and survive restarts — Android: in app-private storage
-- [ ] A draft is stored only when something differs from the loaded role. Settings that were only reordered are not a change (tested)
-- [ ] A draft keeps the settings as they last were complete while a field is still being filled in
-- [ ] A draft keeps the version it was editing, so saving after a restart still detects conflicts
-- [ ] A restored draft shows “Unsaved changes were restored.” with **Discard**, which reloads the role
-- [ ] **Cancel** discards the draft and returns to the role page, or to the list for a new role — Android: so does back from the editor, unless an explicit choice is made here to keep drafts on back
-- [ ] **Delete role** (editing only) asks for confirmation: “Delete <title>?” and “Agents with this role stall on their next turn. To recover a stalled agent, recreate <name> and resume it.”
-- [ ] Deleting sends `DELETE /roles/{name}` with `If-Match` the loaded version. The button reads “Delete role”, then “Deleting…”, then “Retry delete” after an uncertain failure, which keeps the same key and version (tested)
-- [ ] A 412 on delete reads the current role. If it is gone (404), the deletion counts as done. Otherwise only the delete precondition moves to the new version, and the message reads “This role changed since you opened it. Delete again to delete the current version.” (tested)
-- [ ] When that check fails, the message reads “Could not check the current role. Try again.”
-- [ ] A successful delete discards the draft, refreshes the picker and returns to the role list
-- [ ] The editor focuses Save, or **Load current version** during a conflict, when focus is lost
+- [x] The editor opens from **New role** (title “New role”) or a role's **Edit** (title “Edit <title>”) — Android: a full-screen editor with Close and Save in its top app bar (screenshot)
+- [x] Fields: Name (new roles only: “Letters, digits, - and _. It cannot be changed later.”), Title (100 characters at most), Description (2000 characters at most), Hidden switch (“Hidden roles stay usable by name but are not offered for new agents.”) and System prompt (multi-line) (screenshot)
+- [x] Settings have fields for Model (Name “provider:model”, Configuration), Tools and Toolkits by alias (Name, Hidden “Kept in the role, but not shown to the model.”, Configuration), Workspace (Name, ID matching `[0-9]{1,39}`, Configuration), Parameters by name (Title, Description, Target, Schema) and Compaction (Threshold 0 to 4294967295, Instructions). Every setting Fleet stores has a field (tested)
+- [x] A Target has Sets (“The model’s configuration”, “A tool’s configuration”, “A toolkit’s configuration”, “The workspace”), Tool, Toolkit and Path (one key per line) (tested)
+- [x] Provider configurations and parameter schemas are JSON fields, because Fleet does not describe their shape (tested)
+- [x] Tools, toolkits and parameters are entries with **Add** and a remove button, using the parameter controls described under New agent (screenshot)
+- [x] **Edit as JSON** shows model, tools, toolkits, workspace, parameters and compaction as one JSON object, and **Edit as fields** returns — Android: a Fields | JSON segmented button, read as “Edit as fields” and “Edit as JSON” (tested, screenshot)
+- [x] The switch happens only once the other view can show what the current one holds. Otherwise the error is shown (“The settings cannot be shown as fields. …”) and nothing is dropped (tested)
+- [x] Settings must be a JSON object (“Settings are not valid JSON. …”, “Settings must be a JSON object.”) and must not repeat a plain field (“Remove “<field>” from settings.”) (tested)
+- [x] Saving needs a model name (“Model: Name: Enter a value.”). A parameter target that sets a tool or toolkit must name it (“Parameters <name>: Target: Enter the tool it sets.”) and keeps only that alias (tested)
+- [x] The title is saved as one line. Blank titles and descriptions are left out, and `hidden` is sent only when true (tested)
+- [x] The role name must match `^[\w-]+$`: “Enter a role name.” or “Role names may contain only ASCII letters, digits, - and _.” (tested)
+- [x] Creating sends `PUT /roles/{name}` with `If-None-Match: *`. A 412 means “A role with this name already exists. Choose another name.” (tested) — also against the sandbox
+- [x] Updating sends `PUT /roles/{name}` with `If-Match` the version. On 412, the current version is loaded automatically, the draft is kept, and the message reads “This role changed while you were editing. Your changes are kept. Save again to replace it, or cancel to keep the current version.” (tested) — also against the sandbox
+- [x] When that load fails, the message reads “Could not load the current role. Your changes are kept. Load it before saving again.”, with **Load current version**, and saving is blocked. A 404 reads “This role was deleted while you were editing.” — Android: the message and **Load current version** stay in view above the keyboard (tested, screenshot)
+- [ ] Save reads “Save” or “Create role”, then “Saving…”, then “Retry save” after an uncertain failure, which keeps the exact operation and shows “Could not confirm the save. Your changes are kept. Retry to confirm it.” — Android status: the kept operation and the message are tested and “Save” and “Create role” are in screenshots; “Saving…” and “Retry save” are not under test.
+- [ ] The fields are disabled while saving, deleting, or while an unconfirmed operation is held — Android status: done (the lock is tested); the settings fields are dimmed and take no touches or focus, which TalkBack and a keyboard need checking on a phone.
+- [ ] After saving, the draft is discarded, the role list and picker refresh, and the role's page opens — Android status: the draft, the refresh and the editor's exit are tested; the navigation to the role page is not under test.
+- [x] Drafts are kept per role (or for a new role) until saved or canceled, and survive restarts — Android: in app-private storage (tested)
+- [x] A draft is stored only when something differs from the loaded role. Settings that were only reordered are not a change (tested)
+- [x] A draft keeps the settings as they last were complete while a field is still being filled in (tested)
+- [x] A draft keeps the version it was editing, so saving after a restart still detects conflicts (tested)
+- [ ] A restored draft shows “Unsaved changes were restored.” with **Discard**, which reloads the role — Android status: the notice is tested and in a screenshot; **Discard** reloading is not under test.
+- [ ] **Cancel** discards the draft and returns to the role page, or to the list for a new role — Android: so does back from the editor, unless an explicit choice is made here to keep drafts on back — Android status: Close and back ask “Discard changes?” when something is unsaved (Josh's brief), and leave at once otherwise; leaving another way, such as opening an agent beside it, keeps the draft. Discarding is tested; back and its predictive animation need a check on a phone.
+- [x] **Delete role** (editing only) asks for confirmation: “Delete <title>?” and “Agents with this role stall on their next turn. To recover a stalled agent, recreate <name> and resume it.” (screenshot)
+- [ ] Deleting sends `DELETE /roles/{name}` with `If-Match` the loaded version. The button reads “Delete role”, then “Deleting…”, then “Retry delete” after an uncertain failure, which keeps the same key and version — Android status: the request, its key and version are tested (also against the sandbox), and “Delete role” is in a screenshot; “Deleting…” and “Retry delete” are not under test.
+- [x] A 412 on delete reads the current role. If it is gone (404), the deletion counts as done. Otherwise only the delete precondition moves to the new version, and the message reads “This role changed since you opened it. Delete again to delete the current version.” (tested) — also against the sandbox
+- [x] When that check fails, the message reads “Could not check the current role. Try again.” (tested)
+- [ ] A successful delete discards the draft, refreshes the picker and returns to the role list — Android status: the refresh and the editor's exit are tested; returning to the list is not under test.
+- [ ] The editor focuses Save, or **Load current version** during a conflict, when focus is lost — Android status: not done; the platform keeps focus on the field that had it.
 
 ## Providers and plugins
 
@@ -844,8 +844,8 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 ## Errors, offline and loading states
 
 - [ ] Write failures show their message briefly (toasts or snackbars) and never block the view
-- [ ] View load failures show in the status area at once, with **Retry** — Android status: done for conversations, in their place (screenshot); role and provider pages wait.
-- [ ] Role and provider pages show “Loading…” only after 500 ms, and conversations only after 1 s — Android status: conversations after 1 s (tested); role and provider pages wait.
+- [ ] View load failures show in the status area at once, with **Retry** — Android status: done for conversations, in their place (screenshot), and for role pages (screenshot); provider pages wait.
+- [ ] Role and provider pages show “Loading…” only after 500 ms, and conversations only after 1 s — Android status: conversations after 1 s and role pages after 500 ms (tested); provider pages wait.
 - [ ] Without a connection, drafts, attachment references and the unconfirmed send stay available, but nothing is sent until Fleet is reachable
 - [x] API responses, credentials, model streams and writes are never cached for offline use — Android: no HTTP cache for API calls — the OkHttp client has no cache, and the agent list lives in memory for the session
 - [ ] Errors use Fleet's own messages where available, and keep the user's draft wherever a write fails
