@@ -78,7 +78,7 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 - [x] When the list is rebuilt (on reconnect or retry), the deleted IDs are kept and the subscription resumes from the last applied collection revision, so deletions made in the meantime are learned (tested, and against the sandbox)
 - [x] A reset of the collection subscription (400/404/410) reloads the list from scratch without resuming (tested)
 - [x] A failure while loading list pages retries the whole list after 5 s (tested)
-- [ ] Collection updates re-render the open conversation when Trace is open or the agent is stalled, because subagent summaries feed both — Android status: waits for Trace and the stall notice.
+- [x] Collection updates re-render the open conversation when Trace is open or the agent is stalled, because subagent summaries feed both (tested: a stall below gains the subagent's reason once its summary is read, and against the sandbox)
 
 ### Conversation streams
 
@@ -123,8 +123,8 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 - [ ] **Restore** puts back the unconfirmed message's text and images (and, for a new agent, its role and parameters) and opens the agent or new-agent page it belongs to — Android status: the text and images go back into the draft (tested), and the new-agent page gets its role and parameters back and opens, which is not under test.
 - [x] A send that fails with a 4xx other than 409 clears the unconfirmed send. A 409 keeps it (tested)
 - [x] An unconfirmed send to an agent that turns out not to exist (404 on load) is dropped (tested)
-- [ ] Interrupts (`POST /agents/{id}/interrupts`), resumes, inbox changes, pins, titles and roles use idempotent writes
-- [ ] Agent deletion uses the same retry policy but sends no `Idempotency-Key`, relying on DELETE being idempotent (tested). README says that writes reuse idempotency keys
+- [ ] Interrupts (`POST /agents/{id}/interrupts`), resumes, inbox changes, pins, titles and roles use idempotent writes — Android status: interrupts, stopping background work, resumes, inbox changes, pins and titles do (tested, and against the sandbox); roles wait for the role editor.
+- [x] Agent deletion uses the same retry policy but sends no `Idempotency-Key`, relying on DELETE being idempotent (tested, and against the sandbox). README says that writes reuse idempotency keys — Android: a `WriteOperation` without a key
 - [ ] Provider, plugin and connection writes (`PUT`/`DELETE /providers/…`, `/plugins/…`, `/connections/…/credential`, previews, OAuth starts and callbacks) are sent once, without an idempotency key or automatic retry. README does not mention this exception
 - [ ] Writes are never replayed automatically after an app restart or update. Only the user can retry them
 
@@ -450,7 +450,7 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 - [x] Agents created by finished calls outside the loaded history appear once those calls load (tested)
 - [x] A child update that arrives before its call is committed does not hide the call's preview row (tested)
 - [ ] Opening a subagent shows its ordinary conversation and Trace at any depth, without stacking panels or embedding transcripts — Android: push the child's destination onto the back stack — Android status: done (screenshot of a subagent over its parent); the back gesture needs a check on a phone.
-- [ ] A subagent has no composer, status menu, title editor or inbox controls — Android status: the composer and its queued messages are hidden by `isSubagent` in AgentScreen.kt; the other controls do not exist yet and must check it too.
+- [x] A subagent has no composer, status menu, title editor or inbox controls (tested: `statusMenu` is null for a subagent from either feed; screenshot of a subagent without a composer) — Android: renaming and inbox controls live only in the status menu
 - [x] The header of a subagent shows a back link with the parent's title (“Back to the creating call in <name>”, read as “Back to <name>'s trace”), which opens the parent at `?call=<call id>` — Android: an up affordance to the parent's call. The system back gesture returns along the back stack — Android status: up with “Back to <name>’s trace” and “Subagent of <name>” under the title (screenshot); up returns to the parent entry when it is below, or replaces the subagent with the parent at the call.
 
 ### Parent link back to the creating call
@@ -478,9 +478,9 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 - [x] Each entry lists the agents the call created, with their links and live status (tested, screenshot)
 - [ ] Each entry links to the original call (“Show call”). When the call is loaded, it opens in place and is focused. Otherwise the app navigates and loads history until the call is found — Android status: the call opens and comes into view, loading earlier history first when it is not loaded, without navigating (tested); focus waits.
 - [ ] Focus is kept when entries update. If the focused entry leaves, focus moves to the next link or to the header — Android status: entries are keyed; moving focus waits.
-- [ ] **Stop background work** in the status menu sends `POST /agents/{id}/interrupts` with `{"include_async_tool_calls": true}`, which also stops any running turn
-- [ ] **Stop background work** is offered only while async calls run, the activity's interrupt does not already include them, and no stop is pending from this client
-- [ ] While stopping, interrupt shows as pending and repeat requests are blocked
+- [x] **Stop background work** in the status menu sends `POST /agents/{id}/interrupts` with `{"include_async_tool_calls": true}`, which also stops any running turn (tested)
+- [x] **Stop background work** is offered only while async calls run, the activity's interrupt does not already include them, and no stop is pending from this client (tested, screenshot) — Android: not from a long-press in the list, where the agent's calls are not loaded
+- [x] While stopping, interrupt shows as pending and repeat requests are blocked (tested)
 - [ ] Notifications are sent even when async calls are still running (server behavior), so nothing in the app should assume a finished agent has no work
 
 ## Stalls
@@ -500,110 +500,110 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 
 ### Notices
 
-- [ ] An agent counts as stalled when its activity has `stalled` or `stalled_descendants > 0`. Without these fields, no notice shows
-- [ ] The notice replaces the working indicator in chat and Trace with a title, a reason and **Retry**
-- [ ] Notice titles: “This agent can’t continue.”, “This agent and N subagent(s) can’t continue.”, “A subagent can’t continue.” and “N subagents can’t continue.”
-- [ ] The agent's own reason comes first. For a stall below it, the notice starts general and gains the found subagent's reason once the search finds one (tested)
-- [ ] The subagent search goes breadth first from the agent, listing children only along branches whose `stalled_descendants > 0`, and returns the first `stalled` agent (tested)
-- [ ] A search that races with a cleared stall finds nothing, and a failed search keeps the general line (tested)
-- [ ] The search runs again whenever the activity revision or the collection changes. While it runs, a previously found agent keeps its place only if Fleet still reports it stalled
-- [ ] A subagent's notice leaves when Fleet reports its stall cleared, and returns if it stalls again
+- [x] An agent counts as stalled when its activity has `stalled` or `stalled_descendants > 0`. Without these fields, no notice shows (tested)
+- [x] The notice replaces the working indicator in chat and Trace with a title, a reason and **Retry** (screenshot) — Android: a quiet tonal surface above the composer, or at the foot of a subagent's screen, the same in chat and Trace. It announces itself politely
+- [x] Notice titles: “This agent can’t continue.”, “This agent and N subagent(s) can’t continue.”, “A subagent can’t continue.” and “N subagents can’t continue.” (tested, screenshot)
+- [x] The agent's own reason comes first. For a stall below it, the notice starts general and gains the found subagent's reason once the search finds one (tested, and against the sandbox)
+- [x] The subagent search goes breadth first from the agent, listing children only along branches whose `stalled_descendants > 0`, and returns the first `stalled` agent (tested, and against the sandbox)
+- [x] A search that races with a cleared stall finds nothing, and a failed search keeps the general line (tested)
+- [ ] The search runs again whenever the activity revision or the collection changes. While it runs, a previously found agent keeps its place only if Fleet still reports it stalled — Android status: done in `ConversationModel`, by activity revision and collection generation; not under test.
+- [x] A subagent's notice leaves when Fleet reports its stall cleared, and returns if it stalls again (tested, and against the sandbox)
 
 ### Deadlines
 
 - [x] `stalled_until` is the deadline when it is a number that forms a valid date. Otherwise the stall needs someone (tested) — Android: a number outside the date range or a value that is not a number is no deadline
 - [x] Deadlines show in the device's locale and time zone as hours and minutes, with a short month and day when the deadline is not today (tested: “14:05”, “5 Dec, 17:30”) — Android: `DateTimeFormatter` with the device locale and 12/24-hour setting — Android: ICU skeletons through `DateFormat.getBestDateTimePattern`, so en-GB in UTC reads “4 Dec, 04:10” where the web says “4:10”
-- [ ] The agent's own stall with a deadline reads “This agent is waiting until <time>.”, without the red dot. Its reason uses the “until then” wording (tested)
-- [ ] An agent waiting with stalls below it reads “This agent is waiting until <time>, and N subagent(s) can’t continue.”
-- [ ] A lone stalled subagent with a deadline reads “A subagent is waiting until <time>.”
-- [ ] With several stalled subagents, the title stays “N subagents can’t continue.” and the found subagent's reason carries its time, or reads “One is waiting until <time>.” (tested)
-- [ ] With a deadline, the button reads **Retry now**, and Fleet resumes the agent by itself at the deadline
+- [x] The agent's own stall with a deadline reads “This agent is waiting until <time>.”, without the red dot. Its reason uses the “until then” wording (tested, screenshot)
+- [x] An agent waiting with stalls below it reads “This agent is waiting until <time>, and N subagent(s) can’t continue.” (tested)
+- [x] A lone stalled subagent with a deadline reads “A subagent is waiting until <time>.” (tested)
+- [x] With several stalled subagents, the title stays “N subagents can’t continue.” and the found subagent's reason carries its time, or reads “One is waiting until <time>.” (tested)
+- [x] With a deadline, the button reads **Retry now**, and Fleet resumes the agent by itself at the deadline (screenshot)
 
 ### Retry
 
-- [ ] **Retry** sends `POST /agents/{id}/resumes` with `{}`, then reads `/agents/{id}/activity` and merges it like any update (tested)
-- [ ] While a retry settles, the notice stays in place with “Retrying…” and the button disabled. A second press sends nothing (tested)
-- [ ] A retry is reported once the activity revision passes the retry's revision (or reaches the confirmed revision read after the 202) (tested)
-- [ ] For the agent's own stall, the retry settles once the conversation moves on (a new event, or streamed output that differs from what was streaming before) or once no work remains (no active turn, pending tools or unconsumed messages). Output that was already streaming is not progress (tested)
-- [ ] For a stall below, the retry settles as soon as Fleet reports the stall cleared (tested)
-- [ ] If the agent stalls again, the notice offers Retry once more
-- [ ] An uncertain resume keeps its idempotency key until the activity revision changes. A rejected one drops it (tested)
-- [ ] A reload that reads a revision earlier than the retry's forgets the retry (tested)
-- [ ] A failed retry shows “Could not confirm the retry. Try again.” when the result is uncertain, or the error message otherwise
-- [ ] Sending the agent a message or stopping it also clears its own stall (server behavior). The notice follows activity
-- [ ] When the notice disappears while it has focus, focus moves to the header. If the stall returns before the conversation moves on, focus goes back to Retry
+- [x] **Retry** sends `POST /agents/{id}/resumes` with `{}`, then reads `/agents/{id}/activity` and merges it like any update (tested, and against the sandbox)
+- [x] While a retry settles, the notice stays in place with “Retrying…” and the button disabled. A second press sends nothing (tested, screenshot)
+- [x] A retry is reported once the activity revision passes the retry's revision (or reaches the confirmed revision read after the 202) (tested)
+- [x] For the agent's own stall, the retry settles once the conversation moves on (a new event, or streamed output that differs from what was streaming before) or once no work remains (no active turn, pending tools or unconsumed messages). Output that was already streaming is not progress (tested)
+- [x] For a stall below, the retry settles as soon as Fleet reports the stall cleared (tested)
+- [x] If the agent stalls again, the notice offers Retry once more (tested, and against the sandbox)
+- [x] An uncertain resume keeps its idempotency key until the activity revision changes. A rejected one drops it (tested)
+- [x] A reload that reads a revision earlier than the retry's forgets the retry (tested)
+- [x] A failed retry shows “Could not confirm the retry. Try again.” when the result is uncertain, or the error message otherwise (tested) — Android: a snackbar about the agent
+- [x] Sending the agent a message or stopping it also clears its own stall (server behavior). The notice follows activity — Android: the notice is derived from the merged activity only
+- [ ] When the notice disappears while it has focus, focus moves to the header. If the stall returns before the conversation moves on, focus goes back to Retry — Android status: not done; focus is left to the platform.
 
 ### List marks and counts
 
 - [x] A root is marked when it is stalled without a deadline, or has `stalled_descendants > 0`. Stalls below always mark their root, because Fleet does not say whether they have deadlines (tested)
 - [x] A root whose only stall is its own with a deadline is not marked. It keeps its place and dot, shows “Waiting until <time>” in place of its role, and is not counted (tested, screenshot)
 - [x] A cleared stall unmarks its root until it stalls again (tested)
-- [ ] The open agent's root stays marked while its notice holds through a retry, so the mark does not flicker (tested) — Android status: `stalledRoots` takes the held root (tested); the conversation's notice will pass it.
+- [x] The open agent's root stays marked while its notice holds through a retry, so the mark does not flicker (tested) — Android: the conversation reports its root to `SignedInSession.holdStall`, and the list passes it to `stalledRoots`
 - [x] Marked rows show a red dot and “Stalled” in place of the role, and lead Ready (see Agent list) (tested, screenshot)
 - [x] Trace's agent links show “Stalled”, “Waiting until <time>” (with “ · N stalled below” when there are stalls below), “Subagent stalled” or “N subagents stalled”, with the reason (tested, screenshot)
 - [x] A settled agent that stalled before launch shows once Settled is opened (tested)
 
 ## Status menu
 
-- [ ] A status button in the header shows the agent's inbox state with a dot and a label: “Ready”, “Working”, “Snoozed” or “Settled”, or “More” when the state is unknown — Android: a top-bar action that opens a dropdown menu, or a bottom sheet on phones
-- [ ] Its accessible label adds “until <date>” for snoozed agents and “, pinned” for pinned ones. Its tooltip is “Until <date>”, “Change status” or “Agent actions”
-- [ ] It is hidden for subagents and while nothing is known about the agent
-- [ ] It opens only once the agent is known, for root agents, and while no inbox or pin write is in progress
-- [ ] A snoozed agent's menu starts with a note: “Until <month day, time>”
-- [ ] **Rename…** shows whenever the agent's metadata is known
-- [ ] **Pin** or **Unpin** shows when the summary is known and the agent is not settled
-- [ ] **Restore** (“Wake now” for snoozed agents) and **Settle** show for idle agents, hiding the option for the current state. They are hidden while the agent is busy
-- [ ] **Snooze** has **For an hour**, **For three hours**, **Until tomorrow morning** (9:00 the next day, local time) and **Choose a time…**
-- [ ] **Choose a time…** opens a dialog titled “Snooze” with an “Until” date and time field. It starts at the next full hour and cannot be earlier than now. **Snooze agent** checks the time, and a time not in the future shows “Choose a time in the future.” — Android: Material date and time pickers
-- [ ] **Stop background work** is offered as described under Async tool calls
-- [ ] **Delete agent…** is last, styled as dangerous, and offered for any root agent in the list, working ones included
-- [ ] Separators appear only between groups that are shown
-- [ ] Inbox changes send `PUT /agents/{id}/inbox` with `{state}`, plus `until` in Unix milliseconds when snoozing, and `If-Match` the summary's `version`
-- [ ] A 412 inbox conflict shows “This agent changed. Review its state and try again.”. Other errors show their message, in the snooze dialog when it is open
-- [ ] Settling or snoozing the open agent opens the next Ready agent (pins first, then Ready order), or the new-agent page if there is none
-- [ ] Settling unpins the agent (server behavior). The list reflects it
-- [ ] Pinning sends `PUT /agents/{id}/pinned` with `{pinned: true|false}` and `If-Match` the newest `metadata_version`
-- [ ] A 412 pin conflict shows “This agent changed.” with **Retry**
-- [ ] Dialogs cannot be dismissed while their write is in flight
-- [ ] Choosing a menu item closes the menu and returns focus to the status button
-- [ ] The menu supports arrow keys, Home and End, and Escape or Tab closes it. It closes if its layout changes between sheet and popup — Android: hardware keyboard navigation in the menu. Closing on a configuration change is acceptable
-- [ ] If the focused item becomes hidden, the menu closes and focus returns to the status button
-- [ ] A settled agent opened by its address before Settled has loaded shows **More**, with only **Rename…** — Android: applies when an agent is opened from a notification or a deep link before its summary is known
+- [x] A status button in the header shows the agent's inbox state with a dot and a label: “Ready”, “Working”, “Snoozed” or “Settled”, or “More” when the state is unknown (screenshot) — Android: the state is the top app bar's subtitle, a dot and “Ready”, “Working”, “Snoozed until <date>” or “Settled” with a pin when pinned, and the actions sit behind the bar's overflow button. On phones they open as a modal bottom sheet headed by the agent's title and state, and on windows 600 dp and wider as an expressive menu below the button. A long-press on a list row opens the same sheet. With the state unknown there is no subtitle, and the overflow offers **Rename…** alone
+- [ ] Its accessible label adds “until <date>” for snoozed agents and “, pinned” for pinned ones. Its tooltip is “Until <date>”, “Change status” or “Agent actions” — Android status: the subtitle reads “Snoozed until <date>, pinned” to TalkBack, the overflow button is “Agent actions” with the web's tooltip; needs a TalkBack check on a phone.
+- [x] It is hidden for subagents and while nothing is known about the agent (tested)
+- [x] It opens only once the agent is known, for root agents, and while no inbox or pin write is in progress (tested) — Android: the overflow button is disabled, and a long-press does nothing, while a write runs
+- [x] A snoozed agent's menu starts with a note: “Until <month day, time>” (screenshot) — Android: in the sheet's heading, or above the menu's groups
+- [x] **Rename…** shows whenever the agent's metadata is known (tested) — Android: from the list, the summary's title and metadata version stand in
+- [x] **Pin** or **Unpin** shows when the summary is known and the agent is not settled (tested, screenshot)
+- [x] **Restore** (“Wake now” for snoozed agents) and **Settle** show for idle agents, hiding the option for the current state. They are hidden while the agent is busy (tested, screenshot)
+- [x] **Snooze** has **For an hour**, **For three hours**, **Until tomorrow morning** (9:00 the next day, local time) and **Choose a time…** (tested, screenshot)
+- [x] **Choose a time…** opens a dialog titled “Snooze” with an “Until” date and time field. It starts at the next full hour and cannot be earlier than now. **Snooze agent** checks the time, and a time not in the future shows “Choose a time in the future.” (tested, screenshot) — Android: date and time buttons that open Material date and time pickers, with earlier days not selectable. The pickers need a look on a phone
+- [x] **Stop background work** is offered as described under Async tool calls (tested, screenshot)
+- [x] **Delete agent…** is last, styled as dangerous, and offered for any root agent in the list, working ones included (tested, screenshot)
+- [x] Separators appear only between groups that are shown (screenshot) — Android: Material 3 Expressive menu groups with gaps between them, and empty groups left out
+- [x] Inbox changes send `PUT /agents/{id}/inbox` with `{state}`, plus `until` in Unix milliseconds when snoozing, and `If-Match` the summary's `version` (tested, and against the sandbox)
+- [x] A 412 inbox conflict shows “This agent changed. Review its state and try again.”. Other errors show their message, in the snooze dialog when it is open (tested, and against the sandbox) — Android: a snackbar otherwise
+- [ ] Settling or snoozing the open agent opens the next Ready agent (pins first, then Ready order), or the new-agent page if there is none — Android status: done, and with no Ready agent a phone returns to the list while a two-pane layout shows the new-agent page; not under test.
+- [x] Settling unpins the agent (server behavior). The list reflects it (against the sandbox)
+- [x] Pinning sends `PUT /agents/{id}/pinned` with `{pinned: true|false}` and `If-Match` the newest `metadata_version` (tested, and against the sandbox)
+- [x] A 412 pin conflict shows “This agent changed.” with **Retry** (tested) — Android: a snackbar whose Retry uses the summary as it is by then
+- [x] Dialogs cannot be dismissed while their write is in flight (tested) — Android: back, a tap outside and Cancel do nothing then
+- [ ] Choosing a menu item closes the menu and returns focus to the status button — Android status: the menu closes (the sheet slides away first); returning focus is left to the platform and needs a keyboard check.
+- [ ] The menu supports arrow keys, Home and End, and Escape or Tab closes it. It closes if its layout changes between sheet and popup — Android: hardware keyboard navigation in the menu. Closing on a configuration change is acceptable — Android status: Compose's default focus search and Escape; Home and End are not done. An open menu becomes the other form when the window crosses 600 dp.
+- [ ] If the focused item becomes hidden, the menu closes and focus returns to the status button — Android status: the menu's items change in place instead; not done.
+- [x] A settled agent opened by its address before Settled has loaded shows **More**, with only **Rename…** (tested) — Android: no state subtitle, and the overflow offers **Rename…** alone
 
 ## Titles
 
-- [ ] An agent's title is its `title`, or “<role title> · <last 6 digits of ID>” (tested)
-- [ ] The newest title is chosen between the collection summary and the agent's own metadata by `metadata_version` (tested)
-- [ ] **Rename…** opens “Rename agent” with a title field (100 characters at most) and the help text “Leave blank to use the role and agent ID.”. The field starts with the current title selected
-- [ ] **Clear** empties the field. **Cancel** closes the dialog. **Save title** saves
-- [ ] Saving sends `PUT /agents/{id}/title` with `{"title": "<one line>"}`, or `{"title": null}` when blank, with `If-Match` the `metadata_version` and an idempotency key. Fleet answers 204 (tested)
-- [ ] The saved title is one trimmed line, with whitespace and control characters collapsed (tested)
-- [ ] A title longer than 100 characters is refused: “Titles can have at most 100 characters.” (tested)
-- [ ] While saving, the button reads “Saving…” and the field is disabled
-- [ ] After an uncertain failure, the field is locked, the button reads “Retry save”, and the message reads “Could not confirm the change. Your draft is kept; retry this save to confirm it.”. The retry uses the same key, body and precondition (tested)
-- [ ] Changing the text of an unconfirmed edit is refused: “Retry the unconfirmed edit before changing its title.” (tested)
-- [ ] On 412, the current title is loaded automatically and the message reads “The title changed elsewhere to “<title>” (or no title). Your draft is kept. Review it, then save again.”. The draft is kept (tested)
-- [ ] When that load fails, the message reads “Could not load the current title. Your draft is kept. Load it before saving again.”, and **Load current title** appears with save blocked (tested)
-- [ ] After a conflict, a new save uses the new version and a new key (tested)
-- [ ] Other errors show “<message> Your draft is kept.”
-- [ ] After saving, the agent is read again and merged by revision, rather than the title being set locally
-- [ ] The dialog cannot be closed while saving
-- [ ] Older title labels stored only in the browser are not used or uploaded
+- [x] An agent's title is its `title`, or “<role title> · <last 6 digits of ID>” (tested)
+- [x] The newest title is chosen between the collection summary and the agent's own metadata by `metadata_version` (tested)
+- [x] **Rename…** opens “Rename agent” with a title field (100 characters at most) and the help text “Leave blank to use the role and agent ID.”. The field starts with the current title selected (tested, screenshot) — Android: a Material 3 dialog whose field takes focus, so the keyboard opens with the title selected
+- [x] **Clear** empties the field. **Cancel** closes the dialog. **Save title** saves (screenshot) — Android: the keyboard's Done action saves too
+- [x] Saving sends `PUT /agents/{id}/title` with `{"title": "<one line>"}`, or `{"title": null}` when blank, with `If-Match` the `metadata_version` and an idempotency key. Fleet answers 204 (tested, and against the sandbox)
+- [x] The saved title is one trimmed line, with whitespace and control characters collapsed (tested, and against the sandbox)
+- [x] A title longer than 100 characters is refused: “Titles can have at most 100 characters.” (tested)
+- [ ] While saving, the button reads “Saving…” and the field is disabled — Android status: done; not under test.
+- [x] After an uncertain failure, the field is locked, the button reads “Retry save”, and the message reads “Could not confirm the change. Your draft is kept; retry this save to confirm it.”. The retry uses the same key, body and precondition (tested)
+- [x] Changing the text of an unconfirmed edit is refused: “Retry the unconfirmed edit before changing its title.” (tested)
+- [x] On 412, the current title is loaded automatically and the message reads “The title changed elsewhere to “<title>” (or no title). Your draft is kept. Review it, then save again.”. The draft is kept (tested, screenshot, and against the sandbox)
+- [x] When that load fails, the message reads “Could not load the current title. Your draft is kept. Load it before saving again.”, and **Load current title** appears with save blocked (tested, screenshot)
+- [x] After a conflict, a new save uses the new version and a new key (tested, and against the sandbox)
+- [x] Other errors show “<message> Your draft is kept.” (tested)
+- [x] After saving, the agent is read again and merged by revision, rather than the title being set locally (tested) — Android: `AgentActions.reads`, which the open conversation merges as an update at the read's revision
+- [x] The dialog cannot be closed while saving (tested)
+- [x] Older title labels stored only in the browser are not used or uploaded — Android: the app never kept titles of its own
 
 ## Deletion
 
-- [ ] **Delete agent…** opens a confirmation titled “Delete <title>?” with Cancel focused. Its text is “The agent, its subagents and their history are permanently deleted.”, followed by “Its running work will be stopped.” when the agent is working (busy, active turn or pending tools). The text updates live (tested)
-- [ ] The confirm button reads “Delete agent”, “Deleting…” while sending, or “Retry delete” after an uncertain failure (tested)
-- [ ] Deletion sends `DELETE /agents/{id}` and allows one request at a time. A second press sends nothing (tested)
-- [ ] A deletion survives its dialog closing, and reopening the dialog shows its state rather than sending again
-- [ ] An uncertain failure shows “Could not confirm the deletion. Retry to confirm it.”, and the retry repeats the same request (tested)
-- [ ] A 403 shows “Subagents can’t be deleted on their own. Delete the agent that created it.” (tested)
-- [ ] The dialog cannot be dismissed while the deletion is pending
-- [ ] The agent stays listed until Fleet confirms the deletion, or until the collection reports it removed
-- [ ] A deleted agent and its subagents leave the list and the open view. The view returns to the new-agent page without keeping a back-stack entry for the deleted agent, and focus moves to the header so typing does not carry into the new-agent draft
-- [ ] An agent deleted elsewhere shows “This agent was deleted.”, unless this client had asked to delete it
-- [ ] Deleting removes the agent's draft, images, unconfirmed send, reading position, retry, interrupt and stop state, pending messages about it, and its notification
-- [ ] Deleted IDs are never reused, and stale pages and updates never restore them (tested)
+- [x] **Delete agent…** opens a confirmation titled “Delete <title>?” with Cancel focused. Its text is “The agent, its subagents and their history are permanently deleted.”, followed by “Its running work will be stopped.” when the agent is working (busy, active turn or pending tools). The text updates live (screenshot) — Android: a Material 3 dialog that reads the agent's state as it changes; from a long-press in the list, working means busy. Fleet's `DELETE /agents/{id}` takes no precondition, so there is no second confirmation for an agent that changed
+- [x] The confirm button reads “Delete agent”, “Deleting…” while sending, or “Retry delete” after an uncertain failure (tested)
+- [x] Deletion sends `DELETE /agents/{id}` and allows one request at a time. A second press sends nothing (tested)
+- [x] A deletion survives its dialog closing, and reopening the dialog shows its state rather than sending again (tested)
+- [x] An uncertain failure shows “Could not confirm the deletion. Retry to confirm it.”, and the retry repeats the same request (tested)
+- [x] A 403 shows “Subagents can’t be deleted on their own. Delete the agent that created it.” (tested)
+- [x] The dialog cannot be dismissed while the deletion is pending (tested)
+- [x] The agent stays listed until Fleet confirms the deletion, or until the collection reports it removed (tested, and against the sandbox)
+- [x] A deleted agent and its subagents leave the list and the open view. The view returns to the new-agent page without keeping a back-stack entry for the deleted agent, and focus moves to the header so typing does not carry into the new-agent draft (tested, and against the sandbox) — Android: every back-stack entry of the deleted agents goes, which shows the list on a phone, as back would
+- [ ] An agent deleted elsewhere shows “This agent was deleted.”, unless this client had asked to delete it — Android status: a snackbar when the agent on screen is removed and this client did not ask (`AgentActions.requestedDeletion`); not under test.
+- [ ] Deleting removes the agent's draft, images, unconfirmed send, reading position, retry, interrupt and stop state, pending messages about it, and its notification — Android status: the composer forgets drafts, images, the unconfirmed send, interrupts, stops and messages; `SignedInSession.agentsRemoved` forgets reading positions and dialogs; a retry ends with the conversation's screen. Notifications do not exist yet: dismiss them in `SignedInSession.agentsRemoved`, the one place that hears every removal.
+- [x] Deleted IDs are never reused, and stale pages and updates never restore them (tested)
 
 ## Roles
 
@@ -828,7 +828,7 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 - [ ] No notification is shown while that agent is open and visible
 - [ ] Selecting a notification opens that agent in the existing app, or starts the app — Android: a PendingIntent to the agent destination. Read the agent from `tag` or from the `#agent/<id>` in `navigate`, and never follow other URLs
 - [ ] Opening an agent, or returning to the app with it open, closes its notification
-- [ ] Deleting an agent closes its notification
+- [ ] Deleting an agent closes its notification — Android: do it in `SignedInSession.agentsRemoved`, which hears every removal
 - [ ] Delivery is at least once, so a repeat after a server restart is replaced by tag rather than doubled
 - [ ] Interrupted turns do not notify, and turns that complete with queued messages do not either (server behavior)
 - [ ] Sign-out removes this device from Fleet. Other devices keep their subscriptions
@@ -849,7 +849,7 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 - [ ] Without a connection, drafts, attachment references and the unconfirmed send stay available, but nothing is sent until Fleet is reachable
 - [x] API responses, credentials, model streams and writes are never cached for offline use — Android: no HTTP cache for API calls — the OkHttp client has no cache, and the agent list lives in memory for the session
 - [ ] Errors use Fleet's own messages where available, and keep the user's draft wherever a write fails
-- [ ] Toasts and snackbars about an agent go with it when it is deleted
+- [ ] Toasts and snackbars about an agent go with it when it is deleted — Android status: messages about an agent carry its ID and the composer drops them on removal (the composer's forgetting is tested); the status menu's and retry's messages carry it too.
 
 ## Keyboard shortcuts
 
