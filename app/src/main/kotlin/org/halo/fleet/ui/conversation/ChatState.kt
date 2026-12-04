@@ -26,11 +26,33 @@ enum class OlderHistory { None, Available, Loading, Failed }
 
 /**
  * Where the reader was in a conversation: at its end, or at the item with
- * [key] scrolled [offset] pixels past its top. [oldest] is the oldest cursor
- * loaded, or `0` when everything was.
+ * [key] scrolled [offset] pixels past its top. [cursor] is the first event
+ * in view, which places the reader in the other view, chat or Trace, when
+ * [key] is not there. [oldest] is the oldest cursor loaded, or `0` when
+ * everything was. [trace] and [expanded] say whether Trace showed and which
+ * of its rows were open.
  */
 @Immutable
-data class ReadingPosition(val end: Boolean, val key: String? = null, val offset: Int = 0, val oldest: String? = null)
+data class ReadingPosition(
+    val end: Boolean,
+    val key: String? = null,
+    val offset: Int = 0,
+    val oldest: String? = null,
+    val cursor: String? = null,
+    val trace: Boolean = false,
+    val expanded: Set<String> = emptySet(),
+)
+
+/**
+ * Where to show the reader after switching between chat and Trace: exactly
+ * where the other view was left when the reader has not scrolled since, and
+ * otherwise at the start of the first event that was in view.
+ */
+fun switchedPosition(here: ReadingPosition, saved: ReadingPosition?, unmoved: Boolean): ReadingPosition = when {
+    unmoved && saved != null -> saved
+    here.end || here.cursor == null -> ReadingPosition(end = true)
+    else -> ReadingPosition(end = false, cursor = here.cursor)
+}
 
 /**
  * The chat as the screen draws it. Each part is its own snapshot state, so a
@@ -86,6 +108,9 @@ class ChatState(
     /** Where to open the conversation once it is ready: null for its end. */
     var restore: ReadingPosition? = restore
         internal set
+
+    /** Reads where the reader is while the chat shows, for switching to Trace. */
+    internal var position: (() -> ReadingPosition)? = null
 }
 
 /** Where each agent was left, for the rest of the session. */

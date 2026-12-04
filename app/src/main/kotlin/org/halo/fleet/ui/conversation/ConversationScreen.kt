@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -85,7 +84,8 @@ import org.halo.fleet.sync.compareDecimal
 /**
  * An agent's conversation as chat: its messages oldest first, the response
  * in progress, steering messages not yet taken in, and what the agent is
- * doing. Loading, failure and deletion take its place.
+ * doing, or as [trace] when that is given. Loading, failure and deletion
+ * take its place.
  *
  * [connectionDown] says that the connection status already reports Fleet
  * lost or offline, which “Loading…” gives way to.
@@ -99,6 +99,7 @@ fun ConversationBody(
     onLoadOlder: () -> Unit,
     onLeave: (ReadingPosition) -> Unit,
     modifier: Modifier = Modifier,
+    trace: (@Composable () -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val links = remember(context) { ExternalLinks(context) }
@@ -113,7 +114,7 @@ fun ConversationBody(
                 onRetry = onRetry,
             )
             LoadState.Deleted -> Notice(stringResource(R.string.conversation_deleted), modifier)
-            LoadState.Ready -> ChatList(chat, images, onLoadOlder, onLeave, modifier)
+            LoadState.Ready -> if (trace != null) Box(modifier) { trace() } else ChatList(chat, images, onLoadOlder, onLeave, modifier)
         }
     }
 }
@@ -210,10 +211,15 @@ internal fun ChatList(
     val oldest = history.firstOrNull()?.key
     LaunchedEffect(oldest) { scroll.stopGlide() }
     DisposableEffect(scroll) {
-        onDispose { if (positioned) currentLeave(scroll.readingPosition()) }
+        chat.position = { scroll.eventPosition { key -> (key as? String)?.takeIf { it.startsWith(EVENT_PREFIX) }?.removePrefix(EVENT_PREFIX) } }
+        onDispose {
+            chat.position = null
+            if (positioned) currentLeave(scroll.readingPosition())
+        }
     }
 
-    Box(modifier.fillMaxSize()) {
+    val insets = remember { ListInsets() }
+    Box(modifier.fillMaxSize().then(insets.modifier)) {
         LazyColumn(
             state = list,
             modifier = Modifier
@@ -223,7 +229,7 @@ internal fun ChatList(
                 start = 16.dp,
                 end = 16.dp,
                 top = 8.dp,
-                bottom = 24.dp + WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom).asPaddingValues().calculateBottomPadding(),
+                bottom = 24.dp + insets.bottom(),
             ),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
@@ -266,11 +272,11 @@ internal fun ChatList(
     viewing?.let { ImageViewer(it, images, onClose = { viewing = null }) }
 }
 
-/** Where the reader was, or the first item from that point on when it is gone. */
+/** Where the reader was, or the first item from that point on when it is gone or was in Trace. */
 private fun List<ChatItem>.indexOfPosition(position: ReadingPosition): Int? {
-    val key = position.key ?: return null
-    indexOfFirst { it.key == key }.takeIf { it >= 0 }?.let { return it }
-    val cursor = key.removePrefix(EVENT_PREFIX).takeIf { key.startsWith(EVENT_PREFIX) } ?: return null
+    val key = position.key
+    if (key != null) indexOfFirst { it.key == key }.takeIf { it >= 0 }?.let { return it }
+    val cursor = position.cursor ?: key?.takeIf { it.startsWith(EVENT_PREFIX) }?.removePrefix(EVENT_PREFIX) ?: return null
     return indexOfFirst { it.key.startsWith(EVENT_PREFIX) && compareDecimal(it.key.removePrefix(EVENT_PREFIX), cursor) >= 0 }
         .takeIf { it >= 0 }
 }
@@ -415,9 +421,9 @@ private fun NoMessages() {
     )
 }
 
-/** Earlier history loading, or failing with **Retry**, floating over the top of the chat. */
+/** Earlier history loading, or failing with **Retry**, floating over the top of the chat or Trace. */
 @Composable
-private fun OlderHistoryStatus(older: OlderHistory, onRetry: () -> Unit, modifier: Modifier) {
+internal fun OlderHistoryStatus(older: OlderHistory, onRetry: () -> Unit, modifier: Modifier) {
     AnimatedVisibility(
         visible = older == OlderHistory.Loading || older == OlderHistory.Failed,
         modifier = modifier.padding(8.dp),

@@ -34,6 +34,8 @@ import org.halo.fleet.ui.conversation.ChatStatus
 import org.halo.fleet.ui.conversation.ConversationBody
 import org.halo.fleet.ui.conversation.LoadState
 import org.halo.fleet.ui.conversation.OlderHistory
+import org.halo.fleet.ui.trace.TraceList
+import org.halo.fleet.ui.trace.TraceState
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
@@ -193,6 +195,42 @@ class ScreenshotTest(private val appearance: Appearance) {
     @Test
     fun conversationDeleted() = captureConversation("conversation_deleted", ChatState(load = LoadState.Deleted))
 
+    /** Trace with its controls, beside the list on tablets, where subagents never appear. */
+    @Test
+    fun trace() = captureAgents("trace", agents = SampleAgents.all + SampleTrace.children, open = Destination.Agent(SampleAgents.READY), trace = SampleTrace.top())
+
+    @Test
+    fun traceEnd() = captureTrace("trace_end", SampleTrace.end())
+
+    @Test
+    fun traceDetails() = captureTrace("trace_details", SampleTrace.details())
+
+    @Test
+    fun traceSubagents() = captureTrace("trace_subagents", SampleTrace.subagents())
+
+    @Test
+    fun traceStreaming() = captureTrace("trace_streaming", SampleTrace.streaming())
+
+    /** A subagent opened from its parent's Trace, with the way back up to it. */
+    @Test
+    fun traceSubagent() = captureTrace(
+        "trace_subagent",
+        SampleTrace.child(),
+        under = listOf(Destination.Agent(SampleAgents.READY)),
+        open = Destination.Agent(SampleTrace.QUERIES),
+    )
+
+    /** Other states of Trace, on a light phone only. */
+    private fun captureTrace(
+        screen: String,
+        trace: TraceState,
+        under: List<Destination> = emptyList(),
+        open: Destination = Destination.Agent(SampleAgents.READY),
+    ) {
+        assumeTrue(appearance == Appearance.PhoneLight)
+        captureAgents(screen, agents = SampleAgents.all + SampleTrace.children, open = open, under = under, trace = trace)
+    }
+
     /** Other states of a conversation, on a light phone only. */
     private fun captureConversation(screen: String, chat: ChatState) {
         assumeTrue(appearance == Appearance.PhoneLight)
@@ -206,11 +244,13 @@ class ScreenshotTest(private val appearance: Appearance) {
         settled: SettledPages = SettledPages(),
         connection: ConnectionState = ConnectionState(Connectivity.Stage.Live, null),
         open: Destination? = Destination.Agent(SampleAgents.READY).takeIf { appearance.wide && agents.any { it.id == SampleAgents.READY } },
-        chat: ChatState = SampleConversation.markdown(),
+        under: List<Destination> = emptyList(),
+        trace: TraceState? = null,
+        chat: ChatState = if (trace != null) ChatState(load = LoadState.Ready) else SampleConversation.markdown(),
     ) = capture(screen) {
         val list = AgentList().apply { page(agents) }
         val state = AgentListState(list.snapshot, complete = true, settled = settled, status = SubscriptionStatus.Offline)
-        val backStack = remember { NavBackStack<Destination>(Destination.AgentList).apply { open?.let(::add) } }
+        val backStack = remember { NavBackStack<Destination>(Destination.AgentList).apply { addAll(under); open?.let(::add) } }
         AgentNavigation(
             backStack = backStack,
             serverLabel = "fleet.example.com",
@@ -223,7 +263,7 @@ class ScreenshotTest(private val appearance: Appearance) {
             onRetryConnection = {},
             onSignOut = {},
             agentScreen = { agent, chrome ->
-                AgentScreenContent(chat, agent.id, state.agents[agent.id], SampleAgents.roleTitles, chrome) {
+                AgentScreenContent(chat, trace ?: remember { TraceState() }, agent.id, state.agents, SampleAgents.roleTitles, chrome, onShowTrace = {}) {
                     ConversationBody(
                         chat = chat,
                         images = SampleConversation.images,
@@ -231,6 +271,24 @@ class ScreenshotTest(private val appearance: Appearance) {
                         onRetry = {},
                         onLoadOlder = {},
                         onLeave = {},
+                        trace = trace?.let { shown ->
+                            {
+                                TraceList(
+                                    trace = shown,
+                                    older = chat.older,
+                                    latestRequests = { 0 },
+                                    images = SampleConversation.images,
+                                    roleTitles = SampleAgents.roleTitles,
+                                    onToggleRow = {},
+                                    onOpenAgent = {},
+                                    onShowCall = {},
+                                    onRevealed = {},
+                                    onRetryChildren = {},
+                                    onLoadOlder = {},
+                                    onLeave = {},
+                                )
+                            }
+                        },
                     )
                 }
             },

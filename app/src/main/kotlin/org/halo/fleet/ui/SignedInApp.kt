@@ -117,7 +117,7 @@ fun SignedInApp(signedIn: SignedInSession, sharedImages: MutableStateFlow<List<U
         onRetryConnection = signedIn::retryNow,
         onSignOut = onSignOut,
         agentScreen = { agent, chrome ->
-            AgentScreen(signedIn, agent, list.agents[agent.id], roleTitles, chrome)
+            AgentScreen(signedIn, agent, list.agents, roleTitles, chrome)
         },
         newAgent = {
             NewAgentPane(newAgent, roleFocus) {
@@ -152,7 +152,8 @@ fun AgentNavigation(
     val pill = connectionPill(connection, listLive = list.status == SubscriptionStatus.Live)
     val live = connection.stage == Connectivity.Stage.Live
     val connectionDown = connection.stage == Connectivity.Stage.Lost || connection.stage == Connectivity.Stage.Offline
-    val openAgent = (backStack.lastOrNull() as? Destination.Agent)?.id
+    // Subagents open over their parents, so the list marks the agent at the bottom of that stack.
+    val openAgent = (backStack.lastOrNull() as? Destination.Agent)?.let { backStack.firstNotNullOfOrNull { it as? Destination.Agent }?.id }
     NavDisplay(
         backStack = backStack,
         modifier = Modifier.background(MaterialTheme.colorScheme.surface),
@@ -185,6 +186,16 @@ fun AgentNavigation(
                     connectionDown = connectionDown,
                     onBack = { backStack.removeLastOrNull() },
                     onRetryConnection = onRetryConnection,
+                    onOpenSubagent = { id -> backStack.add(Destination.Agent(id)) },
+                    onOpenParent = { parent ->
+                        // Back to the parent where it is below, which keeps its open rows and place.
+                        val below = backStack.getOrNull(backStack.lastIndex - 1)
+                        if (below is Destination.Agent && below.id == parent.id) {
+                            backStack.removeLastOrNull()
+                        } else {
+                            backStack[backStack.lastIndex] = parent
+                        }
+                    },
                 )
                 agentScreen(key, chrome)
             }

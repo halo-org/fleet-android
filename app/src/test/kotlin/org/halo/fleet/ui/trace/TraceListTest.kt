@@ -1,0 +1,135 @@
+package org.halo.fleet.ui.trace
+
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import kotlinx.coroutines.Dispatchers
+import org.halo.fleet.sync.AgentParent
+import org.halo.fleet.sync.AgentSummary
+import org.halo.fleet.sync.Inbox
+import org.halo.fleet.sync.StallReason
+import org.halo.fleet.ui.conversation.BlobImages
+import org.halo.fleet.ui.conversation.OlderHistory
+import org.halo.fleet.ui.conversation.ReadingPosition
+import org.halo.fleet.ui.stallReason
+import org.halo.fleet.ui.theme.FleetTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+/** How Trace opens rows, keeps them open and links to agents. */
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "w400dp-h700dp")
+class TraceListTest {
+
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val images = BlobImages(fetch = { error("No images here") }, decoding = Dispatchers.Unconfined)
+    private val opened = mutableListOf<String>()
+
+    private fun show(trace: TraceState) {
+        compose.setContent {
+            FleetTheme(lightColorScheme()) {
+                TraceList(
+                    trace = trace,
+                    older = OlderHistory.None,
+                    latestRequests = { 0 },
+                    images = images,
+                    roleTitles = emptyMap(),
+                    onToggleRow = { key -> trace.expanded = if (key in trace.expanded) trace.expanded - key else trace.expanded + key },
+                    onOpenAgent = { opened += it },
+                    onShowCall = {},
+                    onRevealed = {},
+                    onRetryChildren = {},
+                    onLoadOlder = {},
+                    onLeave = {},
+                )
+            }
+        }
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun `an open row stays open while live updates change it and add rows`() {
+        val trace = TraceState()
+        val events = listOf(input("1", "Read the notes"), response("2", call("a", tool = "read")))
+        trace.rows = traceRows(events, listOf(pending("a")))
+        show(trace)
+
+        compose.onNodeWithContentDescription("Tool call · read · Running · public/render.js", substring = true).performClick()
+        compose.onNodeWithText("Running…").assertIsDisplayed()
+
+        trace.rows = traceRows(events + result("3", "a", text = "The notes say hello") + end("4"))
+        compose.waitForIdle()
+
+        compose.onNodeWithText("The notes say hello").assertIsDisplayed()
+        compose.onNodeWithText("Arguments").assertIsDisplayed()
+        assertEquals(setOf("tool:a"), trace.expanded)
+    }
+
+    @Test
+    fun `a call's agents link to them from its open row`() {
+        val trace = TraceState()
+        val child = AgentSummary(id = "20", parent = AgentParent("1", "a"), title = "Check auth", inbox = Inbox.BUSY)
+        trace.rows = traceRows(listOf(response("2", call("a"))), listOf(pending("a")), children = listOf(child))
+        trace.expanded = setOf("tool:a")
+        show(trace)
+
+        compose.onNodeWithContentDescription("Tool call · read · Running · public/render.js · 1 agent").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Check auth · Working", substring = true).performClick()
+        assertEquals(listOf("20"), opened)
+    }
+
+    @Test
+    fun `Trace opens at the row it was asked to show`() {
+        val trace = TraceState()
+        val events = (1..80).map { input("$it", "Message $it") }
+        trace.rows = traceRows(events)
+        trace.restore = ReadingPosition(end = false, key = "event:5")
+        show(trace)
+
+        compose.onNodeWithContentDescription("Your message · Message 5").assertIsDisplayed()
+    }
+
+    @Test
+    fun `agent links say whether an agent works, idles, waits or is stalled`() {
+        val agent = AgentSummary(id = "2", inbox = Inbox.BUSY)
+        assertEquals(AgentLinkStatus.Working, agentLinkStatus(agent))
+        assertEquals(AgentLinkStatus.Idle, agentLinkStatus(agent.copy(inbox = Inbox.PENDING)))
+        assertEquals(AgentLinkStatus.Interrupting, agentLinkStatus(agent.copy(interruptPending = true)))
+        val stalled = agent.copy(stalled = StallReason("tool_not_found", role = "helper", tool = "bash"))
+        assertEquals(AgentLinkStatus.Stalled, agentLinkStatus(stalled))
+        assertEquals(AgentLinkStatus.Waiting(1_000, 2), agentLinkStatus(stalled.copy(stalledUntil = 1_000, stalledDescendants = 2)))
+        assertEquals(AgentLinkStatus.StalledBelow(3), agentLinkStatus(agent.copy(stalledDescendants = 3)))
+        assertEquals(AgentDot.Stalled, agentDot(stalled))
+        assertEquals(AgentDot.Busy, agentDot(stalled.copy(stalledUntil = 1_000)))
+    }
+
+    @Test
+    fun `stall reasons are worded from their kind and names`() {
+        val resources = RuntimeEnvironment.getApplication().resources
+        assertEquals(
+            "Role “helper” uses tool “bash”, which doesn’t exist.",
+            stallReason(resources, StallReason("tool_not_found", role = "helper", tool = "bash")),
+        )
+        assertEquals(
+            "Model “gpt” is unavailable until then.",
+            stallReason(resources, StallReason("model_error", model = "gpt"), until = "then"),
+        )
+        assertEquals(
+            "A call to unknown tool “linear · create_issue” can’t be answered until its tool provider is fixed.",
+            stallReason(resources, StallReason("unknown_tool_error", toolkit = "linear", alias = "create_issue")),
+        )
+        assertNull(stallReason(resources, StallReason("model_not_found", role = "helper")))
+        assertNull(stallReason(resources, StallReason("future_kind", role = "helper")))
+    }
+}

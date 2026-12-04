@@ -156,4 +156,121 @@
         <item quantity="one">1 attachment</item>
         <item quantity="other">%1$d attachments</item>
     </plurals>
+
+    <string name="view_chat">Chat</string>
+    <string name="view_trace">Trace</string>
+    <string name="back_to_parent">Back to %1$s’s trace</string>
+    <string name="parent_fallback_title">Parent agent · %1$s</string>
+    <string name="subagent_of">Subagent of %1$s</string>
+
+    <string name="trace_reasoning">Reasoning</string>
+    <string name="trace_tool_call">Tool call</string>
+    <string name="trace_provider_tool">Provider tool</string>
+    <string name="trace_turn_ended">Turn ended</string>
+    <string name="trace_event">Event</string>
+    <string name="trace_preparing">Preparing call</string>
+    <string name="trace_streaming">Streaming</string>
+    <string name="trace_running_on_provider">Running on provider</string>
+    <string name="trace_running">Running</string>
+    <string name="trace_stopping">Stopping</string>
+    <string name="trace_completed">Completed</string>
+    <string name="trace_tool_error">Tool error</string>
+    <string name="trace_unavailable">Result unavailable</string>
+    <string name="trace_ran_on_provider">Ran on provider</string>
+    <string name="trace_writing">Writing…</string>
+    <string name="trace_empty_response">Empty response</string>
+    <string name="trace_no_visible_output">No visible output</string>
+    <string name="trace_thinking">Thinking…</string>
+    <string name="trace_reasoning_hidden">Reasoning hidden by provider</string>
+    <string name="trace_no_reasoning">No reasoning text</string>
+    <string name="trace_empty_message">Empty message</string>
+    <string name="trace_earlier_call">Call %1$s · earlier call not loaded</string>
+    <string name="trace_turn_completed">Turn completed</string>
+    <plurals name="trace_compaction_detail">
+        <item quantity="one">Through event %1$s · %2$d retained input</item>
+        <item quantity="other">Through event %1$s · %2$d retained inputs</item>
+    </plurals>
+    <string name="trace_outcome_empty">Empty</string>
+    <string name="trace_outcome_empty_list">Empty list</string>
+    <string name="trace_outcome_empty_text">Empty text</string>
+    <string name="trace_outcome_tool_error">Tool returned an error</string>
+    <string name="trace_outcome_no_output">No output</string>
+    <string name="trace_outcome_error">Error · %1$s</string>
+    <plurals name="trace_agents">
+        <item quantity="one">%1$d agent</item>
+        <item quantity="other">%1$d agents</item>
+    </plurals>
+    <string name="trace_agents_created_by_call">Agents created by this call</string>
+    <string name="trace_expand">Show details</string>
+    <string name="trace_collapse">Hide details</string>
+    <string name="trace_expanded">Expanded</string>
+    <string name="trace_collapsed">Collapsed</string>
+    <string name="trace_arguments">Arguments</string>
+    <string name="trace_arguments_generating">Arguments · generating</string>
+    <string name="trace_arguments_not_loaded">Not in the loaded history. Load earlier messages to see them.</string>
+    <string name="trace_arguments_waiting">Waiting for arguments…</string>
+    <string name="trace_result">Result</string>
+    <string name="trace_error">Error</string>
+    <string name="trace_structured_output">Structured output</string>
+    <string name="trace_result_running">Running…</string>
+    <string name="trace_result_stopping">Stopping…</string>
+    <string name="trace_provider_running">Running on provider…</string>
+    <string name="trace_provider_no_content">No readable content from provider</string>
+    <string name="trace_show_all_characters">Show all %1$s characters</string>
+    <string name="trace_show_more">Show more (%1$s left)</string>
+    <string name="trace_copy_arguments">Copy arguments</string>
+    <string name="trace_copy_result">Copy result</string>
+    <string name="trace_copy_structured_output">Copy structured output</string>
+    <string name="trace_copy_content">Copy content</string>
+    <string name="trace_copy_events">Copy events</string>
+    <string name="trace_call">Call %1$s</string>
+    <string name="trace_async">Async</string>
+    <string name="trace_provider_call">Provider call %1$s</string>
+    <string name="trace_events">Events %1$s</string>
+    <string name="trace_raw_events">Raw events</string>
+    <string name="trace_agents_created">Agents created</string>
+    <string name="trace_pending">Pending</string>
+    <string name="trace_running_tool">Running %1$s…</string>
+    <plurals name="trace_running_tools">
+        <item quantity="one">Running %1$d tool…</item>
+        <item quantity="other">Running %1$d tools…</item>
+    </plurals>
+    <string name="trace_subagents_failed">Could not load all subagents.</string>
+    <string name="trace_no_arguments">No arguments</string>
+    <string name="trace_earlier_call_not_loaded">Earlier call not loaded</string>
+    <string name="trace_show_call">Show call</string>
+    <string name="close">Close</string>
+
+    <string name="agent_working">Working</string>
+    <string name="agent_idle">Idle</string>
+    <string name="agent_status_since">%1$s · %2$s</string>
+    <plurals name="agent_stalled_below">
+        <item quantity="one">%1$s · %2$d stalled below</item>
+        <item quantity="other">%1$s · %2$d stalled below</item>
+    </plurals>
+    <plurals name="subagents_stalled">
+        <item quantity="one">Subagent stalled</item>
+        <item quantity="other">%1$d subagents stalled</item>
+    </plurals>
+    <string name="open_agent">Open %1$s</string>
+
+    <string name="stall_then">then</string>
+    <string name="stall_role_not_found">Role “%1$s” doesn’t exist.</string>
+    <string name="stall_model_not_found">Role “%1$s” uses model “%2$s”, which doesn’t exist.</string>
+    <string name="stall_tool_not_found">Role “%1$s” uses tool “%2$s”, which doesn’t exist.</string>
+    <string name="stall_toolkit_not_found">Role “%1$s” uses toolkit “%2$s”, which doesn’t exist.</string>
+    <string name="stall_invalid_model_parameters">Role “%1$s” can’t apply the agent’s parameters to its model.</string>
+    <string name="stall_invalid_tool_parameters">Role “%1$s” can’t apply the agent’s parameters to its tools.</string>
+    <string name="stall_invalid_toolkit_parameters">Role “%1$s” can’t apply the agent’s parameters to its toolkits.</string>
+    <string name="stall_invalid_extension_parameters">Role “%1$s” can’t apply the agent’s parameters to its extensions.</string>
+    <string name="stall_model_error">Model “%1$s” can’t be used until its connection or settings are fixed.</string>
+    <string name="stall_model_error_until">Model “%1$s” is unavailable until %2$s.</string>
+    <string name="stall_tool_error">Tool “%1$s” can’t be used until its connection or settings are fixed.</string>
+    <string name="stall_tool_error_until">Tool “%1$s” is unavailable until %2$s.</string>
+    <string name="stall_toolkit_error">Toolkit “%1$s” can’t be used until its connection or settings are fixed.</string>
+    <string name="stall_toolkit_error_until">Toolkit “%1$s” is unavailable until %2$s.</string>
+    <string name="stall_tools_error">Role “%1$s” can’t load its tools and toolkits until a connection or settings are fixed.</string>
+    <string name="stall_tools_error_until">Role “%1$s” can’t load its tools and toolkits until %2$s.</string>
+    <string name="stall_unknown_tool_error">A call to unknown tool “%1$s” can’t be answered until its tool provider is fixed.</string>
+    <string name="stall_unknown_tool_error_until">A call to unknown tool “%1$s” can’t be answered until %2$s.</string>
 </resources>

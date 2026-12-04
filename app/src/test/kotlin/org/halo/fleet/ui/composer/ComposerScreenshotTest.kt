@@ -27,6 +27,7 @@ import org.halo.fleet.ui.AgentScreenContent
 import org.halo.fleet.ui.Destination
 import org.halo.fleet.ui.SampleAgents
 import org.halo.fleet.ui.SampleConversation
+import org.halo.fleet.ui.SampleTrace
 import org.halo.fleet.ui.ScreenshotTest.Appearance
 import org.halo.fleet.ui.WithComposer
 import org.halo.fleet.ui.agents.LocalClock
@@ -40,6 +41,8 @@ import org.halo.fleet.ui.conversation.QueuedMessage
 import org.halo.fleet.ui.newagent.NewAgentContent
 import org.halo.fleet.ui.newagent.SampleRoles
 import org.halo.fleet.ui.theme.FleetTheme
+import org.halo.fleet.ui.trace.TraceList
+import org.halo.fleet.ui.trace.TraceState
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
@@ -137,6 +140,12 @@ class ComposerScreenshotTest(private val appearance: Appearance) {
         AgentWithComposer(quiet(), draft("Use the staging database instead"), steerOrQueue, menu = menu)
     }
 
+    /** The composer stays below Trace, as in chat. */
+    @Test
+    fun trace() = capture("composer_trace") {
+        AgentWithComposer(ChatState(load = LoadState.Ready), draft("Also run the flaky tests twice"), steerOrQueue, queued = queued, trace = SampleTrace.end())
+    }
+
     @Test
     fun newAgent() = capture("composer_new_agent", only = Appearance.PhoneLight) {
         NewAgentContent(SampleRoles.page(SampleRoles.assistant), {}, {}) {
@@ -209,6 +218,7 @@ class ComposerScreenshotTest(private val appearance: Appearance) {
         queued: List<QueuedMessage> = emptyList(),
         menu: DeliveryMenu = remember { DeliveryMenu() },
         messages: ShortMessages = remember { ShortMessages() },
+        trace: TraceState? = null,
     ) {
         val list = AgentListState(AgentList().apply { page(SampleAgents.all) }.snapshot, complete = true, status = SubscriptionStatus.Live)
         val backStack = remember { NavBackStack<Destination>(Destination.AgentList, Destination.Agent(SampleAgents.READY)) }
@@ -224,7 +234,7 @@ class ComposerScreenshotTest(private val appearance: Appearance) {
             onRetryConnection = {},
             onSignOut = {},
             agentScreen = { agent, chrome ->
-                AgentScreenContent(chat, agent.id, list.agents[agent.id], SampleAgents.roleTitles, chrome) {
+                AgentScreenContent(chat, trace ?: remember { TraceState() }, agent.id, list.agents, SampleAgents.roleTitles, chrome, onShowTrace = {}) {
                     WithComposer(
                         showComposer = true,
                         composer = {
@@ -247,7 +257,32 @@ class ComposerScreenshotTest(private val appearance: Appearance) {
                             )
                         },
                     ) {
-                        ConversationBody(chat, SampleConversation.images, connectionDown = false, onRetry = {}, onLoadOlder = {}, onLeave = {})
+                        ConversationBody(
+                            chat,
+                            SampleConversation.images,
+                            connectionDown = false,
+                            onRetry = {},
+                            onLoadOlder = {},
+                            onLeave = {},
+                            trace = trace?.let { shown ->
+                                {
+                                    TraceList(
+                                        trace = shown,
+                                        older = chat.older,
+                                        latestRequests = { 0 },
+                                        images = SampleConversation.images,
+                                        roleTitles = SampleAgents.roleTitles,
+                                        onToggleRow = {},
+                                        onOpenAgent = {},
+                                        onShowCall = {},
+                                        onRevealed = {},
+                                        onRetryChildren = {},
+                                        onLoadOlder = {},
+                                        onLeave = {},
+                                    )
+                                }
+                            },
+                        )
                     }
                 }
             },

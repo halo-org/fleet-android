@@ -14,6 +14,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
@@ -32,14 +33,15 @@ import org.halo.fleet.sync.AgentDetails
 import org.halo.fleet.sync.AgentUpdate
 import org.halo.fleet.sync.Conversation
 import org.halo.fleet.sync.Event
-import org.halo.fleet.sync.EventPayload
 import org.halo.fleet.sync.FleetJson
 import org.halo.fleet.sync.MessageRecord
-import org.halo.fleet.sync.OutputBlock
 import org.halo.fleet.sync.PreviewEvent
 import org.halo.fleet.sync.ToolCallRecord
 import org.halo.fleet.sync.compareDecimal
 import org.halo.fleet.sync.minimumDecimal
+import org.halo.fleet.ui.trace.TraceRenderer
+import org.halo.fleet.ui.trace.TraceRow
+import org.halo.fleet.ui.trace.TraceState
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
@@ -47,7 +49,9 @@ import kotlin.time.Duration.Companion.seconds
  * One open agent, as Fleet Web's `openAgent` and `loadOlder` keep it: five
  * reads in parallel, then the agent's update stream from the smallest of
  * their revisions and its preview stream, with earlier history a page at a
- * time. [chat] is what the screen draws.
+ * time. [chat] and [trace] are what the screen draws. While Trace shows, the
+ * agent's children are read into [agents], once for each rebuild of the
+ * collection.
  *
  * It follows Fleet between [start] and [stop], which the screen ties to the
  * activity being started. Starting again resumes the update stream after the
@@ -77,7 +81,11 @@ class ConversationModel(
     private val slowAfter: Duration = 1.seconds,
 ) : ViewModel(scope) {
 
-    val chat = ChatState(restore = positions[agent])
+    private val saved = positions[agent]
+
+    val chat = ChatState(restore = saved?.takeUnless { it.trace })
+
+    val trace = TraceState()
 
     private var conversation = Conversation()
 
@@ -88,14 +96,38 @@ class ConversationModel(
     private var started = false
     private var running: Job? = null
     private var rendering: Job? = null
+    private var tracing: Job? = null
     private var loadingOlder: Job? = null
 
     /** How far back a conversation reloaded after a reset loads, to keep the history the reader had. */
     private var reloadTo: String? = null
 
+    /** The collection's generation that the children were read into, or null to read them again. */
+    private var childrenRead: Int? = null
+    private var readingChildren: Job? = null
+    private var findingCall: Job? = null
+
+    /** Where chat and Trace were left when switching between them, and whether the reader scrolled since. */
+    private var chatLeft: ReadingPosition? = null
+    private var traceLeft: ReadingPosition? = null
+    private var moved = false
+
     init {
+        trace.showing = saved?.trace == true
+        trace.expanded = saved?.expanded.orEmpty()
+        if (trace.showing) trace.restore = saved
+        // Opened at a call, Trace shows it open, unless the reader is coming back to it.
+        if (call != null && !(saved?.trace == true && "tool:$call" in saved.expanded)) {
+            trace.showing = true
+            trace.expanded += "tool:$call"
+            trace.restore = ReadingPosition(end = false, key = "tool:$call")
+        }
         viewModelScope.launch {
             retries.collect { if (started && revision == null && chat.load != LoadState.Deleted) reload() }
+        }
+        viewModelScope.launch {
+            // A rebuilt collection has lost the children read into it.
+            agents.state.map { it.generation }.distinctUntilChanged().collect { if (trace.showing) loadChildren() }
         }
     }
 
@@ -103,6 +135,7 @@ class ConversationModel(
     fun start() {
         started = true
         if (running == null && chat.load != LoadState.Deleted) running = viewModelScope.launch { run() }
+        if (trace.showing) loadChildren()
     }
 
     /** Stops following Fleet. The chat keeps what it shows, apart from a response in progress. */
@@ -114,6 +147,9 @@ class ConversationModel(
             loadingOlder?.cancel()
             chat.older = OlderHistory.Available
         }
+        if (readingChildren?.isActive == true) childrenRead = null
+        readingChildren?.cancel()
+        findingCall?.cancel()
         conversation.clearPreview()
         onStreamStatus(null)
     }
@@ -149,13 +185,90 @@ class ConversationModel(
         }
     }
 
-    /** Remembers where the reader left the conversation, for when it opens again this session. */
+    /** Remembers where the reader left the chat, for when it opens again this session. */
     fun leave(position: ReadingPosition) {
-        if (revision == null || chat.load == LoadState.Deleted) return
-        val saved = position.copy(oldest = if (hasOlder) oldest else "0")
+        // The chat also goes when Trace takes its place, which is not leaving the agent.
+        if (trace.showing) return
+        chat.restore = remember(position)
+    }
+
+    /** Remembers where the reader left Trace, for when it opens again this session. */
+    fun leaveTrace(position: ReadingPosition) {
+        if (!trace.showing) return
+        trace.restore = remember(position)
+    }
+
+    private fun remember(position: ReadingPosition): ReadingPosition {
+        if (revision == null || chat.load == LoadState.Deleted) return position
+        val saved = position.copy(oldest = if (hasOlder) oldest else "0", trace = trace.showing, expanded = trace.expanded)
         positions[agent] = saved
         // The screen may come back without the model going, as after rotation.
-        chat.restore = saved
+        return saved
+    }
+
+    /**
+     * Shows Trace or chat, keeping the same event in view. Switching back
+     * without scrolling in between returns to the exact place.
+     */
+    fun showTrace(show: Boolean) {
+        if (show == trace.showing) return
+        val here = (if (trace.showing) trace.position else chat.position)?.invoke()
+        if (here != null) {
+            if (trace.showing) traceLeft = here else chatLeft = here
+            val target = switchedPosition(here, if (show) traceLeft else chatLeft, unmoved = !moved)
+            if (show) trace.restore = target else chat.restore = target
+            moved = false
+        }
+        trace.showing = show
+        if (show) loadChildren()
+    }
+
+    /** Notes that the reader scrolled, so switching views keeps the event in view rather than the old place. */
+    fun readerMoved() {
+        moved = true
+    }
+
+    /** Opens or closes a Trace row. */
+    fun toggleRow(key: String) {
+        trace.expanded = if (key in trace.expanded) trace.expanded - key else trace.expanded + key
+    }
+
+    /** Opens a call's row and brings it into view, loading earlier history until the call is found. */
+    fun showCall(call: String) {
+        val key = "tool:$call"
+        trace.expanded += key
+        findingCall?.cancel()
+        findingCall = viewModelScope.launch {
+            while (!conversation.hasToolCall(call) && hasOlder && revision != null) {
+                loadOlder()
+                loadingOlder?.join()
+                if (chat.older == OlderHistory.Failed) return@launch
+            }
+            if (conversation.hasToolCall(call)) trace.reveal = key
+        }
+    }
+
+    /** Says that Trace has brought [key] into view. */
+    fun revealed(key: String) {
+        if (trace.reveal == key) trace.reveal = null
+    }
+
+    /** Reads the agent's children into the collection, unless they were read since it was rebuilt. Retries a failure. */
+    fun loadChildren() {
+        val generation = agents.state.value.generation
+        if (!started || (childrenRead == generation && !trace.childrenFailed)) return
+        readingChildren?.cancel()
+        childrenRead = generation
+        trace.childrenFailed = false
+        readingChildren = viewModelScope.launch {
+            try {
+                agents.loadChildren(agent)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (agents.state.value.generation == generation) trace.childrenFailed = true
+            }
+        }
     }
 
     override fun onCleared() {
@@ -218,7 +331,6 @@ class ConversationModel(
                 oldest = page.events.lastOrNull()?.cursor
                 hasOlder = page.events.size == PAGE_SIZE
             }
-            if (call != null) placeAtCall(log, call)
             reloadTo = null
             revision = minimumDecimal(listOf(details, history, messages, activity, tools).map { it.revisionOrZero })
             chat.older = if (hasOlder) OlderHistory.Available else OlderHistory.None
@@ -238,15 +350,6 @@ class ConversationModel(
         } finally {
             slow.cancel()
         }
-    }
-
-    /** Opens the chat at the reply that made tool [call], or the first message after it. */
-    private fun placeAtCall(log: Conversation, call: String) {
-        val reply = log.state.value.events.firstOrNull { event ->
-            val payload = event.payload as? EventPayload.ModelResponse
-            payload?.output?.any { it is OutputBlock.ToolCall && it.id == call } == true
-        } ?: return
-        chat.restore = ReadingPosition(end = false, key = "event:${reply.cursor}")
     }
 
     private suspend fun followAgent(): Unit = coroutineScope {
@@ -327,6 +430,35 @@ class ConversationModel(
                     chat.load = LoadState.Ready
                 }
         }
+        tracing?.cancel()
+        val traceRenderer = TraceRenderer()
+        val children = agents.state.map { it.agents.children(agent) }.distinctUntilChanged()
+        tracing = viewModelScope.launch {
+            combine(log.state, log.previewState, children) { state, preview, agents -> Triple(state, preview, agents) }
+                .conflate()
+                .map { (state, preview, agents) -> traceRenderer.render(state, preview, agents) }
+                .flowOn(decoding)
+                .conflate()
+                .collect { rendered ->
+                    trace.rows = rendered.rows
+                    trace.live = rendered.live
+                    trace.pending = rendered.pending
+                    trace.indicator = rendered.indicator
+                    trace.running = rendered.running
+                    trace.empty = rendered.empty
+                    trace.expanded = handOver(trace.expanded, rendered.rows)
+                }
+        }
+    }
+
+    /** A committed row takes over the open state of the preview row it replaces. */
+    private fun handOver(expanded: Set<String>, rows: List<TraceRow>): Set<String> {
+        var open = expanded
+        for (row in rows) {
+            val preview = row.previewKey ?: continue
+            if (preview in open) open = open - preview + row.key
+        }
+        return open
     }
 
     private suspend fun readEvents(before: String): EventPage {

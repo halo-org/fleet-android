@@ -160,6 +160,13 @@ class ChatScroll(
         list.scrollToItem(index, offset)
     }
 
+    /** Stops following and any glide, leaving the view where it is, as when the reader opens a Trace row. */
+    fun stopFollowing() {
+        stopGlide()
+        following = false
+        seekingEnd = false
+    }
+
     fun stopGlide() {
         glide?.cancel()
         glide = null
@@ -171,6 +178,20 @@ class ChatScroll(
         if (following) return ReadingPosition(end = true)
         val first = list.layoutInfo.visibleItemsInfo.firstOrNull() ?: return ReadingPosition(end = true)
         return ReadingPosition(end = false, key = first.key as? String, offset = list.firstVisibleItemScrollOffset)
+    }
+
+    /**
+     * Where the reader is, with the cursor of the first event in view by
+     * [cursorOf] an item's key, for keeping that event in view in another view.
+     */
+    fun eventPosition(cursorOf: (Any) -> String?): ReadingPosition {
+        val position = readingPosition()
+        if (position.end) return position
+        val info = list.layoutInfo
+        val cursor = info.visibleItemsInfo.firstNotNullOfOrNull { item ->
+            cursorOf(item.key).takeIf { item.offset + item.size > info.viewportStartOffset }
+        }
+        return position.copy(cursor = cursor)
     }
 
     /**

@@ -1,0 +1,123 @@
+package org.halo.fleet.ui.trace
+
+import androidx.compose.runtime.Immutable
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import org.halo.fleet.sync.ContentBlock
+import org.halo.fleet.sync.Event
+import org.halo.fleet.sync.EventPayload
+import org.halo.fleet.ui.conversation.imageIds
+
+/** What a section of an open row is about. */
+enum class SectionKind { Arguments, ArgumentsGenerating, Result, Error, StructuredOutput, Content }
+
+/** Fixed wording in place of content. */
+enum class SectionNote {
+    ArgumentsNotLoaded, WaitingForArguments, NoOutput, Running, Stopping, ResultUnavailable,
+    ProviderRunning, ProviderNoContent,
+}
+
+/** A section's content: named values, text as written, prose, or a note. */
+@Immutable
+sealed interface SectionBody {
+    data class Value(val value: JsonElement) : SectionBody
+
+    data class Code(val text: String) : SectionBody
+
+    data class Prose(val text: String) : SectionBody
+
+    data class Note(val note: SectionNote) : SectionBody
+
+    /** The row's own note, such as “Turn completed”. */
+    data class RowSummary(val row: TraceRow) : SectionBody
+
+    data object None : SectionBody
+}
+
+/** A section of an open row. [copy] is the full content to copy, or null when there is nothing to copy. */
+@Immutable
+data class DetailSection(
+    val kind: SectionKind,
+    val body: SectionBody,
+    val copy: String? = null,
+    val images: List<String> = emptyList(),
+)
+
+/** The sections of an open row, as Fleet Web's trace-render.js builds them. */
+fun detailSections(row: TraceRow): List<DetailSection> {
+    val call = row.call
+    if (row.kind == TraceKind.Tool && call != null) {
+        val sections = ArrayList<DetailSection>()
+        val kind = if (row.status == TraceStatus.Generating) SectionKind.ArgumentsGenerating else SectionKind.Arguments
+        sections += when (val input = call.input) {
+            CallInput.NotLoaded -> DetailSection(kind, SectionBody.Note(SectionNote.ArgumentsNotLoaded))
+            is CallInput.Streaming ->
+                if (input.text.isEmpty()) {
+                    DetailSection(kind, SectionBody.Note(SectionNote.WaitingForArguments))
+                } else {
+                    DetailSection(kind, SectionBody.Code(input.text), copy = input.text)
+                }
+            is CallInput.Arguments -> DetailSection(kind, SectionBody.Value(input.value), copy = prettyJson(input.value))
+        }
+        val output = (row.result?.payload as? EventPayload.ToolResult)?.output
+        if (output != null) {
+            val images = imageIds(output.content)
+            val text = contentText(output.content.filter { it !is ContentBlock.Image })
+            val structured = output.structuredContent?.takeUnless { it is JsonNull }
+            if (text.isNotEmpty() || images.isNotEmpty() || structured == null) {
+                val body = when {
+                    text.isNotEmpty() -> SectionBody.Code(text)
+                    images.isNotEmpty() -> SectionBody.None
+                    else -> SectionBody.Note(SectionNote.NoOutput)
+                }
+                sections += DetailSection(
+                    if (output.isError) SectionKind.Error else SectionKind.Result,
+                    body,
+                    copy = text.ifEmpty { null },
+                    images = images,
+                )
+            }
+            if (structured != null) {
+                sections += DetailSection(SectionKind.StructuredOutput, SectionBody.Value(structured), copy = prettyJson(structured))
+            }
+        } else if (row.status != TraceStatus.Generating) {
+            val note = when (row.status) {
+                TraceStatus.Pending -> SectionNote.Running
+                TraceStatus.Stopping -> SectionNote.Stopping
+                else -> SectionNote.ResultUnavailable
+            }
+            sections += DetailSection(SectionKind.Result, SectionBody.Note(note))
+        }
+        return sections
+    }
+    val section = when (row.kind) {
+        TraceKind.Input -> {
+            val content = (row.event?.payload as? EventPayload.Input)?.content.orEmpty()
+            val text = contentText(content.filter { it !is ContentBlock.Image })
+            DetailSection(SectionKind.Content, if (text.isEmpty()) SectionBody.None else SectionBody.Prose(text), text.ifEmpty { null }, imageIds(content))
+        }
+        TraceKind.ProviderTool -> when {
+            row.text.isNotEmpty() -> DetailSection(SectionKind.Content, SectionBody.Code(row.text), row.text)
+            else -> DetailSection(SectionKind.Content, SectionBody.Note(if (row.streaming) SectionNote.ProviderRunning else SectionNote.ProviderNoContent))
+        }
+        TraceKind.Text, TraceKind.Reasoning ->
+            if (row.text.isNotEmpty()) {
+                DetailSection(SectionKind.Content, SectionBody.Prose(row.text), row.text)
+            } else {
+                DetailSection(SectionKind.Content, SectionBody.RowSummary(row))
+            }
+        TraceKind.Unknown -> DetailSection(SectionKind.Content, SectionBody.Code(row.text), row.text)
+        TraceKind.Compaction, TraceKind.TurnEnd, TraceKind.Tool -> DetailSection(SectionKind.Content, SectionBody.RowSummary(row))
+    }
+    return listOf(section)
+}
+
+/** The events a row stands for, as received. */
+fun TraceRow.rawEvents(): List<Event> = listOfNotNull(event, result)
+
+/** Raw events as pretty JSON: the event itself, or a list of them. */
+fun rawEventsJson(events: List<Event>): String =
+    prettyJson(events.singleOrNull()?.raw ?: JsonArray(events.map { it.raw }))
+
+private fun prettyJson(value: JsonElement): String = PrettyJson.encodeToString(JsonElement.serializer(), value)
