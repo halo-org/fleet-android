@@ -379,6 +379,27 @@ class ComposerTest {
     }
 
     @Test
+    fun `stopping background work interrupts async calls too and blocks other interrupts meanwhile`() = runTest {
+        val composer = composer()
+        val answer = CompletableDeferred<ApiResponse>()
+        answers.addLast { answer.await() }
+        composer.stopBackground("7")
+        composer.stopBackground("7")
+        composer.interrupt("7")
+        runCurrent()
+        // The interrupt shows as pending while the stop runs.
+        assertEquals(setOf("7"), composer.interrupting)
+        assertEquals(setOf("7"), composer.stopping)
+        answer.complete(ApiResponse(null, null))
+        runCurrent()
+
+        val operation = writes.single()
+        assertEquals("/agents/7/interrupts", operation.path)
+        assertEquals(buildJsonObject { put("include_async_tool_calls", true) }, operation.body)
+        assertTrue(composer.stopping.isEmpty())
+    }
+
+    @Test
     fun `image-only messages send image blocks`() = runTest {
         val composer = composer()
         composer.attachments.restore("7", listOf(ImageRef("42", "cat.png", 10)))

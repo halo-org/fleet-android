@@ -93,9 +93,13 @@ class Composer(
         private set
 
     private val interruptingAgents = mutableStateSetOf<String>()
+    private val stoppingAgents = mutableStateSetOf<String>()
 
-    /** Agents this client is interrupting. */
-    val interrupting: Set<String> get() = interruptingAgents
+    /** Agents this client is interrupting, or stopping with their background work. */
+    val interrupting: Set<String> get() = interruptingAgents + stoppingAgents
+
+    /** Agents whose background work this client is stopping. */
+    val stopping: Set<String> get() = stoppingAgents
 
     /** The latest send that Fleet has not confirmed. */
     var unconfirmed: UnconfirmedSend? by mutableStateOf(null)
@@ -193,16 +197,31 @@ class Composer(
 
     /** Stops the agent's turn, leaving its async tool calls running. */
     fun interrupt(agent: String) {
-        if (!interruptingAgents.add(agent)) return
+        if (agent in stoppingAgents || !interruptingAgents.add(agent)) return
+        requestInterrupt(agent, interruptingAgents, includeAsyncToolCalls = false)
+    }
+
+    /** Stops the agent's async tool calls, and its turn with them, for **Stop background work**. */
+    fun stopBackground(agent: String) {
+        if (!stoppingAgents.add(agent)) return
+        requestInterrupt(agent, stoppingAgents, includeAsyncToolCalls = true)
+    }
+
+    private fun requestInterrupt(agent: String, requests: MutableSet<String>, includeAsyncToolCalls: Boolean) {
         scope.launch {
             try {
-                write(prepareWrite("/agents/$agent/interrupts", buildJsonObject { put("include_async_tool_calls", false) }))
+                write(
+                    prepareWrite(
+                        "/agents/$agent/interrupts",
+                        buildJsonObject { put("include_async_tool_calls", includeAsyncToolCalls) },
+                    ),
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                messages.show(failureMessage(e))
+                messages.show(failureMessage(e), agent = agent)
             } finally {
-                interruptingAgents.remove(agent)
+                requests.remove(agent)
             }
         }
     }
@@ -303,6 +322,7 @@ class Composer(
             attachments.forget(agent)
             if (unconfirmed?.agentId == agent) unconfirmed = null
             interruptingAgents.remove(agent)
+            stoppingAgents.remove(agent)
         }
         messages.forget(agents)
         save()

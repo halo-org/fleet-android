@@ -80,6 +80,7 @@ fun AgentListPane(
     onRetryConnection: () -> Unit,
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
+    onAgentActions: ((String) -> Unit)? = null,
 ) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -125,6 +126,7 @@ fun AgentListPane(
                 listState = listState,
                 onOpenAgent = onOpenAgent,
                 onLoadSettled = onLoadSettled,
+                onAgentActions = onAgentActions,
             )
         }
     }
@@ -137,6 +139,7 @@ private fun AgentLazyList(
     listState: LazyListState,
     onOpenAgent: (String) -> Unit,
     onLoadSettled: () -> Unit,
+    onAgentActions: ((String) -> Unit)?,
 ) {
     val pinnedHeading = stringResource(R.string.pinned)
     LazyColumn(
@@ -151,7 +154,13 @@ private fun AgentLazyList(
             }
         }
         items(content.pinned, key = { it.id }, contentType = { AGENT }) { row ->
-            AgentRow(row, selected = row.id == openAgent, onClick = { onOpenAgent(row.id) }, Modifier.animateItem())
+            AgentRow(
+                row,
+                selected = row.id == openAgent,
+                onClick = { onOpenAgent(row.id) },
+                modifier = Modifier.animateItem(),
+                onLongClick = onAgentActions?.let { { it(row.id) } },
+            )
         }
         if (content.pinned.isNotEmpty()) {
             item(key = DIVIDER, contentType = DIVIDER) {
@@ -159,7 +168,13 @@ private fun AgentLazyList(
             }
         }
         items(content.agents, key = { it.id }, contentType = { AGENT }) { row ->
-            AgentRow(row, selected = row.id == openAgent, onClick = { onOpenAgent(row.id) }, Modifier.animateItem())
+            AgentRow(
+                row,
+                selected = row.id == openAgent,
+                onClick = { onOpenAgent(row.id) },
+                modifier = Modifier.animateItem(),
+                onLongClick = onAgentActions?.let { { it(row.id) } },
+            )
         }
         content.empty?.let { empty ->
             item(key = EMPTY, contentType = EMPTY) {

@@ -13,9 +13,14 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -24,6 +29,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -36,6 +42,15 @@ import org.halo.fleet.sync.Agents
 import org.halo.fleet.sync.agentTitle
 import org.halo.fleet.sync.newestMetadata
 import org.halo.fleet.sync.roleTitle
+import org.halo.fleet.ui.actions.ActionDialogs
+import org.halo.fleet.ui.actions.MenuAction
+import org.halo.fleet.ui.actions.StatusLine
+import org.halo.fleet.ui.actions.StatusMenu
+import org.halo.fleet.ui.actions.StatusMenuButton
+import org.halo.fleet.ui.actions.perform
+import org.halo.fleet.ui.actions.statusMenu
+import org.halo.fleet.ui.agents.LocalClock
+import org.halo.fleet.ui.conversation.StallNoticeBar
 import org.halo.fleet.ui.composer.AgentComposer
 import org.halo.fleet.ui.connection.ConnectionPillState
 import org.halo.fleet.ui.conversation.ChatState
@@ -61,6 +76,8 @@ class DetailChrome(
     val onOpenSubagent: (id: String) -> Unit = {},
     /** Returns from a subagent to its parent, at the call that created it. */
     val onOpenParent: (Destination.Agent) -> Unit = {},
+    /** Moves on from an agent that this client settled or snoozed, if it is still showing. */
+    val onLeftInbox: (id: String) -> Unit = {},
 )
 
 /**
@@ -88,7 +105,16 @@ fun AgentScreen(
             retries = signedIn.retries,
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
             onMissing = { signedIn.composer.agentMissing(agent.id) },
+            write = signedIn::write,
+            reads = signedIn.actions.reads,
+            onMessage = { signedIn.composer.messages.show(it, agent = agent.id) },
+            onStallHeld = { signedIn.holdStall(owner, it) },
         )
+    }
+    val actions = signedIn.actions
+    val currentChrome by rememberUpdatedState(chrome)
+    LaunchedEffect(actions, agent.id) {
+        actions.left.collect { if (it.agent == agent.id) currentChrome.onLeftInbox(it.agent) }
     }
     LifecycleStartEffect(model) {
         model.start()
@@ -104,19 +130,46 @@ fun AgentScreen(
         }
     }
     val trace = model.trace
+    val chat = model.chat
+    val composer = signedIn.composer
+    val menu by remember(chat, trace, agents) {
+        derivedStateOf {
+            statusMenu(
+                summary = agents[agent.id],
+                details = chat.metadata,
+                activity = chat.activity,
+                background = trace.running.isNotEmpty(),
+                stopping = agent.id in composer.stopping,
+            )
+        }
+    }
+    val clock = LocalClock.current
     AgentScreenContent(
-        chat = model.chat,
+        chat = chat,
         trace = trace,
         agentId = agent.id,
         agents = agents,
         roleTitles = roleTitles,
         chrome = chrome,
         onShowTrace = model::showTrace,
+        menu = menu,
+        menuEnabled = !actions.writing,
+        onMenuAction = { action ->
+            actions.perform(action, agent.id, agents[agent.id], chat.metadata, { composer.stopBackground(agent.id) }, clock)
+        },
     ) {
-        val chat = model.chat
+        ActionDialogs(
+            actions = actions,
+            agents = agents,
+            roleTitles = roleTitles,
+            agent = agent.id,
+            working = chat.working,
+            onSnooze = { until -> agents[agent.id]?.let { actions.snoozeUntil(it, until, clock.millis()) } },
+        )
         // Subagents take no messages, and a deleted agent none at all. The composer stays in Trace.
         WithComposer(
             showComposer = !isSubagent(agents, chat, agent.id) && chat.load != LoadState.Deleted,
+            notice = chat.stall?.let { stall -> { StallNoticeBar(stall, model::retryStall) } },
             composer = {
                 AgentComposer(
                     composer = signedIn.composer,
@@ -162,25 +215,35 @@ fun AgentScreen(
 }
 
 /**
- * [content] above the composer, which rises with the keyboard. Content keeps
- * clear of the keyboard and navigation bar only when there is no composer.
+ * [content] above the composer, which rises with the keyboard, with a
+ * [notice] such as a stall between them. Content keeps clear of the
+ * keyboard and navigation bar only when nothing is below it.
  */
 @Composable
-fun WithComposer(showComposer: Boolean, composer: @Composable () -> Unit, content: @Composable () -> Unit) {
+fun WithComposer(
+    showComposer: Boolean,
+    composer: @Composable () -> Unit,
+    notice: (@Composable () -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
+    val below = showComposer || notice != null
     Column(Modifier.fillMaxSize()) {
         Box(
             Modifier
                 .weight(1f)
-                .then(if (showComposer) Modifier.consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)) else Modifier),
+                .then(if (below) Modifier.consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)) else Modifier),
         ) { content() }
-        if (showComposer) {
-            Box(
+        if (below) {
+            Column(
                 Modifier
                     .fillMaxWidth()
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
-                contentAlignment = Alignment.BottomCenter,
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Box(Modifier.widthIn(max = MAX_COMPOSER_WIDTH)) { composer() }
+                Column(Modifier.widthIn(max = MAX_COMPOSER_WIDTH)) {
+                    notice?.invoke()
+                    if (showComposer) composer()
+                }
             }
         }
     }
@@ -204,6 +267,9 @@ fun AgentScreenContent(
     roleTitles: Map<String, String>,
     chrome: DetailChrome,
     onShowTrace: (Boolean) -> Unit,
+    menu: StatusMenu? = null,
+    menuEnabled: Boolean = true,
+    onMenuAction: (MenuAction) -> Unit = {},
     content: @Composable () -> Unit,
 ) {
     val metadata = newestMetadata(agents[agentId], chat.metadata)
@@ -212,16 +278,27 @@ fun AgentScreenContent(
         agents[above.agent]?.let { agentTitle(it, roleTitles.roleTitle(it.role)) }
             ?: stringResource(R.string.parent_fallback_title, above.agent.takeLast(6))
     }
+    val title = metadata?.let { agentTitle(it, roleTitles.roleTitle(it.role)) }
+        ?: stringResource(R.string.agent_fallback_title, agentId.takeLast(6))
+    val parentLine = parentTitle?.let { stringResource(R.string.subagent_of, it) }
+    val subtitle: (@Composable () -> Unit)? = when {
+        parentLine != null -> {
+            { Text(parentLine, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        }
+        menu?.inbox != null -> {
+            { StatusLine(menu) }
+        }
+        else -> null
+    }
     DetailScreen(
-        title = metadata?.let { agentTitle(it, roleTitles.roleTitle(it.role)) }
-            ?: stringResource(R.string.agent_fallback_title, agentId.takeLast(6)),
+        title = title,
         listShowing = chrome.listShowing,
         stalled = chrome.stalled,
         connection = chrome.connection,
         live = chrome.live,
         onBack = chrome.onBack,
         onRetryConnection = chrome.onRetryConnection,
-        subtitle = parentTitle?.let { stringResource(R.string.subagent_of, it) },
+        subtitle = subtitle,
         navigationIcon = if (parent == null || parentTitle == null) {
             null
         } else {
@@ -231,7 +308,10 @@ fun AgentScreenContent(
                 }
             }
         },
-        actions = { if (metadata != null) ViewSwitch(trace.showing, onShowTrace) },
+        actions = {
+            if (metadata != null) ViewSwitch(trace.showing, onShowTrace)
+            if (menu != null) StatusMenuButton(menu, title, menuEnabled, onMenuAction)
+        },
         content = content,
     )
 }

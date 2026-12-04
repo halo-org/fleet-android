@@ -5,6 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlinx.coroutines.test.runTest
 
 /** Which agents the list marks stalled, ported from Fleet Web's `stalled.test.mjs`. */
 class StallsTest {
@@ -126,5 +127,42 @@ class StallsTest {
         // A deleted agent isn't held.
         list.update(AgentsUpdate(removed = listOf("2")), "14")
         assertEquals(emptySet<String>(), list.marked(held = "2"))
+    }
+
+    @Test
+    fun `descends only into branches that report stalled agents`() = runTest {
+        val tree = mapOf(
+            "1" to listOf(agent("2", "10"), agent("3", "10").copy(stalledDescendants = 1)),
+            "3" to listOf(agent("4", "10").copy(stalledDescendants = 1)),
+            "4" to listOf(agent("5", "10"), agent("6", "10").copy(stalled = toolNotFound)),
+        )
+        val visited = mutableListOf<String>()
+
+        val found = findStalled("1") { id ->
+            visited += id
+            tree[id].orEmpty()
+        }
+
+        assertEquals("6", found?.id)
+        assertEquals(listOf("1", "3", "4"), visited)
+    }
+
+    @Test
+    fun `a descent that races with a cleared stall finds nothing`() = runTest {
+        assertNull(findStalled("1") { id -> if (id == "1") listOf(agent("2", "10")) else emptyList() })
+    }
+
+    @Test
+    fun `a notice waits only when its deadline speaks for everything stalled`() {
+        val waiting = Activity(stalled = modelError, stalledUntil = today)
+        assertTrue(stallNotice(waiting)!!.waiting)
+        assertFalse(stallNotice(waiting.copy(stalledDescendants = 1))!!.waiting)
+        val below = Activity(stalledDescendants = 1)
+        val descendant = agent("3", "10").copy(stalled = modelError, stalledUntil = today)
+        assertTrue(stallNotice(below, descendant)!!.waiting)
+        assertFalse(stallNotice(below.copy(stalledDescendants = 2), descendant)!!.waiting)
+        // Without a stall, a deadline means nothing, and backends without the fields show no notice.
+        assertNull(stallNotice(Activity(stalledUntil = today)))
+        assertNull(stallNotice(Activity()))
     }
 }

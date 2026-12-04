@@ -55,6 +55,58 @@ fun stalledRoots(agents: List<AgentSummary>, held: String? = null): Set<String> 
     agents.filter { it.parent == null && (it.needsAttention || it.id == held) }.mapTo(LinkedHashSet()) { it.id }
 
 /**
+ * The conversation's stall notice, before it is worded. [stalled] is the
+ * report whose reason leads: the agent's own, or a stalled agent found below
+ * it, or null while none has been found. [own] says the agent itself is
+ * stalled, and [below] counts the stalled agents under it.
+ */
+data class StallNotice(
+    val own: Boolean,
+    val below: Long,
+    val reason: StallReason?,
+    /** When the stall that leads ends by itself. */
+    val until: Long?,
+) {
+    /** Everything stalled has a deadline, so the notice needs nobody: no red dot, and **Retry now**. */
+    val waiting: Boolean
+        get() = until != null && (if (own) below == 0L else below == 1L)
+}
+
+/**
+ * The notice for an agent's [activity], or null when nothing in its tree is
+ * stalled. The agent's own reason leads; otherwise that of [descendant], a
+ * stalled agent found below it, once one has been found.
+ */
+fun stallNotice(activity: StallReport, descendant: StallReport? = null): StallNotice? {
+    if (!activity.isStalled) return null
+    val stalled = if (activity.stalled != null) activity else descendant
+    return StallNotice(
+        own = activity.stalled != null,
+        below = activity.stalledDescendants.coerceAtLeast(0),
+        reason = stalled?.stalled,
+        until = stalled?.deadline,
+    )
+}
+
+/**
+ * Finds a stalled agent below [id], nearest first. [children] reads an
+ * agent's children. Only branches that report stalled agents are visited,
+ * so a search that races with a cleared stall finds nothing.
+ */
+suspend fun findStalled(id: String, children: suspend (String) -> List<AgentSummary>): AgentSummary? {
+    val queue = ArrayDeque(listOf(id))
+    val seen = mutableSetOf(id)
+    while (queue.isNotEmpty()) {
+        val agents = children(queue.removeFirst())
+        agents.firstOrNull { it.stalled != null }?.let { return it }
+        for (agent in agents) {
+            if (agent.stalledDescendants > 0 && seen.add(agent.id)) queue.addLast(agent.id)
+        }
+    }
+    return null
+}
+
+/**
  * A deadline as a short local time, such as “14:05”, with its day when that is
  * not today, such as “5 Dec, 17:30”.
  */

@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
@@ -37,10 +38,17 @@ import org.halo.fleet.sync.Inbox
 
 /**
  * An agent's title and how long it has been in its state, over its state and
- * role, or what needs noticing in the role's place.
+ * role, or what needs noticing in the role's place. A long-press opens the
+ * agent's actions.
  */
 @Composable
-fun AgentRow(row: AgentRowModel, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun AgentRow(
+    row: AgentRowModel,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
+) {
     val state = stringResource(
         when {
             row.stalled -> R.string.agent_stalled
@@ -57,8 +65,15 @@ fun AgentRow(row: AgentRowModel, selected: Boolean, onClick: () -> Unit, modifie
             .padding(horizontal = 8.dp)
             .clip(MaterialTheme.shapes.large)
             .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
-            .selectable(selected = selected, onClick = onClick)
-            .semantics { stateDescription = state }
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick,
+                onLongClickLabel = stringResource(R.string.agent_actions),
+            )
+            .semantics {
+                this.selected = selected
+                stateDescription = state
+            }
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {

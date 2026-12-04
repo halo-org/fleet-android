@@ -6,7 +6,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import org.halo.fleet.sync.Activity
 import org.halo.fleet.sync.AgentDetails
+import org.halo.fleet.sync.StallStatus
 
 /** Whether the conversation can be shown. */
 @Immutable
@@ -86,6 +88,18 @@ class ChatState(
 
     /** What the composer needs to know about the agent's turn. */
     var turn: TurnState by mutableStateOf(TurnState())
+        internal set
+
+    /** What Fleet last reported the agent doing. */
+    var activity: Activity by mutableStateOf(Activity())
+        internal set
+
+    /** An active turn or pending tool calls, which deleting the agent stops. */
+    var working: Boolean by mutableStateOf(false)
+        internal set
+
+    /** The stall notice and whether a retry of it is settling, or null when nothing is stalled. */
+    var stall: StallStatus? by mutableStateOf(null)
         internal set
 
     /** Messages waiting for the next turn, shown by the composer. */

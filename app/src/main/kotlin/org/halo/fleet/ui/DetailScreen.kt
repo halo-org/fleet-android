@@ -34,7 +34,7 @@ fun DetailScreen(
     onBack: () -> Unit,
     onRetryConnection: () -> Unit,
     modifier: Modifier = Modifier,
-    subtitle: String? = null,
+    subtitle: (@Composable () -> Unit)? = null,
     navigationIcon: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
     content: @Composable () -> Unit = {},
@@ -52,7 +52,7 @@ fun DetailScreen(
             } else {
                 TopAppBar(
                     title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    subtitle = { Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    subtitle = subtitle,
                     navigationIcon = navigation,
                     actions = actions,
                 )

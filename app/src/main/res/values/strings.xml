@@ -273,4 +273,65 @@
     <string name="stall_tools_error_until">Role “%1$s” can’t load its tools and toolkits until %2$s.</string>
     <string name="stall_unknown_tool_error">A call to unknown tool “%1$s” can’t be answered until its tool provider is fixed.</string>
     <string name="stall_unknown_tool_error_until">A call to unknown tool “%1$s” can’t be answered until %2$s.</string>
+
+    <string name="stall_notice_own">This agent can’t continue.</string>
+    <plurals name="stall_notice_own_and_below">
+        <item quantity="one">This agent and %1$d subagent can’t continue.</item>
+        <item quantity="other">This agent and %1$d subagents can’t continue.</item>
+    </plurals>
+    <string name="stall_notice_subagent">A subagent can’t continue.</string>
+    <plurals name="stall_notice_subagents">
+        <item quantity="one">%1$d subagent can’t continue.</item>
+        <item quantity="other">%1$d subagents can’t continue.</item>
+    </plurals>
+    <string name="stall_notice_waiting">This agent is waiting until %1$s.</string>
+    <plurals name="stall_notice_waiting_and_below">
+        <item quantity="one">This agent is waiting until %1$s, and %2$d subagent can’t continue.</item>
+        <item quantity="other">This agent is waiting until %1$s, and %2$d subagents can’t continue.</item>
+    </plurals>
+    <string name="stall_notice_subagent_waiting">A subagent is waiting until %1$s.</string>
+    <string name="stall_notice_one_waiting">One is waiting until %1$s.</string>
+    <string name="stall_retry_now">Retry now</string>
+    <string name="stall_retrying">Retrying…</string>
+
+    <string name="agent_actions">Agent actions</string>
+    <string name="change_status">Change status</string>
+    <string name="inbox_until">Until %1$s</string>
+    <string name="inbox_status_until">%1$s until %2$s</string>
+    <string name="inbox_status_pinned">%1$s, pinned</string>
+    <string name="action_rename">Rename…</string>
+    <string name="action_pin">Pin</string>
+    <string name="action_unpin">Unpin</string>
+    <string name="action_restore">Restore</string>
+    <string name="action_wake_now">Wake now</string>
+    <string name="action_settle">Settle</string>
+    <string name="action_snooze">Snooze</string>
+    <string name="snooze_hour">For an hour</string>
+    <string name="snooze_three_hours">For three hours</string>
+    <string name="snooze_tomorrow">Until tomorrow morning</string>
+    <string name="snooze_choose">Choose a time…</string>
+    <string name="action_stop_background">Stop background work</string>
+    <string name="action_delete">Delete agent…</string>
+
+    <string name="rename_title">Rename agent</string>
+    <string name="title_label">Title</string>
+    <string name="title_help">Leave blank to use the role and agent ID.</string>
+    <string name="title_clear">Clear</string>
+    <string name="title_save">Save title</string>
+    <string name="title_saving">Saving…</string>
+    <string name="title_retry">Retry save</string>
+    <string name="title_load_current">Load current title</string>
+
+    <string name="snooze_title">Snooze</string>
+    <string name="snooze_until">Until</string>
+    <string name="snooze_date">Date: %1$s</string>
+    <string name="snooze_time">Time: %1$s</string>
+    <string name="snooze_agent">Snooze agent</string>
+
+    <string name="delete_title">Delete %1$s?</string>
+    <string name="delete_text">The agent, its subagents and their history are permanently deleted.</string>
+    <string name="delete_text_working">The agent, its subagents and their history are permanently deleted. Its running work will be stopped.</string>
+    <string name="delete_agent">Delete agent</string>
+    <string name="delete_deleting">Deleting…</string>
+    <string name="delete_retry">Retry delete</string>
 </resources>

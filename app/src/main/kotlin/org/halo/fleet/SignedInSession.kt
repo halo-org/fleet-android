@@ -8,6 +8,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -18,11 +20,13 @@ import org.halo.fleet.api.Connectivity
 import org.halo.fleet.api.DefaultNetwork
 import org.halo.fleet.api.FleetApi
 import org.halo.fleet.api.SubscriptionStatus
+import org.halo.fleet.api.WriteOperation
 import org.halo.fleet.api.discardUpload
 import org.halo.fleet.api.upload
 import org.halo.fleet.session.Session
 import org.halo.fleet.sync.AgentCollection
 import org.halo.fleet.sync.Roles
+import org.halo.fleet.ui.actions.AgentActions
 import org.halo.fleet.ui.conversation.BlobImages
 import org.halo.fleet.ui.conversation.ReadingPositions
 import org.halo.fleet.ui.composer.Composer
@@ -67,6 +71,22 @@ class SignedInSession(val session: Session, private val api: FleetApi, network: 
     /** Where each agent was left, for when it opens again this session. */
     val positions = ReadingPositions()
 
+    /** The status menu's writes and dialogs. */
+    val actions = AgentActions(
+        scope,
+        write = { api.write(session, it) },
+        read = { api.request(session, it) },
+        removeTree = { agents.deleteTree(it, parent = null) },
+        summaries = { agents.state.value.agents[it] },
+        messages = composer.messages,
+    )
+
+    private val mutableHeldStall = MutableStateFlow<String?>(null)
+    private var stallOwner: Any? = null
+
+    /** The open agent's root, kept marked stalled while its notice holds through a retry. */
+    val heldStall: StateFlow<String?> = mutableHeldStall.asStateFlow()
+
     /** **Retry now** and a regained network, which reload an open conversation that has not loaded. */
     val retries: SharedFlow<Unit> = mutableRetries.asSharedFlow()
 
@@ -83,6 +103,10 @@ class SignedInSession(val session: Session, private val api: FleetApi, network: 
                 .combine(conversationLive) { list, conversation -> list && conversation }
                 .distinctUntilChanged()
                 .collect(connection::set)
+        }
+        scope.launch {
+            // The composer forgets drafts and sends of deleted agents itself.
+            agents.removals.collect(::agentsRemoved)
         }
         scope.launch {
             network.regained.collect {
@@ -110,6 +134,9 @@ class SignedInSession(val session: Session, private val api: FleetApi, network: 
     /** Reads [path] from Fleet. */
     suspend fun read(path: String) = api.request(session, path)
 
+    /** Sends a prepared write, retrying failures that may be temporary. */
+    suspend fun write(operation: WriteOperation) = api.write(session, operation)
+
     /** Follows the event stream at [path] after revision [after]. */
     fun follow(path: String, after: String?) = api.subscribe(session, path, after)
 
@@ -133,6 +160,22 @@ class SignedInSession(val session: Session, private val api: FleetApi, network: 
             conversationOwner = owner
             conversationLive.value = status == SubscriptionStatus.Live
         }
+    }
+
+    /**
+     * Reports the root that the conversation [owner] shows marked stalled,
+     * or null. Only the latest owner's report counts.
+     */
+    fun holdStall(owner: Any, root: String?) {
+        if (root == null && stallOwner !== owner) return
+        stallOwner = owner.takeIf { root != null }
+        mutableHeldStall.value = root
+    }
+
+    /** Forgets what this session holds about deleted agents. Their notifications are to be dismissed here too. */
+    private fun agentsRemoved(removed: List<String>) {
+        positions.forget(removed)
+        actions.forget(removed)
     }
 
     fun close() = scope.cancel()

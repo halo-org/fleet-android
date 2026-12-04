@@ -32,6 +32,15 @@ import org.halo.fleet.api.ConnectionState
 import org.halo.fleet.api.Connectivity
 import org.halo.fleet.api.SubscriptionStatus
 import org.halo.fleet.sync.AgentListState
+import org.halo.fleet.sync.Agents
+import org.halo.fleet.sync.Inbox
+import org.halo.fleet.sync.agentTitle
+import org.halo.fleet.sync.roleTitle
+import org.halo.fleet.ui.actions.ActionDialogs
+import org.halo.fleet.ui.actions.StatusMenuSheet
+import org.halo.fleet.ui.actions.perform
+import org.halo.fleet.ui.actions.statusMenu
+import org.halo.fleet.ui.agents.LocalClock
 import org.halo.fleet.ui.agents.AgentListPane
 import org.halo.fleet.ui.agents.Section
 import org.halo.fleet.ui.agents.agentListContent
@@ -61,12 +70,19 @@ fun SignedInApp(signedIn: SignedInSession, sharedImages: MutableStateFlow<List<U
     LaunchedEffect(signedIn) {
         // A deleted agent's screen closes wherever it was deleted.
         signedIn.agents.removals.collect { removed ->
+            val shown = (backStack.lastOrNull() as? Destination.Agent)?.id
             backStack.removeAll { it is Destination.Agent && it.id in removed }
+            if (shown != null && shown in removed && !signedIn.actions.requestedDeletion(shown)) {
+                signedIn.composer.messages.show(AGENT_DELETED)
+            }
         }
     }
     val list by signedIn.agents.state.collectAsStateWithLifecycle()
     val roleTitles by signedIn.roles.titles.collectAsStateWithLifecycle()
     val connection by signedIn.connection.state.collectAsStateWithLifecycle()
+    val heldStall by signedIn.heldStall.collectAsStateWithLifecycle()
+    // The agent whose actions a long-press in the list opened.
+    var listMenu by rememberSaveable { mutableStateOf<String?>(null) }
     val context = LocalContext.current.applicationContext
     // The new-agent form lasts as long as the session, through configuration changes.
     val newAgent = viewModel(key = "new-agent-${System.identityHashCode(signedIn)}") {
@@ -111,11 +127,14 @@ fun SignedInApp(signedIn: SignedInSession, sharedImages: MutableStateFlow<List<U
         list = list,
         roleTitles = roleTitles,
         connection = connection,
+        heldStall = heldStall,
         section = section,
         onChooseSection = { section = it },
         onLoadSettled = signedIn.agents::loadSettled,
         onRetryConnection = signedIn::retryNow,
         onSignOut = onSignOut,
+        // Like the screen's menu, it does not open while an inbox or pin write runs.
+        onAgentActions = { if (!signedIn.actions.writing) listMenu = it },
         agentScreen = { agent, chrome ->
             AgentScreen(signedIn, agent, list.agents, roleTitles, chrome)
         },
@@ -126,7 +145,42 @@ fun SignedInApp(signedIn: SignedInSession, sharedImages: MutableStateFlow<List<U
             }
         },
     )
+    ListActions(signedIn, list.agents, roleTitles, listMenu, onDismiss = { listMenu = null })
 }
+
+/**
+ * The status menu of an agent long-pressed in the list, as a sheet, and the
+ * dialogs it opens. The agent's own metadata is not loaded there, so its
+ * summary stands in for renaming, and background work is not offered.
+ */
+@Composable
+private fun ListActions(signedIn: SignedInSession, agents: Agents, roleTitles: Map<String, String>, agent: String?, onDismiss: () -> Unit) {
+    val actions = signedIn.actions
+    val clock = LocalClock.current
+    val summary = agent?.let { agents[it] }
+    val menu = statusMenu(summary, details = null, renamable = true)
+    if (agent != null && (menu == null || summary == null)) LaunchedEffect(agent) { onDismiss() }
+    if (agent != null && summary != null && menu != null) {
+        StatusMenuSheet(
+            menu = menu,
+            title = agentTitle(summary, roleTitles.roleTitle(summary.role)),
+            onDismiss = onDismiss,
+            onAction = { action ->
+                actions.perform(action, agent, agents[agent], details = null, { signedIn.composer.stopBackground(agent) }, clock, fromList = true)
+            },
+        )
+    }
+    ActionDialogs(
+        actions = actions,
+        agents = agents,
+        roleTitles = roleTitles,
+        agent = null,
+        working = false,
+        onSnooze = { until -> actions.dialog?.agent?.let { agents[it] }?.let { actions.snoozeUntil(it, until, clock.millis()) } },
+    )
+}
+
+private const val AGENT_DELETED = "This agent was deleted."
 
 /**
  * The agent list and the screen it opens: side by side on wide windows, and
@@ -147,8 +201,10 @@ fun AgentNavigation(
     onSignOut: () -> Unit,
     agentScreen: @Composable (agent: Destination.Agent, chrome: DetailChrome) -> Unit,
     newAgent: @Composable () -> Unit = {},
+    heldStall: String? = null,
+    onAgentActions: ((String) -> Unit)? = null,
 ) {
-    val content = remember(list, section, roleTitles) { agentListContent(list, section, roleTitles) }
+    val content = remember(list, section, roleTitles, heldStall) { agentListContent(list, section, roleTitles, heldStall) }
     val pill = connectionPill(connection, listLive = list.status == SubscriptionStatus.Live)
     val live = connection.stage == Connectivity.Stage.Live
     val connectionDown = connection.stage == Connectivity.Stage.Lost || connection.stage == Connectivity.Stage.Offline
@@ -175,11 +231,13 @@ fun AgentNavigation(
                     onLoadSettled = onLoadSettled,
                     onRetryConnection = onRetryConnection,
                     onSignOut = onSignOut,
+                    onAgentActions = onAgentActions,
                 )
             }
             entry<Destination.Agent>(metadata = ListDetailSceneStrategy.detailPane()) { key ->
+                val listShowing = LocalListDetailSceneScope.current != null
                 val chrome = DetailChrome(
-                    listShowing = LocalListDetailSceneScope.current != null,
+                    listShowing = listShowing,
                     stalled = content.stalled,
                     connection = pill,
                     live = live,
@@ -194,6 +252,18 @@ fun AgentNavigation(
                             backStack.removeLastOrNull()
                         } else {
                             backStack[backStack.lastIndex] = parent
+                        }
+                    },
+                    onLeftInbox = { id ->
+                        // The next agent that is ready, or with none, the list on a phone and a new agent beside it.
+                        if ((backStack.lastOrNull() as? Destination.Agent)?.id == id) {
+                            val next = (list.agents.pinned() + list.agents.section(Inbox.PENDING))
+                                .firstOrNull { it.inbox == Inbox.PENDING && it.id != id }
+                            when {
+                                next != null -> backStack.show(Destination.Agent(next.id))
+                                listShowing -> backStack.show(Destination.NewAgent)
+                                else -> backStack.removeLastOrNull()
+                            }
                         }
                     },
                 )

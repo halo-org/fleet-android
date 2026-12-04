@@ -8,7 +8,9 @@ import java.util.UUID
 /**
  * A write prepared once, so that every attempt, including a retry after the
  * app restarts, repeats the same request under the same idempotency key.
- * [version] sends `If-Match` and [create] sends `If-None-Match: *`.
+ * [version] sends `If-Match` and [create] sends `If-None-Match: *`. A write
+ * without a [key], such as a DELETE that Fleet treats as idempotent, sends
+ * no `Idempotency-Key`.
  */
 @Serializable
 data class WriteOperation(
@@ -17,7 +19,7 @@ data class WriteOperation(
     val body: JsonElement?,
     val version: String?,
     val create: Boolean,
-    val key: String,
+    val key: String?,
 )
 
 fun prepareWrite(

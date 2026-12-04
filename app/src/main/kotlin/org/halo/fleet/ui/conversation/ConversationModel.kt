@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CoroutineScope
@@ -15,6 +16,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
@@ -27,16 +29,26 @@ import org.halo.fleet.api.ApiResponse
 import org.halo.fleet.api.ServerSentEvent
 import org.halo.fleet.api.SubscriptionStatus
 import org.halo.fleet.api.SubscriptionUpdate
+import org.halo.fleet.api.WriteOperation
+import org.halo.fleet.api.failureMessage
 import org.halo.fleet.sync.Activity
 import org.halo.fleet.sync.AgentCollection
 import org.halo.fleet.sync.AgentDetails
+import org.halo.fleet.sync.AgentSummary
 import org.halo.fleet.sync.AgentUpdate
 import org.halo.fleet.sync.Conversation
 import org.halo.fleet.sync.Event
 import org.halo.fleet.sync.FleetJson
 import org.halo.fleet.sync.MessageRecord
 import org.halo.fleet.sync.PreviewEvent
+import org.halo.fleet.sync.Resume
+import org.halo.fleet.sync.StallNotice
 import org.halo.fleet.sync.ToolCallRecord
+import org.halo.fleet.sync.Turn
+import org.halo.fleet.sync.findStalled
+import org.halo.fleet.sync.needsAttention
+import org.halo.fleet.sync.stallNotice
+import org.halo.fleet.ui.actions.AgentRead
 import org.halo.fleet.sync.compareDecimal
 import org.halo.fleet.sync.minimumDecimal
 import org.halo.fleet.ui.trace.TraceRenderer
@@ -77,6 +89,14 @@ class ConversationModel(
     scope: CoroutineScope,
     /** Hears that Fleet answered 404 for the agent while loading it. */
     private val onMissing: () -> Unit = {},
+    /** Sends writes, such as resuming a stall. */
+    private val write: suspend (WriteOperation) -> ApiResponse = { error("No writes here") },
+    /** Agents read elsewhere, such as after a rename, to merge by revision. */
+    reads: Flow<AgentRead> = emptyFlow(),
+    /** Shows a short message about this agent, such as a failed retry. */
+    private val onMessage: (String) -> Unit = {},
+    /** Hears the root to keep marked stalled while the notice shows, or null. */
+    private val onStallHeld: (root: String?) -> Unit = {},
     private val decoding: CoroutineDispatcher = Dispatchers.Default,
     private val slowAfter: Duration = 1.seconds,
 ) : ViewModel(scope) {
@@ -107,6 +127,14 @@ class ConversationModel(
     private var readingChildren: Job? = null
     private var findingCall: Job? = null
 
+    private val resume = Resume(agent)
+    private var stallSearch: StallSearch? = null
+
+    /** The stalled agent found by the last search that finished. */
+    private var stalledFound: String? = null
+    private var stallMarked = false
+    private var stalling: Job? = null
+
     /** Where chat and Trace were left when switching between them, and whether the reader scrolled since. */
     private var chatLeft: ReadingPosition? = null
     private var traceLeft: ReadingPosition? = null
@@ -126,6 +154,14 @@ class ConversationModel(
             retries.collect { if (started && revision == null && chat.load != LoadState.Deleted) reload() }
         }
         viewModelScope.launch {
+            reads.collect { read ->
+                val revision = read.revision
+                if (read.agent.id == agent && this@ConversationModel.revision != null && revision != null) {
+                    conversation.update(AgentUpdate(agent = read.agent), revision)
+                }
+            }
+        }
+        viewModelScope.launch {
             // A rebuilt collection has lost the children read into it.
             agents.state.map { it.generation }.distinctUntilChanged().collect { if (trace.showing) loadChildren() }
         }
@@ -136,6 +172,7 @@ class ConversationModel(
         started = true
         if (running == null && chat.load != LoadState.Deleted) running = viewModelScope.launch { run() }
         if (trace.showing) loadChildren()
+        updateStall()
     }
 
     /** Stops following Fleet. The chat keeps what it shows, apart from a response in progress. */
@@ -150,6 +187,8 @@ class ConversationModel(
         if (readingChildren?.isActive == true) childrenRead = null
         readingChildren?.cancel()
         findingCall?.cancel()
+        stallSearch?.job?.cancel()
+        stallSearch = null
         conversation.clearPreview()
         onStreamStatus(null)
     }
@@ -271,8 +310,39 @@ class ConversationModel(
         }
     }
 
+    /**
+     * Resumes the agent and everything stalled below it, for **Retry**. The
+     * notice stays in place until Fleet reports how it went. A second press
+     * while it settles sends nothing.
+     */
+    fun retryStall() {
+        if (revision == null) return
+        val log = conversation
+        val own = log.activity.stalled != null
+        val snapshot = stallSnapshot(log, currentNotice(log))
+        // Started at once, so that the notice says it is retrying before anything is sent.
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                val read = resume.send(snapshot, own, write, read) ?: return@launch
+                val activity = withContext(decoding) {
+                    FleetJson.decodeFromJsonElement(Activity.serializer(), read.data ?: JsonNull)
+                }
+                // Merged like any update, so newer live activity wins.
+                if (log === conversation && read.revision != null) log.update(AgentUpdate(activity = activity), read.revision)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onMessage(if (resume.operation != null) RETRY_UNCONFIRMED else failureMessage(e))
+            } finally {
+                updateStall()
+            }
+        }
+        updateStall()
+    }
+
     override fun onCleared() {
         onStreamStatus(null)
+        onStallHeld(null)
     }
 
     private suspend fun run() {
@@ -320,6 +390,7 @@ class ConversationModel(
             log.eventPage(events.history, history.revisionOrZero)
             log.loadMessages(events.messages, messages.revisionOrZero)
             log.loadActivity(events.activity, activity.revisionOrZero)
+            resume.reloaded(activity.revisionOrZero)
             log.loadToolCalls(events.tools, tools.revisionOrZero)
             oldest = events.history.lastOrNull()?.cursor
             hasOlder = events.history.size == PAGE_SIZE
@@ -404,7 +475,9 @@ class ConversationModel(
         val removed = agents.deleteTree(agent, conversation.metadata?.parent?.agent)
         positions.forget(removed + agent)
         chat.load = LoadState.Deleted
+        chat.stall = null
         onStreamStatus(null)
+        onStallHeld(null)
     }
 
     /** Draws [log] from now on, building the chat off the main thread. */
@@ -415,11 +488,13 @@ class ConversationModel(
         rendering = viewModelScope.launch {
             combine(log.state, log.previewState) { state, preview -> state to preview }
                 .conflate()
-                .map { (state, preview) -> state.metadata to renderer.render(state, preview) }
+                .map { (state, preview) -> state to renderer.render(state, preview) }
                 .flowOn(decoding)
                 .conflate()
-                .collect { (metadata, rendered) ->
-                    chat.metadata = metadata
+                .collect { (state, rendered) ->
+                    chat.metadata = state.metadata
+                    chat.activity = state.activity
+                    chat.working = state.activity.turn == Turn.ACTIVE || state.pendingToolCalls.isNotEmpty()
                     chat.history = rendered.history
                     chat.preview = rendered.preview
                     chat.pending = rendered.pending
@@ -429,6 +504,11 @@ class ConversationModel(
                     chat.queued = rendered.queued
                     chat.load = LoadState.Ready
                 }
+        }
+        stalling?.cancel()
+        stalling = viewModelScope.launch {
+            // Subagent summaries feed the notice too, so collection updates count.
+            combine(log.state, log.previewState, agents.state) { _, _, _ -> }.collect { updateStall() }
         }
         tracing?.cancel()
         val traceRenderer = TraceRenderer()
@@ -449,6 +529,108 @@ class ConversationModel(
                     trace.expanded = handOver(trace.expanded, rendered.rows)
                 }
         }
+    }
+
+    /** Shows the stall notice for the conversation as it is, held in place while a retry settles. */
+    private fun updateStall() {
+        if (revision == null) return
+        val log = conversation
+        val status = resume.status(stallSnapshot(log, currentNotice(log)))
+        chat.stall = status.takeIf { it.notice != null }
+        // The list keeps the root's mark for as long as the notice holds through a retry.
+        // A notice that only waits for a deadline marks nothing by itself.
+        val root = root(log)
+        val notice = status.notice
+        stallMarked = if (status.retrying) {
+            stallMarked
+        } else {
+            notice != null && (!notice.waiting || root?.let { agents.state.value.agents[it] }?.needsAttention == true)
+        }
+        onStallHeld(root.takeIf { stallMarked })
+    }
+
+    private fun currentNotice(log: Conversation): StallNotice? =
+        stallNotice(log.activity, stalledDescendant(log))
+
+    private fun stallSnapshot(log: Conversation, notice: StallNotice?): Resume.Snapshot {
+        val state = log.state.value
+        return Resume.Snapshot(
+            revision = log.activityRevision,
+            notice = notice,
+            latest = log.latestCursor(),
+            preview = log.preview,
+            work = state.activity.turn == Turn.ACTIVE || state.pendingToolCalls.isNotEmpty() || state.pendingMessages.isNotEmpty(),
+        )
+    }
+
+    /**
+     * A stalled agent below this one, once a search for the current activity
+     * has found one. A search runs again whenever the activity revision or
+     * the collection's generation changes. While it runs, an agent found
+     * earlier keeps its place only if Fleet still reports it stalled.
+     */
+    private fun stalledDescendant(log: Conversation): AgentSummary? {
+        val activity = log.activity
+        if (activity.stalled != null || activity.stalledDescendants <= 0) {
+            stallSearch?.job?.cancel()
+            stallSearch = null
+            return null
+        }
+        val generation = agents.state.value.generation
+        val search = stallSearch
+        if (started && (search == null || search.revision != log.activityRevision || search.generation != generation)) {
+            search?.job?.cancel()
+            searchStalled(log.activityRevision, generation)
+        }
+        val current = stallSearch
+        val id = if (current == null || !current.done) stalledFound else current.found
+        return id?.let { agents.state.value.agents[it] }?.takeIf { it.stalled != null }
+    }
+
+    private fun searchStalled(revision: String, generation: Int) {
+        val search = StallSearch(revision, generation)
+        stallSearch = search
+        search.job = viewModelScope.launch {
+            try {
+                val found = findStalled(agent) { parent ->
+                    if (!agents.loadChildren(parent)) throw SearchReplaced()
+                    agents.state.value.agents.children(parent)
+                }
+                search.found = found?.id
+                stalledFound = found?.id
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // The notice keeps its general line.
+                search.found = null
+            }
+            search.done = true
+            if (stallSearch === search) updateStall()
+        }
+    }
+
+    /** The root of this agent's tree, once its chain of parents is known. */
+    private fun root(log: Conversation): String? {
+        val agents = agents.state.value.agents
+        var id = agent
+        var parent = log.metadata?.parent ?: agents[agent]?.parent
+        val seen = mutableSetOf(id)
+        while (parent != null) {
+            id = parent.agent
+            if (!seen.add(id)) return null
+            val summary = agents[id] ?: return null
+            parent = summary.parent
+        }
+        return id
+    }
+
+    private class SearchReplaced : Exception()
+
+    /** A search for a stalled agent below, for one activity revision and collection generation. */
+    private class StallSearch(val revision: String, val generation: Int) {
+        var job: Job? = null
+        var done = false
+        var found: String? = null
     }
 
     /** A committed row takes over the open state of the preview row it replaces. */
@@ -502,5 +684,6 @@ class ConversationModel(
 
     private companion object {
         const val PAGE_SIZE = 100
+        const val RETRY_UNCONFIRMED = "Could not confirm the retry. Try again."
     }
 }
