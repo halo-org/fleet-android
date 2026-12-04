@@ -36,6 +36,8 @@ data class AgentListState(
     val settled: SettledPages = SettledPages(),
     /** The collection stream's status. */
     val status: SubscriptionStatus = SubscriptionStatus.Connecting,
+    /** Counts rebuilds of the list. Children read before a rebuild need reading again. */
+    val generation: Int = 0,
 )
 
 /** Settled agents load a page at a time, on demand. */
@@ -70,6 +72,7 @@ class AgentCollection(
     private val retryDelay: Duration = 5.seconds,
 ) {
     private var list = AgentList()
+    private var generation = 0
     private var revision: String? = null
     private var complete = false
     private var status = SubscriptionStatus.Connecting
@@ -136,6 +139,25 @@ class AgentCollection(
         connection?.launch { readSettled() }
     }
 
+    /**
+     * Reads every page of [parent]'s children into the list. Returns false
+     * when the list was rebuilt meanwhile, which drops them, so they need
+     * reading again.
+     */
+    suspend fun loadChildren(parent: String): Boolean {
+        val reading = list
+        var next: String? = null
+        do {
+            val from = next?.let { "&from=${encode(it)}" }.orEmpty()
+            val page = readPage("/agents?parent=${encode(parent)}&limit=100$from").page
+            if (list !== reading) return false
+            list.page(page.agents)
+            publish()
+            next = page.next
+        } while (next != null)
+        return true
+    }
+
     private suspend fun run() {
         var resume = true
         while (true) {
@@ -161,6 +183,7 @@ class AgentCollection(
             publish()
             val first = readPage(UNSETTLED)
             list = list.rebuild()
+            generation++
             complete = false
             settledLoaded = false
             settledNext = null
@@ -254,6 +277,7 @@ class AgentCollection(
             complete = complete,
             settled = SettledPages(settledLoaded, settledLoading, settledNext != null, settledFailed),
             status = status,
+            generation = generation,
         )
     }
 
