@@ -75,7 +75,6 @@ class RoleScreenshotTest(private val appearance: Appearance) {
             onChooseSection = {},
             onLoadSettled = {},
             onRetryConnection = {},
-            onSignOut = {},
             agentScreen = { _, _ -> },
             roleScreen = {
                 RolePageScreen(

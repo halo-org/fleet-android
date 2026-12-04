@@ -261,7 +261,6 @@ class ScreenshotTest(private val appearance: Appearance) {
             onChooseSection = {},
             onLoadSettled = {},
             onRetryConnection = {},
-            onSignOut = {},
             agentScreen = { agent, chrome ->
                 AgentScreenContent(chat, trace ?: remember { TraceState() }, agent.id, state.agents, SampleAgents.roleTitles, chrome, onShowTrace = {}) {
                     ConversationBody(

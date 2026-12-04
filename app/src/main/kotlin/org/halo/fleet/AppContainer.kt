@@ -2,22 +2,35 @@ package org.halo.fleet
 
 import android.app.Application
 import android.net.Uri
+import android.os.Build
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import org.halo.fleet.api.AppForeground
 import org.halo.fleet.api.DefaultNetwork
 import org.halo.fleet.api.FleetApi
+import org.halo.fleet.notifications.AgentNotifications
+import org.halo.fleet.notifications.DeviceNotifications
+import org.halo.fleet.notifications.PushKeyStore
+import org.halo.fleet.notifications.UnifiedPush
+import org.halo.fleet.notifications.deviceLabel
+import org.halo.fleet.ui.Shortcut
 import org.halo.fleet.session.Session
 import org.halo.fleet.session.SessionState
 import org.halo.fleet.session.SessionStore
 import org.halo.fleet.session.TokenCipher
 import java.io.File
 import java.security.MessageDigest
+import kotlin.time.Duration.Companion.seconds
 
 /** The app's long-lived objects, created once per process. */
 class AppContainer(private val application: Application) {
@@ -45,6 +58,38 @@ class AppContainer(private val application: Application) {
         reconnects = merge(network.regained, foreground.returns),
     )
 
+    /** Shows Fleet's notifications. */
+    val notifications = AgentNotifications(application)
+
+    val unifiedPush: UnifiedPush = UnifiedPush(
+        application,
+        PushKeyStore(application),
+        onMessage = notifications::receive,
+        onChanged = { subscription ->
+            scope.launch(Dispatchers.Main) { device.subscriptionChanged(currentSession(), subscription) }
+        },
+    )
+
+    /** Whether Fleet notifies this device, through the one push transport the app has. */
+    val device = DeviceNotifications(
+        application,
+        transport = unifiedPush,
+        api = api,
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+        label = deviceLabel(Build.MODEL),
+    )
+
+    /** An agent to open, such as one whose notification was tapped. */
+    val openAgent = MutableStateFlow<String?>(null)
+
+    /** Keyboard shortcuts pressed, for the signed-in app to act on. */
+    val shortcuts = MutableSharedFlow<Shortcut>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    private val mutableSigningOut = MutableStateFlow(false)
+
+    /** Whether sign-out is turning off notifications before forgetting the token. */
+    val signingOut: StateFlow<Boolean> = mutableSigningOut.asStateFlow()
+
     private var signedIn: SignedInSession? = null
 
     /** Images shared to the app, waiting for the new-agent page to attach them. */
@@ -67,13 +112,36 @@ class AppContainer(private val application: Application) {
     fun signedIn(session: Session): SignedInSession {
         signedIn?.takeIf { it.session === session }?.let { return it }
         signedIn?.close()
-        return SignedInSession(session, api, network, draftFile(session)).also { signedIn = it }
+        return SignedInSession(session, api, network, draftFile(session), notifications, device).also { signedIn = it }
     }
+
+    /**
+     * Signs out: notifications for this device are turned off first, so
+     * Fleet stops sending to it, and signing out goes on if that fails.
+     */
+    fun signOut(session: Session) {
+        if (mutableSigningOut.value) return
+        mutableSigningOut.value = true
+        scope.launch(Dispatchers.Main.immediate) {
+            try {
+                withTimeoutOrNull(SIGN_OUT_TIMEOUT) { device.signOut(session) }
+                sessions.clear()
+            } finally {
+                mutableSigningOut.value = false
+            }
+        }
+    }
+
+    private fun currentSession(): Session? = (sessions.state.value as? SessionState.SignedIn)?.session
 
     /** Drafts belong to the server they were written for, and stay when signing out. */
     private fun draftFile(session: Session): File {
         val digest = MessageDigest.getInstance("SHA-256").digest(session.server.toString().encodeToByteArray())
         val name = digest.take(16).joinToString("") { "%02x".format(it) }
         return File(File(application.filesDir, "drafts"), "$name.json")
+    }
+
+    private companion object {
+        val SIGN_OUT_TIMEOUT = 10.seconds
     }
 }

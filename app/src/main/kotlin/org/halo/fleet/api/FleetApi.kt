@@ -106,7 +106,7 @@ class FleetApi(
     /**
      * Sends one request. [path] is below the server address, as Fleet Web
      * writes it, such as `/agents?limit=100`. [version] sends `If-Match` and
-     * [create] sends `If-None-Match: *`.
+     * [create] sends `If-None-Match: *`. [headers] are added as they are.
      *
      * @throws ApiError when Fleet answers with an error status.
      * @throws IOException when there is no answer, which does not mean that
@@ -121,6 +121,7 @@ class FleetApi(
         version: String? = null,
         create: Boolean = false,
         timeout: Duration = READ_TIMEOUT,
+        headers: Map<String, String> = emptyMap(),
     ): ApiResponse = withContext(Dispatchers.IO) {
         val request = Request.Builder()
             .url(session.server.endpoint(path))
@@ -130,6 +131,7 @@ class FleetApi(
                 if (key != null) header("Idempotency-Key", key)
                 if (version != null) header("If-Match", "\"$version\"")
                 if (create) header("If-None-Match", "*")
+                headers.forEach { (name, value) -> header(name, value) }
             }
             .method(method, requestBody(method, body))
             .build()

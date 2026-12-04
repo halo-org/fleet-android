@@ -24,9 +24,12 @@ import org.halo.fleet.api.WriteOperation
 import org.halo.fleet.api.discardUpload
 import org.halo.fleet.providers.ProviderRegistry
 import org.halo.fleet.api.upload
+import org.halo.fleet.notifications.AgentNotifications
+import org.halo.fleet.notifications.DeviceNotifications
 import org.halo.fleet.roles.RoleDrafts
 import org.halo.fleet.session.Session
 import org.halo.fleet.sync.AgentCollection
+import org.halo.fleet.sync.Inbox
 import org.halo.fleet.sync.Roles
 import org.halo.fleet.ui.actions.AgentActions
 import org.halo.fleet.ui.conversation.BlobImages
@@ -41,7 +44,14 @@ import java.io.File
  * foreground. Use it from the main thread, and [close] it when the session
  * ends.
  */
-class SignedInSession(val session: Session, private val api: FleetApi, network: DefaultNetwork, drafts: File) {
+class SignedInSession(
+    val session: Session,
+    private val api: FleetApi,
+    network: DefaultNetwork,
+    drafts: File,
+    val notifications: AgentNotifications,
+    val device: DeviceNotifications,
+) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var started = false
@@ -119,6 +129,12 @@ class SignedInSession(val session: Session, private val api: FleetApi, network: 
             agents.removals.collect(::agentsRemoved)
         }
         scope.launch {
+            // An agent settled here or elsewhere no longer needs its notification.
+            agents.state.collect { state ->
+                notifications.dismissSettled { id -> state.agents[id]?.inbox == Inbox.SETTLED }
+            }
+        }
+        scope.launch {
             network.regained.collect {
                 if (!started) return@collect
                 connection.restart()
@@ -134,6 +150,7 @@ class SignedInSession(val session: Session, private val api: FleetApi, network: 
         connection.restart()
         agents.start()
         scope.launch { roles.load() }
+        device.sync(session)
     }
 
     fun stop() {
@@ -182,10 +199,11 @@ class SignedInSession(val session: Session, private val api: FleetApi, network: 
         mutableHeldStall.value = root
     }
 
-    /** Forgets what this session holds about deleted agents. Their notifications are to be dismissed here too. */
+    /** Forgets what this session holds about deleted agents, and closes their notifications. */
     private fun agentsRemoved(removed: List<String>) {
         positions.forget(removed)
         actions.forget(removed)
+        notifications.dismiss(removed)
     }
 
     fun close() = scope.cancel()

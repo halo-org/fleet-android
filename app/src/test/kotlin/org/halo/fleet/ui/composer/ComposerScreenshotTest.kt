@@ -232,7 +232,6 @@ class ComposerScreenshotTest(private val appearance: Appearance) {
             onChooseSection = {},
             onLoadSettled = {},
             onRetryConnection = {},
-            onSignOut = {},
             agentScreen = { agent, chrome ->
                 AgentScreenContent(chat, trace ?: remember { TraceState() }, agent.id, list.agents, SampleAgents.roleTitles, chrome, onShowTrace = {}) {
                     WithComposer(

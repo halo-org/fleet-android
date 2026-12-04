@@ -2,7 +2,6 @@
 <resources>
     <string name="navigate_back">Back</string>
     <string name="roles_title">Roles</string>
-    <string name="open_roles">Roles</string>
     <string name="new_role">New role</string>
     <string name="roles_empty">No roles are defined.</string>
     <string name="role_not_found">This role could not be found.</string>

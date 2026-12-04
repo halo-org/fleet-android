@@ -87,7 +87,6 @@ class ProviderScreenshotTest(private val appearance: Appearance) {
             onChooseSection = {},
             onLoadSettled = {},
             onRetryConnection = {},
-            onSignOut = {},
             agentScreen = { _, _ -> },
             providerScreen = {
                 ProviderListScreen(Samples.lists, load(), from = null, onBack = {}, onOpen = {}, onRetry = {})

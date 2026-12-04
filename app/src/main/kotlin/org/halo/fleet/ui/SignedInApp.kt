@@ -50,21 +50,28 @@ import org.halo.fleet.ui.newagent.NewAgentPane
 import org.halo.fleet.ui.newagent.NewAgentViewModel
 import org.halo.fleet.ui.providers.ProviderDestination
 import org.halo.fleet.ui.roles.RoleDestination
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.ui.res.painterResource
 import org.halo.fleet.ui.composer.ComposerEvent
 import org.halo.fleet.ui.composer.NEW_AGENT
 import org.halo.fleet.ui.composer.NewAgentComposer
 import org.halo.fleet.ui.composer.imageFiles
-import android.net.Uri
+import android.content.Context
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
+import androidx.compose.material3.adaptive.layout.PaneScaffoldDirective
+import androidx.compose.material3.adaptive.layout.calculatePaneScaffoldDirective
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.focus.FocusRequester
-import kotlinx.coroutines.flow.MutableStateFlow
+import androidx.core.content.edit
+import kotlinx.coroutines.flow.filterNotNull
+import org.halo.fleet.AppContainer
+import org.halo.fleet.ui.roles.RoleScaffold
+import org.halo.fleet.ui.settings.SettingsRoute
 import kotlinx.serialization.json.JsonObject
 
 /** The signed-in app. It follows Fleet while it is in the foreground. */
+@OptIn(ExperimentalMaterial3AdaptiveApi::class)
 @Composable
-fun SignedInApp(signedIn: SignedInSession, sharedImages: MutableStateFlow<List<Uri>>, onSignOut: () -> Unit) {
+fun SignedInApp(signedIn: SignedInSession, container: AppContainer) {
+    val sharedImages = container.sharedImages
     LifecycleStartEffect(signedIn) {
         signedIn.start()
         onStopOrDispose { signedIn.stop() }
@@ -82,6 +89,45 @@ fun SignedInApp(signedIn: SignedInSession, sharedImages: MutableStateFlow<List<U
             }
         }
     }
+    LaunchedEffect(signedIn) {
+        // A tapped notification opens its agent.
+        container.openAgent.filterNotNull().collect { agent ->
+            container.openAgent.value = null
+            backStack.show(Destination.Agent(agent))
+        }
+    }
+    // No notification shows for the agent on screen, and opening it closes its notification.
+    val shownAgent = (backStack.lastOrNull() as? Destination.Agent)?.id
+    LifecycleStartEffect(shownAgent) {
+        signedIn.notifications.showing(shownAgent)
+        onStopOrDispose { signedIn.notifications.showing(null) }
+    }
+    val appContext = LocalContext.current.applicationContext
+    val listPreferences = remember { ListPreferences(appContext) }
+    var listHidden by remember { mutableStateOf(listPreferences.hidden) }
+    val twoPane = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo()).maxHorizontalPartitions > 1
+    // What Ctrl+B left to show the list on a phone, to return to with it again.
+    val hiddenScreens = remember { mutableStateListOf<Destination>() }
+    LaunchedEffect(signedIn, twoPane) {
+        container.shortcuts.collect { shortcut ->
+            when (shortcut) {
+                Shortcut.NewAgent -> backStack.show(Destination.NewAgent)
+                Shortcut.ToggleList -> if (twoPane) {
+                    listHidden = !listHidden
+                    listPreferences.hidden = listHidden
+                    if (listHidden && backStack.size == 1) backStack.add(Destination.NewAgent)
+                } else if (backStack.size > 1) {
+                    hiddenScreens.clear()
+                    hiddenScreens += backStack.drop(1)
+                    while (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
+                } else {
+                    backStack += hiddenScreens
+                    hiddenScreens.clear()
+                }
+            }
+        }
+    }
+    val signingOut by container.signingOut.collectAsStateWithLifecycle()
     val list by signedIn.agents.state.collectAsStateWithLifecycle()
     val roleTitles by signedIn.roles.titles.collectAsStateWithLifecycle()
     val connection by signedIn.connection.state.collectAsStateWithLifecycle()
@@ -137,7 +183,7 @@ fun SignedInApp(signedIn: SignedInSession, sharedImages: MutableStateFlow<List<U
         onChooseSection = { section = it },
         onLoadSettled = signedIn.agents::loadSettled,
         onRetryConnection = signedIn::retryNow,
-        onSignOut = onSignOut,
+        listHidden = listHidden && twoPane,
         // Like the screen's menu, it does not open while an inbox or pin write runs.
         onAgentActions = { if (!signedIn.actions.writing) listMenu = it },
         agentScreen = { agent, chrome ->
@@ -145,6 +191,17 @@ fun SignedInApp(signedIn: SignedInSession, sharedImages: MutableStateFlow<List<U
         },
         roleScreen = { destination -> RoleDestination(destination, signedIn, newAgent, backStack) },
         providerScreen = { destination -> ProviderDestination(destination, signedIn.providers, backStack) },
+        settingsScreen = {
+            SettingsRoute(
+                signedIn = signedIn,
+                unreachable = connection.stage == Connectivity.Stage.Lost,
+                signingOut = signingOut,
+                onBack = { backStack.removeLastOrNull() },
+                onOpenRoles = { backStack.add(Destination.Roles) },
+                onOpenProviders = { backStack.add(Destination.Providers) },
+                onSignOut = { container.signOut(signedIn.session) },
+            )
+        },
         newAgent = {
             NewAgentPane(newAgent, roleFocus) {
                 val list by newAgent.roleList.collectAsStateWithLifecycle()
@@ -205,13 +262,14 @@ fun AgentNavigation(
     onChooseSection: (Section) -> Unit,
     onLoadSettled: () -> Unit,
     onRetryConnection: () -> Unit,
-    onSignOut: () -> Unit,
     agentScreen: @Composable (agent: Destination.Agent, chrome: DetailChrome) -> Unit,
     newAgent: @Composable () -> Unit = {},
     heldStall: String? = null,
     onAgentActions: ((String) -> Unit)? = null,
     roleScreen: @Composable (Destination) -> Unit = {},
     providerScreen: @Composable (Destination) -> Unit = {},
+    settingsScreen: @Composable () -> Unit = {},
+    listHidden: Boolean = false,
 ) {
     val content = remember(list, section, roleTitles, heldStall) { agentListContent(list, section, roleTitles, heldStall) }
     val pill = connectionPill(connection, listLive = list.status == SubscriptionStatus.Live)
@@ -224,7 +282,7 @@ fun AgentNavigation(
         modifier = Modifier.background(MaterialTheme.colorScheme.surface),
         onBack = { backStack.removeLastOrNull() },
         entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator(), rememberViewModelStoreNavEntryDecorator()),
-        sceneStrategies = listOf(rememberListDetailSceneStrategy()),
+        sceneStrategies = listOf(rememberListDetailSceneStrategy(directive = listDirective(listHidden))),
         entryProvider = entryProvider {
             entry<Destination.AgentList>(metadata = ListDetailSceneStrategy.listPane()) {
                 AgentListPane(
@@ -239,7 +297,7 @@ fun AgentNavigation(
                     onNewAgent = { backStack.show(Destination.NewAgent) },
                     onLoadSettled = onLoadSettled,
                     onRetryConnection = onRetryConnection,
-                    onSignOut = onSignOut,
+                    onOpenSettings = { backStack.show(Destination.Settings) },
                     onAgentActions = onAgentActions,
                 )
             }
@@ -288,14 +346,6 @@ fun AgentNavigation(
                     live = live,
                     onBack = { backStack.removeLastOrNull() },
                     onRetryConnection = onRetryConnection,
-                    actions = {
-                        IconButton(onClick = { backStack.add(Destination.Roles) }) {
-                            Icon(painterResource(R.drawable.ic_badge), contentDescription = stringResource(R.string.open_roles))
-                        }
-                        IconButton(onClick = { backStack.add(Destination.Providers) }) {
-                            Icon(painterResource(R.drawable.ic_extension), contentDescription = stringResource(R.string.open_providers))
-                        }
-                    },
                     content = newAgent,
                 )
             }
@@ -311,8 +361,30 @@ fun AgentNavigation(
             entry<Destination.Plugin>(metadata = ListDetailSceneStrategy.detailPane()) { providerScreen(it) }
             entry<Destination.UpgradePlugin>(metadata = ListDetailSceneStrategy.detailPane()) { providerScreen(it) }
             entry<Destination.AddPlugin>(metadata = ListDetailSceneStrategy.detailPane()) { providerScreen(it) }
+            entry<Destination.Settings>(metadata = ListDetailSceneStrategy.detailPane()) { settingsScreen() }
         },
     )
+}
+
+/** The panes the window has room for, or the open screen alone while the list is hidden. */
+@OptIn(ExperimentalMaterial3AdaptiveApi::class)
+@Composable
+private fun listDirective(listHidden: Boolean): PaneScaffoldDirective {
+    val directive = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo())
+    return if (listHidden) directive.copy(maxHorizontalPartitions = 1) else directive
+}
+
+/** Whether the list pane is hidden on wide windows, kept across launches. */
+private class ListPreferences(context: Context) {
+    private val preferences = context.getSharedPreferences("list", Context.MODE_PRIVATE)
+
+    var hidden: Boolean
+        get() = preferences.getBoolean(HIDDEN, false)
+        set(value) = preferences.edit { putBoolean(HIDDEN, value) }
+
+    private companion object {
+        const val HIDDEN = "hidden"
+    }
 }
 
 /** Shows [destination]. The list stays at the root, with at most one screen over or beside it. */

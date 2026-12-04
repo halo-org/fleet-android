@@ -9,10 +9,17 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.view.DragEvent
+import android.view.KeyEvent
+import android.view.KeyboardShortcutGroup
+import android.view.KeyboardShortcutInfo
+import android.view.Menu
 import android.widget.FrameLayout
 import androidx.compose.ui.platform.ComposeView
 import androidx.activity.enableEdgeToEdge
+import org.halo.fleet.notifications.AgentNotifications
 import org.halo.fleet.session.SessionState
+import org.halo.fleet.ui.shortcutFor
+import org.halo.fleet.ui.shortcutList
 import org.halo.fleet.ui.FleetApp
 import org.halo.fleet.ui.theme.FleetTheme
 
@@ -21,7 +28,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val container = (application as FleetApplication).container
-        if (savedInstanceState == null) receiveShared(intent)
+        if (savedInstanceState == null) receive(intent)
         val content = ComposeView(this).apply {
             setContent {
                 FleetTheme {
@@ -35,7 +42,26 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        receive(intent)
+    }
+
+    override fun onKeyShortcut(keyCode: Int, event: KeyEvent): Boolean {
+        val shortcut = shortcutFor(keyCode, event.isCtrlPressed, event.isShiftPressed, event.isAltPressed, event.isMetaPressed)
+            ?: return super.onKeyShortcut(keyCode, event)
+        if (event.repeatCount == 0) (application as FleetApplication).container.shortcuts.tryEmit(shortcut)
+        return true
+    }
+
+    /** Lists the shortcuts in the system's keyboard shortcuts helper. */
+    override fun onProvideKeyboardShortcuts(data: MutableList<KeyboardShortcutGroup>, menu: Menu?, deviceId: Int) {
+        super.onProvideKeyboardShortcuts(data, menu, deviceId)
+        val shortcuts = shortcutList.map { KeyboardShortcutInfo(getString(it.label), it.keyCode, it.modifiers) }
+        data += KeyboardShortcutGroup(getString(R.string.app_name), shortcuts)
+    }
+
+    private fun receive(intent: Intent?) {
         receiveShared(intent)
+        AgentNotifications.agentOf(intent)?.let { (application as FleetApplication).container.openAgent.value = it }
     }
 
     /** Images shared to the app go to the new-agent page. */

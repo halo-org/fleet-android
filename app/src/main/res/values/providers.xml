@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="open_providers">Providers</string>
     <string name="providers_title">Providers</string>
     <string name="providers_failed">Could not load providers.</string>
     <string name="providers_empty">No providers configured.</string>

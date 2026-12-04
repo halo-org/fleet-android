@@ -102,7 +102,6 @@
     <string name="time_hours_ahead">in %1$dh</string>
     <string name="time_days_ahead">in %1$dd</string>
 
-    <string name="more_options">More options</string>
     <string name="sign_out">Sign out</string>
 
     <string name="conversation_deleted">This agent was deleted.</string>

@@ -236,7 +236,6 @@ class ActionsScreenshotTest(private val appearance: Appearance) {
             onChooseSection = {},
             onLoadSettled = {},
             onRetryConnection = {},
-            onSignOut = {},
             agentScreen = { agent, chrome ->
                 AgentScreenContent(
                     chat,

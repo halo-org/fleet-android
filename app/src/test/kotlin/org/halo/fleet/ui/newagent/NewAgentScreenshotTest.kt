@@ -76,7 +76,6 @@ class NewAgentScreenshotTest(private val appearance: Appearance) {
             onChooseSection = {},
             onLoadSettled = {},
             onRetryConnection = {},
-            onSignOut = {},
             agentScreen = { _, _ -> },
             newAgent = { NewAgentContent(remember { SampleRoles.page(SampleRoles.reviewer, filledForm()) }, {}, {}) },
         )

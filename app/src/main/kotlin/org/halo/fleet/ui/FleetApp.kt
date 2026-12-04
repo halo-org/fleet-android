@@ -7,10 +7,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import kotlinx.coroutines.launch
 import org.halo.fleet.AppContainer
 import org.halo.fleet.session.SessionState
 import org.halo.fleet.ui.signin.SignInScreen
@@ -29,9 +27,8 @@ fun FleetApp(container: AppContainer) {
             SessionState.Loading -> Unit
             is SessionState.SignedOut -> SignInRoute(container)
             is SessionState.SignedIn -> {
-                val scope = rememberCoroutineScope()
                 val signedIn = remember(session.session) { container.signedIn(session.session) }
-                SignedInApp(signedIn, container.sharedImages, onSignOut = { scope.launch { container.sessions.clear() } })
+                SignedInApp(signedIn, container)
             }
         }
     }
