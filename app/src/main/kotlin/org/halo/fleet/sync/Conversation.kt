@@ -1,0 +1,232 @@
+package org.halo.fleet.sync
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/**
+ * One agent's conversation, merged from history pages, its reads and its
+ * update and preview subscriptions.
+ *
+ * Mutate it from one thread, the main thread in the app, after decoding JSON
+ * elsewhere. Readers collect [state] for durable content and [previewState]
+ * for the response in progress. Both hold immutable snapshots, and streamed
+ * text only changes [previewState], so durable content is not rebuilt for
+ * each token.
+ */
+class Conversation {
+
+    private val events = VersionedMap<Event>(DecimalOrder)
+    private val messages = VersionedMap<MessageRecord>()
+    private val tools = VersionedMap<ToolCallRecord>()
+    private val loadedRanges = mutableListOf<LoadedRange>()
+
+    var metadata: AgentDetails? = null
+        private set
+    var metadataRevision: String = "0"
+        private set
+    var activity: Activity = Activity()
+        private set
+    var activityRevision: String = "0"
+        private set
+
+    /** The index of the preview block that receives streamed text. */
+    var previewBlock: Int? = null
+        private set
+
+    private var eventsCache: List<Event>? = emptyList()
+    private var pendingMessagesCache: List<MessageRecord>? = emptyList()
+    private var pendingToolCallsCache: List<ToolCallRecord>? = emptyList()
+    private var changed = false
+
+    private val mutableState = MutableStateFlow(ConversationState(null, activity, emptyList(), emptyList(), emptyList()))
+    private val mutablePreview = MutableStateFlow<Preview?>(null)
+
+    val state: StateFlow<ConversationState> = mutableState.asStateFlow()
+    val previewState: StateFlow<Preview?> = mutablePreview.asStateFlow()
+
+    val preview: Preview? get() = mutablePreview.value
+
+    /** The history pages loaded, each with the read revision it was loaded at. */
+    val ranges: List<LoadedRange> get() = loadedRanges.toList()
+
+    /** Sets the metadata from `GET /agents/{id}`. */
+    fun loadMetadata(agent: AgentDetails, revision: String) {
+        metadata = agent
+        metadataRevision = revision
+        changed = true
+        publish()
+    }
+
+    /** Sets the activity from `GET /agents/{id}/activity`. */
+    fun loadActivity(activity: Activity, revision: String) {
+        this.activity = activity
+        activityRevision = revision
+        changed = true
+        publish()
+    }
+
+    /** Sets the pending messages from `GET /agents/{id}/messages`. */
+    fun loadMessages(records: List<MessageRecord>, revision: String) {
+        messages.snapshot(records, revision) { it.id }
+        pendingMessagesCache = null
+        changed = true
+        publish()
+    }
+
+    /** Sets the pending tool calls from `GET /agents/{id}/tool-calls`. */
+    fun loadToolCalls(records: List<ToolCallRecord>, revision: String) {
+        tools.snapshot(records, revision) { it.id }
+        pendingToolCallsCache = null
+        changed = true
+        publish()
+    }
+
+    /**
+     * Merges a page of events read at [revision], from the oldest event up to
+     * [until], the cursor it was loaded before, or to the end when null.
+     */
+    fun eventPage(page: List<Event>, revision: String, until: String? = null) {
+        for (event in page) setEvent(event, revision)
+        val oldest = page.minOfWithOrNull(DecimalOrder) { it.cursor } ?: "0"
+        loadedRanges += LoadedRange(oldest, until, revision)
+        discardCommittedPreview()
+        publish()
+    }
+
+    /** Merges an update from the agent's subscription. */
+    fun update(update: AgentUpdate, revision: String) {
+        if (update.agent != null && compareDecimal(revision, metadataRevision) >= 0) {
+            metadata = update.agent
+            metadataRevision = revision
+            changed = true
+        }
+        if (update.activity != null && compareDecimal(revision, activityRevision) >= 0) {
+            activity = update.activity
+            activityRevision = revision
+            changed = true
+        }
+        for (message in update.messages) {
+            if (messages.set(message.id, message.takeIf { it.status == RecordStatus.PENDING }, revision)) {
+                pendingMessagesCache = null
+                changed = true
+            }
+        }
+        for (tool in update.toolCalls) {
+            if (tools.set(tool.id, tool.takeIf { it.status == RecordStatus.PENDING }, revision)) {
+                pendingToolCallsCache = null
+                changed = true
+            }
+        }
+        for (event in update.events) {
+            // A page read later than this update already holds what Fleet had then.
+            if (loadedRanges.none { it.contains(event.cursor) && compareDecimal(revision, it.revision) < 0 }) {
+                setEvent(event, revision)
+            }
+        }
+        discardCommittedPreview()
+        publish()
+    }
+
+    /** Applies an event of the preview subscription. */
+    fun previewEvent(event: PreviewEvent) {
+        val current = preview
+        when (event) {
+            is PreviewEvent.Replace -> {
+                val status = event.preview.status
+                mutablePreview.value = event.preview.takeIf { status == Preview.STREAMING || status == Preview.COMPACTING }
+                previewBlock = null
+            }
+            is PreviewEvent.Select -> if (current?.status == Preview.STREAMING) {
+                previewBlock = event.index
+                if (event.start != null) {
+                    mutablePreview.value = current.copy(output = current.output.filter { it.index != event.index } + event.start)
+                }
+            }
+            is PreviewEvent.Text -> if (current?.status == Preview.STREAMING) {
+                val block = current.output.find { it.index == previewBlock }
+                if (block != null) {
+                    val appended = block.append(event.text)
+                    mutablePreview.value = current.copy(output = current.output.map { if (it === block) appended else it })
+                }
+            }
+        }
+        discardCommittedPreview()
+    }
+
+    /** Forgets the preview, as when its subscription goes offline. */
+    fun clearPreview() {
+        mutablePreview.value = null
+        previewBlock = null
+    }
+
+    /** The newest loaded event's cursor, or null. */
+    fun latestCursor(): String? = events.descending().firstOrNull { it.value != null }?.value?.cursor
+
+    /** Loaded events, oldest first. */
+    fun orderedEvents(): List<Event> = eventsCache ?: events.values().also { eventsCache = it }
+
+    /** Whether the model response that made tool call [id] is loaded. */
+    fun hasToolCall(id: String): Boolean = orderedEvents().any { event ->
+        val payload = event.payload
+        payload is EventPayload.ModelResponse && payload.output.any { it is OutputBlock.ToolCall && it.id == id }
+    }
+
+    /** Messages not yet consumed, by position. A loaded input for a message consumes it. */
+    fun pendingMessages(): List<MessageRecord> = pendingMessagesCache ?: run {
+        val consumed = orderedEvents().mapNotNullTo(HashSet()) { (it.payload as? EventPayload.Input)?.messageId }
+        messages.values()
+            .filter { it.id !in consumed }
+            .sortedWith { a, b -> compareDecimal(a.position ?: "0", b.position ?: "0") }
+            .also { pendingMessagesCache = it }
+    }
+
+    /** Tool calls without a committed result. */
+    fun pendingToolCalls(): List<ToolCallRecord> = pendingToolCallsCache ?: tools.values().also { pendingToolCallsCache = it }
+
+    private fun setEvent(event: Event, revision: String) {
+        if (events.set(event.cursor, event.takeUnless { it.isDeleted }, revision)) {
+            eventsCache = null
+            pendingMessagesCache = null
+            changed = true
+        }
+    }
+
+    /** Drops a preview once an event after its input commits it, whichever stream arrived first. */
+    private fun discardCommittedPreview() {
+        val current = preview ?: return
+        val committed = events.after(current.inputCursor).any { record ->
+            val event = record.value ?: return@any false
+            current.status == Preview.COMPACTING || event.payload?.type in committingTypes
+        }
+        if (committed) clearPreview()
+    }
+
+    private fun publish() {
+        if (!changed) return
+        changed = false
+        mutableState.value = ConversationState(metadata, activity, orderedEvents(), pendingMessages(), pendingToolCalls())
+    }
+
+    private companion object {
+        val committingTypes = setOf(EventPayload.MODEL_RESPONSE, EventPayload.COMPACTION, EventPayload.TURN_END)
+    }
+}
+
+/** An immutable snapshot of a conversation's durable state. */
+class ConversationState(
+    val metadata: AgentDetails?,
+    val activity: Activity,
+    /** Loaded events, oldest first. Key list items by [Event.cursor]. */
+    val events: List<Event>,
+    /** Messages not yet consumed, by position. */
+    val pendingMessages: List<MessageRecord>,
+    /** Tool calls without a committed result. */
+    val pendingToolCalls: List<ToolCallRecord>,
+)
+
+/** Events from [from] up to [until] (exclusive, or open when null) as read at [revision]. */
+data class LoadedRange(val from: String, val until: String?, val revision: String) {
+    fun contains(cursor: String): Boolean =
+        compareDecimal(cursor, from) >= 0 && (until == null || compareDecimal(cursor, until) < 0)
+}
