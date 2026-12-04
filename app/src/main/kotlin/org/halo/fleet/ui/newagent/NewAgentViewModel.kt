@@ -108,6 +108,13 @@ class NewAgentViewModel(private val roles: Roles, private val lastRole: LastRole
         chosen = role
     }
 
+    /** Reads the roles again after [role] was saved or deleted, and draws its form again when next chosen. */
+    fun roleChanged(role: String) {
+        forms.remove(role)
+        formParameters.remove(role)
+        viewModelScope.launch { roles.refresh() }
+    }
+
     /** Remembers the role an agent was created with, to start with it next time. */
     fun created(role: String) {
         remembered = role

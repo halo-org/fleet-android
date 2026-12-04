@@ -1,0 +1,220 @@
+package org.halo.fleet.ui.roles
+
+import android.content.ComponentName
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.navigation3.runtime.NavBackStack
+import androidx.test.core.app.ActivityScenario
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
+import com.github.takahirom.roborazzi.captureRoboImage
+import com.github.takahirom.roborazzi.captureScreenRoboImage
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObject
+import org.halo.fleet.api.ApiError
+import org.halo.fleet.api.ApiResponse
+import org.halo.fleet.api.ConnectionState
+import org.halo.fleet.api.Connectivity
+import org.halo.fleet.api.SubscriptionStatus
+import org.halo.fleet.roles.RoleEdit
+import org.halo.fleet.roles.RoleSettings
+import org.halo.fleet.sync.AgentList
+import org.halo.fleet.sync.AgentListState
+import org.halo.fleet.ui.AgentNavigation
+import org.halo.fleet.ui.Destination
+import org.halo.fleet.ui.SampleAgents
+import org.halo.fleet.ui.ScreenshotTest.Appearance
+import org.halo.fleet.ui.agents.LocalClock
+import org.halo.fleet.ui.agents.Section
+import org.halo.fleet.ui.theme.FleetTheme
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.ParameterizedRobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * A role's page in every appearance, beside the agent list on tablets, and
+ * the role list and editor on a light phone.
+ */
+@RunWith(ParameterizedRobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class RoleScreenshotTest(private val appearance: Appearance) {
+
+    @get:Rule
+    val compose = createEmptyComposeRule()
+
+    @Before
+    fun configure() {
+        RuntimeEnvironment.setQualifiers(appearance.qualifiers)
+        if (appearance.night) RuntimeEnvironment.setQualifiers("+night")
+        RuntimeEnvironment.setFontScale(appearance.fontScale)
+        Settings.Global.putFloat(RuntimeEnvironment.getApplication().contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
+    }
+
+    /** With the model, a tool, the toolkit, the workspace and a parameter open. */
+    @Test
+    fun rolePage() = capture("role_page", tall = true) {
+        val backStack = remember { NavBackStack<Destination>(Destination.AgentList, Destination.Role("reviewer")) }
+        AgentNavigation(
+            backStack = backStack,
+            serverLabel = "fleet.example.com",
+            list = AgentListState(AgentList().apply { page(SampleAgents.all) }.snapshot, complete = true, status = SubscriptionStatus.Live),
+            roleTitles = SampleAgents.roleTitles,
+            connection = ConnectionState(Connectivity.Stage.Live, null),
+            section = Section.Ready,
+            onChooseSection = {},
+            onLoadSettled = {},
+            onRetryConnection = {},
+            onSignOut = {},
+            agentScreen = { _, _ -> },
+            roleScreen = {
+                RolePageScreen(
+                    name = "reviewer",
+                    state = PageLoad.Loaded(RolePage(SampleRole.reviewerWithNotes)),
+                    open = listOf("model", "tool:read", "toolkit:linear", "workspace", "parameter:effort", "parameter:notes").associateWith { true },
+                    lookups = SampleRole.lookups,
+                    onBack = {},
+                    onEdit = {},
+                    onNewAgent = {},
+                    onToggle = {},
+                    onRetry = {},
+                )
+            },
+        )
+    }
+
+    @Test
+    fun roleList() = capture("role_list", only = Appearance.PhoneLight) {
+        RoleListScreen(PageLoad.Loaded(sortedRoles(SampleRole.list)), from = null, onBack = {}, onOpenRole = {}, onNewRole = {}, onRetry = {})
+    }
+
+    @Test
+    fun roleListEmpty() = capture("role_list_empty", only = Appearance.PhoneLight) {
+        RoleListScreen(PageLoad.Loaded(emptyList()), from = null, onBack = {}, onOpenRole = {}, onNewRole = {}, onRetry = {})
+    }
+
+    /** A hidden role offers no new agent, and has no tools or system prompt to show. */
+    @Test
+    fun rolePageHidden() = capture("role_page_hidden", only = Appearance.PhoneLight) {
+        val role = kotlinx.serialization.json.Json.parseToJsonElement(
+            """{"name": "helper", "version": "3", "title": "Helper", "description": "Shares its parent's workspace.", "hidden": true,
+                "model": {"name": "sandbox:scripted"}, "workspace": {"name": "agents:parent"}, "system_prompt": ""}""",
+        ) as JsonObject
+        RolePageScreen("helper", PageLoad.Loaded(RolePage(role)), emptyMap(), emptyMap(), {}, {}, {}, {}, {})
+    }
+
+    @Test
+    fun roleListFailed() = capture("role_list_failed", only = Appearance.PhoneLight) {
+        RoleListScreen(PageLoad.Failed(notFound = false, "Could not reach Fleet."), from = null, onBack = {}, onOpenRole = {}, onNewRole = {}, onRetry = {})
+    }
+
+    @Test
+    fun roleNotFound() = capture("role_not_found", only = Appearance.PhoneLight) {
+        RolePageScreen("gone", PageLoad.Failed(notFound = true, null), emptyMap(), emptyMap(), {}, {}, {}, {}, {})
+    }
+
+    @Test
+    fun roleEditorFields() = capture("role_editor_fields", only = Appearance.PhoneLight, tall = true) {
+        RoleEditorScreen(isNew = false, state = PageLoad.Loaded(editing(restored = true)), actions = actions)
+    }
+
+    @Test
+    fun roleEditorJson() = capture("role_editor_json", only = Appearance.PhoneLight, tall = true) {
+        val editing = remember { editing().apply { edit.fields = edit.fields.copy(settings = settings.show(false, edit.fields.settings)) } }
+        RoleEditorScreen(isNew = false, state = PageLoad.Loaded(editing), actions = actions)
+    }
+
+    @Test
+    fun roleEditorNew() = capture("role_editor_new", only = Appearance.PhoneLight) {
+        val editing = remember {
+            val edit = RoleEdit(null, null, write = { ApiResponse(null, null) }, read = { error("No reads") })
+            RoleEditing(null, edit, RoleSettings(edit.fields.settings), restored = false)
+        }
+        RoleEditorScreen(isNew = true, state = PageLoad.Loaded(editing), actions = actions)
+    }
+
+    /** Another client saved first: the draft is kept and the current version is to be loaded. */
+    @Test
+    fun roleEditorConflict() = capture("role_editor_conflict", only = Appearance.PhoneLight) {
+        val editing = remember {
+            editing(write = { throw ApiError(412, "precondition_failed", "Precondition failed") }).apply {
+                edit.fields = edit.fields.copy(description = "Reviews a change and suggests smaller commits.")
+                runBlocking { runCatching { edit.save() } }
+                message = "Could not load the current role. Your changes are kept. Load it before saving again."
+            }
+        }
+        RoleEditorScreen(isNew = false, state = PageLoad.Loaded(editing), actions = actions)
+    }
+
+    /** The delete confirmation after the role changed elsewhere, asking to delete again. */
+    @Test
+    fun roleDelete() {
+        assumeTrue(appearance == Appearance.PhoneLight)
+        captureScreen("role_delete") {
+            val editing = remember {
+                editing().apply {
+                    confirmingDelete = true
+                    deleteMessage = "This role changed since you opened it. Delete again to delete the current version."
+                }
+            }
+            RoleEditorScreen(isNew = false, state = PageLoad.Loaded(editing), actions = actions)
+        }
+    }
+
+    private fun editing(
+        restored: Boolean = false,
+        write: suspend (org.halo.fleet.api.WriteOperation) -> ApiResponse = { ApiResponse(null, null) },
+    ): RoleEditing {
+        val role: JsonObject = SampleRole.reviewer
+        val edit = RoleEdit(role, null, write = write, read = { error("No reads") })
+        return RoleEditing(role, edit, RoleSettings(edit.fields.settings), restored)
+    }
+
+    private val actions = RoleEditorActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
+
+    private fun capture(screen: String, only: Appearance? = null, tall: Boolean = false, content: @Composable () -> Unit) {
+        assumeTrue(only == null || appearance == only)
+        if (tall) RuntimeEnvironment.setQualifiers("+h2400dp")
+        captureRoboImage("src/test/screenshots/${screen}_${appearance.fileSuffix}.png") { Themed(content) }
+    }
+
+    /** Captures every window, so that dialogs show. */
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun captureScreen(screen: String, content: @Composable () -> Unit) {
+        val application = RuntimeEnvironment.getApplication()
+        shadowOf(application.packageManager).addActivityIfNotPresent(ComponentName(application, ComponentActivity::class.java))
+        ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+            scenario.onActivity { it.setContent { Themed(content) } }
+            compose.waitForIdle()
+            captureScreenRoboImage("src/test/screenshots/${screen}_${appearance.fileSuffix}.png")
+        }
+    }
+
+    @Composable
+    private fun Themed(content: @Composable () -> Unit) {
+        CompositionLocalProvider(LocalClock provides SampleAgents.clock) {
+            val scheme = appearance.colorScheme
+            val surface = @Composable { Surface(content = content) }
+            if (scheme == null) FleetTheme(content = surface) else FleetTheme(scheme, surface)
+        }
+    }
+
+    private val Appearance.fileSuffix: String
+        get() = name.replace(Regex("(?<=.)([A-Z])"), "_$1").lowercase()
+
+    companion object {
+        @JvmStatic
+        @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
+        fun appearances() = Appearance.entries.map { arrayOf(it) }
+    }
+}

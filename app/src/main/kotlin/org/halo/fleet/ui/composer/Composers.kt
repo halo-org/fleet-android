@@ -22,7 +22,8 @@ import org.halo.fleet.ui.newagent.NewAgentViewModel
 /**
  * The composer of an open agent. [known] says Fleet has told whether the
  * agent takes messages; until then it cannot be used. Sending also waits
- * until the conversation has loaded.
+ * until the conversation has loaded. The [role] chip opens the role's page
+ * with [onOpenRole].
  */
 @Composable
 fun AgentComposer(
@@ -33,6 +34,7 @@ fun AgentComposer(
     role: String?,
     images: BlobImages,
     modifier: Modifier = Modifier,
+    onOpenRole: (() -> Unit)? = null,
 ) {
     val draft = remember(composer, agent) { composer.draft(agent) }
     val focus = remember { FocusRequester() }
@@ -63,6 +65,7 @@ fun AgentComposer(
         enabled = known,
         sending = composer.sending,
         role = role,
+        onOpenRole = onOpenRole,
         queued = chat.queued,
         messages = composer.messages,
         images = images,

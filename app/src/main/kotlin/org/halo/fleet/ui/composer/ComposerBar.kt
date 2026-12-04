@@ -67,6 +67,10 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -107,6 +111,7 @@ fun ComposerBar(
     modifier: Modifier = Modifier,
     focusRequester: FocusRequester = remember { FocusRequester() },
     menu: DeliveryMenu = remember { DeliveryMenu() },
+    onOpenRole: (() -> Unit)? = null,
 ) {
     var focused by remember { mutableStateOf(false) }
     var dropping by remember { mutableStateOf(false) }
@@ -234,7 +239,7 @@ fun ComposerBar(
                     ) {
                         Icon(painterResource(R.drawable.ic_add_photo), contentDescription = stringResource(R.string.attach_images))
                     }
-                    Box(Modifier.weight(1f)) { if (role != null) RoleLabel(role) }
+                    Box(Modifier.weight(1f)) { if (role != null) RoleChip(role, onOpenRole) }
                     AnimatedVisibility(
                         visible = choose,
                         enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) + scaleIn(MaterialTheme.motionScheme.fastSpatialSpec()),
@@ -261,14 +266,27 @@ private fun Modifier.above(): Modifier = layout { measurable, constraints ->
     layout(placeable.width, 0) { placeable.place(0, -placeable.height) }
 }
 
-/** The agent's role, beside the composer's actions. */
+/** The agent's role, beside the composer's actions, which opens the role's page. */
 @Composable
-private fun RoleLabel(role: String, modifier: Modifier = Modifier) {
+private fun RoleChip(role: String, onClick: (() -> Unit)?, modifier: Modifier = Modifier) {
     val description = stringResource(R.string.role_of_agent, role)
+    val openLabel = stringResource(R.string.open_role)
     Surface(
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceContainerHighest,
-        modifier = modifier.widthIn(max = 200.dp).semantics { contentDescription = description },
+        modifier = modifier
+            .widthIn(max = 200.dp)
+            .then(
+                if (onClick == null) {
+                    Modifier
+                } else {
+                    Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(CircleShape)
+                        .clickable(onClickLabel = openLabel, role = Role.Button, onClick = onClick)
+                },
+            )
+            .semantics { contentDescription = description },
     ) {
         Text(
             role,

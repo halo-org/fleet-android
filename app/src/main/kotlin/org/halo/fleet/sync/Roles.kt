@@ -53,6 +53,7 @@ class Roles(
     private val mutableList = MutableStateFlow<RoleList>(RoleList.Loading)
     private val mutableTitles = MutableStateFlow<Map<String, String>>(emptyMap())
     private var loading = false
+    private var reads = 0
 
     val list: StateFlow<RoleList> = mutableList.asStateFlow()
 
@@ -64,14 +65,29 @@ class Roles(
         if (loading || mutableList.value is RoleList.Loaded) return
         loading = true
         mutableList.value = RoleList.Loading
+        val read = ++reads
         try {
             val roles = readRoles()
-            mutableList.value = roles?.let(RoleList::Loaded) ?: RoleList.Failed
-            if (roles != null) mutableTitles.value = roles.associate { it.name to it.label }
+            if (read == reads) show(roles)
         } finally {
             loading = false
             if (mutableList.value == RoleList.Loading) mutableList.value = RoleList.Failed
         }
+    }
+
+    /**
+     * Reads the roles again after one was saved or deleted. The list shown
+     * stays until the new one arrives, and stays if it cannot be read.
+     */
+    suspend fun refresh() {
+        val read = ++reads
+        val roles = readRoles()
+        if (read == reads && (roles != null || mutableList.value !is RoleList.Loaded)) show(roles)
+    }
+
+    private fun show(roles: List<RoleSummary>?) {
+        mutableList.value = roles?.let(RoleList::Loaded) ?: RoleList.Failed
+        if (roles != null) mutableTitles.value = roles.associate { it.name to it.label }
     }
 
     private suspend fun readRoles(): List<RoleSummary>? {

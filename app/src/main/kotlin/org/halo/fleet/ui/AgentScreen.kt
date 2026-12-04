@@ -78,6 +78,8 @@ class DetailChrome(
     val onOpenParent: (Destination.Agent) -> Unit = {},
     /** Moves on from an agent that this client settled or snoozed, if it is still showing. */
     val onLeftInbox: (id: String) -> Unit = {},
+    /** Opens a role's page over the agent. */
+    val onOpenRole: (name: String) -> Unit = {},
 )
 
 /**
@@ -178,6 +180,7 @@ fun AgentScreen(
                     known = chat.metadata != null || agents[agent.id] != null,
                     role = chat.metadata?.role?.let(roleTitles::roleTitle),
                     images = signedIn.images,
+                    onOpenRole = chat.metadata?.role?.let { role -> { chrome.onOpenRole(role) } },
                 )
             },
         ) {

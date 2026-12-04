@@ -23,6 +23,7 @@ import org.halo.fleet.api.SubscriptionStatus
 import org.halo.fleet.api.WriteOperation
 import org.halo.fleet.api.discardUpload
 import org.halo.fleet.api.upload
+import org.halo.fleet.roles.RoleDrafts
 import org.halo.fleet.session.Session
 import org.halo.fleet.sync.AgentCollection
 import org.halo.fleet.sync.Roles
@@ -48,6 +49,9 @@ class SignedInSession(val session: Session, private val api: FleetApi, network: 
     private var conversationOwner: Any? = null
 
     val roles = Roles(read = { api.request(session, it) })
+
+    /** Unsaved role edits, kept beside the drafts for this server. */
+    val roleDrafts = RoleDrafts(File(drafts.parentFile, "${drafts.nameWithoutExtension}-roles.json"), scope)
 
     val agents = AgentCollection(
         scope,

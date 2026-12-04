@@ -48,6 +48,10 @@ import org.halo.fleet.ui.connection.connectionPill
 import org.halo.fleet.ui.newagent.LastRole
 import org.halo.fleet.ui.newagent.NewAgentPane
 import org.halo.fleet.ui.newagent.NewAgentViewModel
+import org.halo.fleet.ui.roles.RoleDestination
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.res.painterResource
 import org.halo.fleet.ui.composer.ComposerEvent
 import org.halo.fleet.ui.composer.NEW_AGENT
 import org.halo.fleet.ui.composer.NewAgentComposer
@@ -138,6 +142,7 @@ fun SignedInApp(signedIn: SignedInSession, sharedImages: MutableStateFlow<List<U
         agentScreen = { agent, chrome ->
             AgentScreen(signedIn, agent, list.agents, roleTitles, chrome)
         },
+        roleScreen = { destination -> RoleDestination(destination, signedIn, newAgent, backStack) },
         newAgent = {
             NewAgentPane(newAgent, roleFocus) {
                 val list by newAgent.roleList.collectAsStateWithLifecycle()
@@ -203,6 +208,7 @@ fun AgentNavigation(
     newAgent: @Composable () -> Unit = {},
     heldStall: String? = null,
     onAgentActions: ((String) -> Unit)? = null,
+    roleScreen: @Composable (Destination) -> Unit = {},
 ) {
     val content = remember(list, section, roleTitles, heldStall) { agentListContent(list, section, roleTitles, heldStall) }
     val pill = connectionPill(connection, listLive = list.status == SubscriptionStatus.Live)
@@ -245,6 +251,7 @@ fun AgentNavigation(
                     onBack = { backStack.removeLastOrNull() },
                     onRetryConnection = onRetryConnection,
                     onOpenSubagent = { id -> backStack.add(Destination.Agent(id)) },
+                    onOpenRole = { backStack.add(Destination.Role(it)) },
                     onOpenParent = { parent ->
                         // Back to the parent where it is below, which keeps its open rows and place.
                         val below = backStack.getOrNull(backStack.lastIndex - 1)
@@ -278,9 +285,18 @@ fun AgentNavigation(
                     live = live,
                     onBack = { backStack.removeLastOrNull() },
                     onRetryConnection = onRetryConnection,
+                    actions = {
+                        IconButton(onClick = { backStack.add(Destination.Roles) }) {
+                            Icon(painterResource(R.drawable.ic_badge), contentDescription = stringResource(R.string.open_roles))
+                        }
+                    },
                     content = newAgent,
                 )
             }
+            // Role pages open over the page they were opened from, beside the list where it shows.
+            entry<Destination.Roles>(metadata = ListDetailSceneStrategy.detailPane()) { roleScreen(it) }
+            entry<Destination.Role>(metadata = ListDetailSceneStrategy.detailPane()) { roleScreen(it) }
+            entry<Destination.EditRole>(metadata = ListDetailSceneStrategy.detailPane()) { roleScreen(it) }
         },
     )
 }

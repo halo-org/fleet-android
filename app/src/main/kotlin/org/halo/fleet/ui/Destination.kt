@@ -4,8 +4,8 @@ import androidx.navigation3.runtime.NavKey
 import kotlinx.serialization.Serializable
 
 /**
- * The places the signed-in app can show. Only [AgentList], [Agent] and
- * [NewAgent] have screens so far, and nothing navigates to the others yet.
+ * The places the signed-in app can show. [Settings], [Providers],
+ * [Provider] and [Plugin] have no screens yet.
  */
 @Serializable
 sealed interface Destination : NavKey {
@@ -27,6 +27,10 @@ sealed interface Destination : NavKey {
 
     @Serializable
     data class Role(val name: String) : Destination
+
+    /** The role editor for the role [name], or for a new role when it is null. */
+    @Serializable
+    data class EditRole(val name: String?) : Destination
 
     @Serializable
     data object Providers : Destination
