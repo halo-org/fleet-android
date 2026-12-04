@@ -89,6 +89,12 @@ private fun MarkdownBlockView(block: MarkdownBlock) {
         }
         is MarkdownBlock.Table -> TableView(block)
         MarkdownBlock.Rule -> HorizontalDivider(Modifier.padding(vertical = 4.dp))
+        // A tag that marks a part of a prompt is set apart from the prose it marks.
+        is MarkdownBlock.Tag -> Text(
+            block.text,
+            style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace, letterSpacing = 0.sp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
