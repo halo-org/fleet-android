@@ -14,7 +14,11 @@ class ServerAddress private constructor(private val url: HttpUrl) {
     val sendsTokenInClear: Boolean
         get() = !url.isHttps && !isLoopback(url.host)
 
-    fun endpoint(path: String): HttpUrl = url.newBuilder().addPathSegments(path).build()
+    /** Resolves an API path as Fleet Web writes it, such as `/agents?limit=100`, already encoded. */
+    fun endpoint(path: String): HttpUrl = url.newBuilder()
+        .addEncodedPathSegments(path.substringBefore('?').removePrefix("/"))
+        .encodedQuery(path.substringAfter('?', "").ifEmpty { null })
+        .build()
 
     override fun equals(other: Any?) = other is ServerAddress && other.url == url
 

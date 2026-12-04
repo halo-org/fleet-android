@@ -1,18 +1,27 @@
 package org.halo.fleet
 
-import android.content.Context
+import android.app.Application
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
+import org.halo.fleet.api.AppForeground
+import org.halo.fleet.api.DefaultNetwork
 import org.halo.fleet.api.FleetApi
 import org.halo.fleet.session.SessionStore
 import org.halo.fleet.session.TokenCipher
 
 /** The app's long-lived objects, created once per process. */
-class AppContainer(context: Context) {
+class AppContainer(application: Application) {
 
     private val scope = CoroutineScope(SupervisorJob())
+
+    val sessions = SessionStore(application, TokenCipher())
+
+    val network = DefaultNetwork(application, scope)
+
+    val foreground = AppForeground(application)
 
     val api = FleetApi(
         lazy {
@@ -23,9 +32,11 @@ class AppContainer(context: Context) {
                 .followSslRedirects(false)
                 .build()
         },
+        onTokenRejected = sessions::reject,
+        // A stream may have died unnoticed on the old network or while the
+        // app was in the background, so both start a fresh connection.
+        reconnects = merge(network.regained, foreground.returns),
     )
-
-    val sessions = SessionStore(context, TokenCipher())
 
     init {
         scope.launch { sessions.load() }

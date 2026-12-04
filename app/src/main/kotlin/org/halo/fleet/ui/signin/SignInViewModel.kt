@@ -2,6 +2,7 @@ package org.halo.fleet.ui.signin
 
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -14,6 +15,7 @@ import org.halo.fleet.api.FleetApi
 import org.halo.fleet.api.SignInCheck
 import org.halo.fleet.session.ServerAddress
 import org.halo.fleet.session.Session
+import org.halo.fleet.session.SessionState
 import org.halo.fleet.session.SessionStore
 import org.halo.fleet.session.tokenProblem
 
@@ -26,11 +28,21 @@ class SignInViewModel(private val api: FleetApi, private val sessions: SessionSt
         private set
 
     init {
+        showSignedOut(sessions.state.value)
         viewModelScope.launch {
             snapshotFlow { server.text.toString() to token.text.toString() }
                 .drop(1)
                 .collect { if (status is SignInStatus.Failed) status = SignInStatus.Editing }
         }
+        // The view model outlives a session, so a later sign-out must reach it too.
+        viewModelScope.launch { sessions.state.drop(1).collect(::showSignedOut) }
+    }
+
+    private fun showSignedOut(state: SessionState) {
+        if (state !is SessionState.SignedOut) return
+        val address = state.server?.toString()
+        if (address != null && server.text.isEmpty()) server.setTextAndPlaceCursorAtEnd(address)
+        if (state.tokenRejected) fail(SignInProblem.TokenNoLongerAccepted)
     }
 
     fun signIn() {

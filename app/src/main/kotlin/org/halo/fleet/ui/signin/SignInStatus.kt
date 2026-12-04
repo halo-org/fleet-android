@@ -14,4 +14,7 @@ sealed interface SignInProblem {
     data class InvalidAddress(val problem: ServerAddress.Parsed.Invalid) : SignInProblem
     data class InvalidToken(val problem: TokenProblem) : SignInProblem
     data class Refused(val host: String, val check: SignInCheck.Failure) : SignInProblem
+
+    /** Fleet stopped accepting the stored token, so the app signed out. */
+    data object TokenNoLongerAccepted : SignInProblem
 }

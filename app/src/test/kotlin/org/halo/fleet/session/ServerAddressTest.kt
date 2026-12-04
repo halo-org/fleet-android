@@ -40,6 +40,10 @@ class ServerAddressTest {
     fun `places endpoints under the path prefix`() {
         assertEquals("https://fleet.example.com/api/roles", valid("fleet.example.com/api/").endpoint("roles").toString())
         assertEquals("https://fleet.example.com/roles", valid("fleet.example.com").endpoint("roles").toString())
+        assertEquals(
+            "https://fleet.example.com/api/agents/12/events?direction=backward&limit=100",
+            valid("fleet.example.com/api").endpoint("/agents/12/events?direction=backward&limit=100").toString(),
+        )
     }
 
     @Test

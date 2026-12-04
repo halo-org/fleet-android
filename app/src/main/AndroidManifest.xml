@@ -3,6 +3,7 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!-- Fleet often runs on a home network or behind an SSH tunnel without
          TLS. The sign-in form warns before sending a token over plain HTTP. -->

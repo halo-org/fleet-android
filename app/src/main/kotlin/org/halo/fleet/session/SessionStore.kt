@@ -8,6 +8,8 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.security.GeneralSecurityException
 
@@ -21,12 +23,13 @@ class SessionStore(private val context: Context, private val cipher: TokenCipher
     val state: StateFlow<SessionState> = mutableState.asStateFlow()
 
     private val preferences by lazy { context.getSharedPreferences(FILE, Context.MODE_PRIVATE) }
+    private val writing = Mutex()
 
     suspend fun load() = withContext(Dispatchers.IO) {
-        mutableState.value = read()?.let(SessionState::SignedIn) ?: SessionState.SignedOut
+        mutableState.value = read()?.let(SessionState::SignedIn) ?: SessionState.SignedOut(server())
     }
 
-    suspend fun save(session: Session) = withContext(Dispatchers.IO + NonCancellable) {
+    suspend fun save(session: Session) = write {
         val token = cipher.encrypt(session.token.encodeToByteArray())
         preferences.edit(commit = true) {
             putString(SERVER, session.server.toString())
@@ -35,18 +38,37 @@ class SessionStore(private val context: Context, private val cipher: TokenCipher
         mutableState.value = SessionState.SignedIn(session)
     }
 
-    suspend fun clear() = withContext(Dispatchers.IO + NonCancellable) {
+    suspend fun clear() = write {
         preferences.edit(commit = true) { clear() }
-        mutableState.value = SessionState.SignedOut
+        mutableState.value = SessionState.SignedOut()
     }
 
+    /**
+     * Signs out because Fleet no longer accepts the session's token. The
+     * address stays for the sign-in form. A session that has already been
+     * replaced is left alone, since a late answer to its requests says
+     * nothing about the current token.
+     */
+    suspend fun reject(session: Session) = write {
+        if ((mutableState.value as? SessionState.SignedIn)?.session !== session) return@write
+        preferences.edit(commit = true) { remove(TOKEN) }
+        mutableState.value = SessionState.SignedOut(session.server, tokenRejected = true)
+    }
+
+    private suspend fun write(block: () -> Unit) = withContext(Dispatchers.IO + NonCancellable) {
+        writing.withLock { block() }
+    }
+
+    private fun server(): ServerAddress? =
+        (preferences.getString(SERVER, null)?.let(ServerAddress::parse) as? ServerAddress.Parsed.Valid)?.address
+
     private fun read(): Session? {
-        val server = preferences.getString(SERVER, null)?.let(ServerAddress::parse)
+        val server = server()
         val token = preferences.getString(TOKEN, null)
-        if (server !is ServerAddress.Parsed.Valid || token == null) return null
+        if (server == null || token == null) return null
         return try {
             val plaintext = cipher.decrypt(Base64.decode(token, Base64.NO_WRAP))
-            Session(server.address, plaintext.decodeToString())
+            Session(server, plaintext.decodeToString())
         } catch (_: GeneralSecurityException) {
             // The key is gone, for example after the app's data was restored
             // elsewhere. The token cannot be recovered, so sign in again.

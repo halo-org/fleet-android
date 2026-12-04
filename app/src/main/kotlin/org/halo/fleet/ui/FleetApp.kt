@@ -27,7 +27,7 @@ fun FleetApp(container: AppContainer) {
     ) { session ->
         when (session) {
             SessionState.Loading -> Unit
-            SessionState.SignedOut -> SignInRoute(container)
+            is SessionState.SignedOut -> SignInRoute(container)
             is SessionState.SignedIn -> {
                 val scope = rememberCoroutineScope()
                 HomeScreen(

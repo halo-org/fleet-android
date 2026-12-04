@@ -33,6 +33,12 @@
     <string name="token_too_short">Admin tokens are at least 32 characters.</string>
     <string name="token_unsupported_characters">Admin tokens use only letters, digits and - . _ ~ + / =</string>
     <string name="token_rejected">Fleet didn’t accept this token.</string>
+    <string name="token_no_longer_accepted">Fleet no longer accepts the saved token. Enter a new one.</string>
+
+    <string name="connection_connecting">Connecting…</string>
+    <string name="connection_reconnecting">Reconnecting…</string>
+    <string name="connection_lost">Can’t reach Fleet. Retrying…</string>
+    <string name="connection_offline">You’re offline. Waiting for network…</string>
 
     <string name="more_options">More options</string>
     <string name="sign_out">Sign out</string>
