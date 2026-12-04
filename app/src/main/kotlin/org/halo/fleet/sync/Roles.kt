@@ -9,11 +9,38 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import org.halo.fleet.api.ApiResponse
 
-/** A role as `GET /roles` lists it, reduced to what the app shows so far. */
+/** A role as `GET /roles` lists it. */
 @Serializable
-data class RoleSummary(val name: String, val title: String? = null)
+data class RoleSummary(
+    val name: String,
+    val title: String? = null,
+    val description: String? = null,
+    val hidden: Boolean = false,
+    /** Why the role cannot be used, when it cannot. */
+    val error: JsonElement? = null,
+    /** Parameter definitions by name, each with a `title`, `description`, `schema` and `default`. */
+    val parameters: JsonObject = JsonObject(emptyMap()),
+) {
+    /** The title, or the name when there is none. */
+    val label: String get() = title?.ifEmpty { null } ?: name
+}
+
+/** The role list as the app shows it. */
+sealed interface RoleList {
+    data object Loading : RoleList
+
+    data object Failed : RoleList
+
+    /** Every listed role, hidden ones included. */
+    data class Loaded(val roles: List<RoleSummary>) : RoleList {
+        /** The roles offered for new agents: not hidden and without an error. */
+        val offered: List<RoleSummary> = roles.filter { !it.hidden && it.error == null }
+    }
+}
 
 /**
  * The roles Fleet offers, read once per session. Until they load, or if they
@@ -23,27 +50,43 @@ class Roles(
     private val read: suspend (path: String) -> ApiResponse,
     private val decoding: CoroutineDispatcher = Dispatchers.Default,
 ) {
+    private val mutableList = MutableStateFlow<RoleList>(RoleList.Loading)
     private val mutableTitles = MutableStateFlow<Map<String, String>>(emptyMap())
-    private var loaded = false
+    private var loading = false
+
+    val list: StateFlow<RoleList> = mutableList.asStateFlow()
 
     /** Role titles by name, hidden roles included. */
     val titles: StateFlow<Map<String, String>> = mutableTitles.asStateFlow()
 
-    /** Reads the roles unless they have been read. A failure is left for the next call. */
+    /** Reads the roles unless they have been read or are being read. A failure is left for the next call. */
     suspend fun load() {
-        if (loaded) return
+        if (loading || mutableList.value is RoleList.Loaded) return
+        loading = true
+        mutableList.value = RoleList.Loading
+        try {
+            val roles = readRoles()
+            mutableList.value = roles?.let(RoleList::Loaded) ?: RoleList.Failed
+            if (roles != null) mutableTitles.value = roles.associate { it.name to it.label }
+        } finally {
+            loading = false
+            if (mutableList.value == RoleList.Loading) mutableList.value = RoleList.Failed
+        }
+    }
+
+    private suspend fun readRoles(): List<RoleSummary>? {
         val response = try {
             read("/roles")
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            return
+            return null
         }
-        val roles = withContext(decoding) {
-            runCatching { FleetJson.decodeFromJsonElement(ListSerializer(RoleSummary.serializer()), response.data!!) }
-        }.getOrNull() ?: return
-        mutableTitles.value = roles.associate { it.name to (it.title?.takeIf(String::isNotEmpty) ?: it.name) }
-        loaded = true
+        return withContext(decoding) {
+            runCatching {
+                FleetJson.decodeFromJsonElement(ListSerializer(RoleSummary.serializer()), response.data!!)
+            }.getOrNull()
+        }
     }
 }
 
