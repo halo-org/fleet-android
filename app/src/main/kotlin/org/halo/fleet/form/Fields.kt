@@ -85,14 +85,32 @@ class FieldForm(definitions: List<FieldDefinition>, saved: JsonObject = EmptyObj
 
     val fields: List<Field> = definitions.map { Field(it, saved, this, parent = null) }
 
+    /** How many edits the fields have had, for following them. */
+    var edits by mutableIntStateOf(0)
+        private set
+
+    /** Whether a read is quiet, leaving problems unshown and focus where it is. */
+    internal var quiet = false
+        private set
+
     /**
      * The values to send, or the first problem. A field with a problem shows
-     * it and takes focus. The fields around it only add their names.
+     * it and takes focus, unless the read is [quiet]. The fields around it
+     * only add their names.
      */
-    fun read(): FormRead = try {
-        FormRead.Values(readFields(fields))
-    } catch (problem: FieldProblem) {
-        FormRead.Problem(problem.message)
+    fun read(quiet: Boolean = false): FormRead {
+        this.quiet = quiet
+        return try {
+            FormRead.Values(readFields(fields))
+        } catch (problem: FieldProblem) {
+            FormRead.Problem(problem.message)
+        } finally {
+            this.quiet = false
+        }
+    }
+
+    internal fun edited() {
+        edits++
     }
 
     internal fun focus(target: FocusRequester) {
@@ -206,7 +224,7 @@ class Field internal constructor(
         problem = null
         control.set(definition.default, explicit = false)
         // A field inside a group changes its group, as typing in it would.
-        parent?.input()
+        if (parent != null) parent.input() else form.edited()
     }
 
     /** The control under the field's first control, for moving focus into a new entry. */
@@ -221,7 +239,7 @@ class Field internal constructor(
         edited = true
         this.changed = changed
         problem = null
-        parent?.input()
+        if (parent != null) parent.input() else form.edited()
     }
 
     /** The value to send, or Kotlin null to leave it out. */
@@ -235,7 +253,7 @@ class Field internal constructor(
             return control.read()
         } catch (failure: FieldProblem) {
             // The field at fault reports once. Those around it only add their names.
-            if (!failure.reported) {
+            if (!failure.reported && !form.quiet) {
                 problem = failure.message
                 form.focus(focus)
             }
@@ -602,8 +620,10 @@ class EntriesControl internal constructor(
             val name = entry.name.jsTrim()
             if (named && (name.isEmpty() || name in names)) {
                 val message = if (name.isEmpty()) "Enter a name." else "This name is used twice."
-                entry.nameProblem = message
-                form.focus(entry.nameFocus)
+                if (!form.quiet) {
+                    entry.nameProblem = message
+                    form.focus(entry.nameFocus)
+                }
                 throw FieldProblem(message, reported = true)
             }
             names += name
