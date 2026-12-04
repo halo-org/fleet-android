@@ -18,6 +18,7 @@
     <string name="server_unsupported_scheme">Use an address that starts with https:// or http://.</string>
     <string name="server_malformed">This isn’t a valid web address.</string>
     <string name="server_has_extras">Remove the user name, query or # part from the address.</string>
+    <string name="server_cleartext_public">Use https:// for a server outside your local network.</string>
     <string name="server_unknown_host">Couldn’t find %1$s. Check the address and your connection.</string>
     <string name="server_refused">Couldn’t connect to %1$s.</string>
     <string name="server_timed_out">%1$s didn’t answer in time.</string>
@@ -32,7 +33,7 @@
     <string name="token_missing">Enter the admin token.</string>
     <string name="token_too_short">Admin tokens are at least 32 characters.</string>
     <string name="token_unsupported_characters">Admin tokens use only letters, digits and - . _ ~ + / =</string>
-    <string name="token_rejected">Fleet didn’t accept this token.</string>
+    <string name="token_rejected">That token is not valid.</string>
     <string name="token_no_longer_accepted">Fleet no longer accepts the saved token. Enter a new one.</string>
 
     <string name="connection_connecting">Connecting…</string>

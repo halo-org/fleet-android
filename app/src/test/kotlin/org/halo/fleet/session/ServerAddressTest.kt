@@ -66,4 +66,20 @@ class ServerAddressTest {
         assertFalse(valid("http://[::1]:1337").sendsTokenInClear)
         assertFalse(valid("https://192.168.1.20").sendsTokenInClear)
     }
+
+    @Test
+    fun `allows cleartext only on this device or a local network`() {
+        for (local in listOf(
+            "http://10.0.0.5", "http://172.20.1.1:1337", "http://192.168.1.20", "http://169.254.1.1",
+            "http://100.101.102.103", "http://[fd12::1]", "http://[fe80::1]", "http://fleet-box",
+            "http://fleet.local", "http://fleet.lan", "http://box.home.arpa", "http://box.tail1234.ts.net",
+        )) {
+            valid(local)
+        }
+        for (public in listOf("http://fleet.example.com", "http://8.8.8.8", "http://172.32.0.1", "http://[2001:db8::1]", "fleet.example.com.lan.evil.com")) {
+            val parsed = ServerAddress.parse(if (public.startsWith("http")) public else "http://$public")
+            assertEquals(public, ServerAddress.Parsed.Invalid.CleartextOutsideLocalNetwork, parsed)
+        }
+        valid("https://fleet.example.com")
+    }
 }

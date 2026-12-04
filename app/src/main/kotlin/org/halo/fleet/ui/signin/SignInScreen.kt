@@ -244,6 +244,7 @@ private fun SignInProblem.message(): String = when (this) {
             ServerAddress.Parsed.Invalid.UnsupportedScheme -> R.string.server_unsupported_scheme
             ServerAddress.Parsed.Invalid.Malformed -> R.string.server_malformed
             ServerAddress.Parsed.Invalid.HasExtras -> R.string.server_has_extras
+            ServerAddress.Parsed.Invalid.CleartextOutsideLocalNetwork -> R.string.server_cleartext_public
         },
     )
     is SignInProblem.InvalidToken -> stringResource(

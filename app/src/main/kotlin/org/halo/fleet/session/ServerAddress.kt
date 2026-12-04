@@ -10,6 +10,10 @@ class ServerAddress private constructor(private val url: HttpUrl) {
     val label: String
         get() = if (url.port == HttpUrl.defaultPort(url.scheme)) url.host else "${url.host}:${url.port}"
 
+    /** The scheme, host and any explicit port, as an `Origin` header gives them. */
+    val origin: String
+        get() = url.newBuilder().encodedPath("/").build().toString().removeSuffix("/")
+
     /** Whether requests travel unencrypted over a network, exposing the token. */
     val sendsTokenInClear: Boolean
         get() = !url.isHttps && !isLoopback(url.host)
@@ -28,7 +32,7 @@ class ServerAddress private constructor(private val url: HttpUrl) {
 
     sealed interface Parsed {
         data class Valid(val address: ServerAddress) : Parsed
-        enum class Invalid : Parsed { Missing, UnsupportedScheme, Malformed, HasExtras }
+        enum class Invalid : Parsed { Missing, UnsupportedScheme, Malformed, HasExtras, CleartextOutsideLocalNetwork }
     }
 
     companion object {
@@ -37,7 +41,8 @@ class ServerAddress private constructor(private val url: HttpUrl) {
         /**
          * Reads an address as a person would type it: surrounding space is
          * ignored, HTTPS is assumed without a scheme, and a trailing slash is
-         * dropped.
+         * dropped. Typing `http://` chooses cleartext, which is allowed only
+         * on this device or a local network.
          */
         fun parse(input: String): Parsed {
             val text = input.trim()
@@ -54,6 +59,7 @@ class ServerAddress private constructor(private val url: HttpUrl) {
             ) {
                 return Parsed.Invalid.HasExtras
             }
+            if (!url.isHttps && !isLocal(url.host)) return Parsed.Invalid.CleartextOutsideLocalNetwork
             val segments = url.pathSegments.filter(String::isNotEmpty)
             val base = url.newBuilder().encodedPath("/").apply {
                 segments.forEach(::addPathSegment)
@@ -63,5 +69,28 @@ class ServerAddress private constructor(private val url: HttpUrl) {
 
         private fun isLoopback(host: String): Boolean =
             host == "localhost" || host == "::1" || host.matches(Regex("""127\.\d{1,3}\.\d{1,3}\.\d{1,3}"""))
+
+        /**
+         * Whether [host] is on this device or a local network: a private,
+         * shared (as Tailscale uses) or link-local address, a name without
+         * dots, or a name under a suffix kept for local networks.
+         */
+        private fun isLocal(host: String): Boolean {
+            if (isLoopback(host)) return true
+            val ipv4 = host.split('.').map { it.toIntOrNull() }
+            if (ipv4.size == 4 && ipv4.all { it != null && it in 0..255 }) {
+                val a = ipv4[0]!!
+                val b = ipv4[1]!!
+                return a == 10 || (a == 172 && b in 16..31) || (a == 192 && b == 168) ||
+                    (a == 169 && b == 254) || (a == 100 && b in 64..127)
+            }
+            if (':' in host) {
+                val first = host.substringBefore(':').ifEmpty { "0" }.toIntOrNull(16) ?: return false
+                return first and 0xfe00 == 0xfc00 || first and 0xffc0 == 0xfe80
+            }
+            return '.' !in host || LOCAL_SUFFIXES.any { host.endsWith(it) }
+        }
+
+        private val LOCAL_SUFFIXES = listOf(".local", ".lan", ".home.arpa", ".internal", ".localhost", ".ts.net")
     }
 }
