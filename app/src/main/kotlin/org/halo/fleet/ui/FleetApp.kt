@@ -31,7 +31,7 @@ fun FleetApp(container: AppContainer) {
             is SessionState.SignedIn -> {
                 val scope = rememberCoroutineScope()
                 val signedIn = remember(session.session) { container.signedIn(session.session) }
-                SignedInApp(signedIn, onSignOut = { scope.launch { container.sessions.clear() } })
+                SignedInApp(signedIn, container.sharedImages, onSignOut = { scope.launch { container.sessions.clear() } })
             }
         }
     }

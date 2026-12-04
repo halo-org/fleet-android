@@ -59,6 +59,7 @@ class NewAgentViewModel(private val roles: Roles, private val lastRole: LastRole
     private var rememberedRead by mutableStateOf(false)
     private val forms = HashMap<String, FieldForm>()
     private val formParameters = HashMap<String, JsonObject>()
+    private val restored = HashMap<String, JsonObject>()
 
     init {
         viewModelScope.launch {
@@ -100,6 +101,13 @@ class NewAgentViewModel(private val roles: Roles, private val lastRole: LastRole
         else -> NewAgentInput.NoRole
     }
 
+    /** Chooses [role] with the [parameters] of an earlier send, as **Restore** puts them back. */
+    fun restore(role: String, parameters: JsonObject) {
+        forms.remove(role)
+        restored[role] = parameters
+        chosen = role
+    }
+
     /** Remembers the role an agent was created with, to start with it next time. */
     fun created(role: String) {
         remembered = role
@@ -109,7 +117,8 @@ class NewAgentViewModel(private val roles: Roles, private val lastRole: LastRole
     private fun form(role: RoleSummary): FieldForm {
         val form = forms[role.name]
         if (form != null && formParameters[role.name] == role.parameters) return form
-        return FieldForm(role.parameters.map { (name, definition) -> FieldDefinition.fromJson(name, definition) }).also {
+        val saved = restored.remove(role.name) ?: JsonObject(emptyMap())
+        return FieldForm(role.parameters.map { (name, definition) -> FieldDefinition.fromJson(name, definition) }, saved).also {
             forms[role.name] = it
             formParameters[role.name] = role.parameters
         }

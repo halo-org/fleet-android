@@ -71,6 +71,8 @@ class ConversationModel(
     private val onStreamStatus: (SubscriptionStatus?) -> Unit,
     retries: Flow<Unit>,
     scope: CoroutineScope,
+    /** Hears that Fleet answered 404 for the agent while loading it. */
+    private val onMissing: () -> Unit = {},
     private val decoding: CoroutineDispatcher = Dispatchers.Default,
     private val slowAfter: Duration = 1.seconds,
 ) : ViewModel(scope) {
@@ -225,10 +227,13 @@ class ConversationModel(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            val notFound = (e as? ApiError)?.status == 404
             chat.load = when {
                 agents.isDeleted(agent) -> LoadState.Deleted
-                else -> LoadState.Failed(notFound = (e as? ApiError)?.status == 404)
+                else -> LoadState.Failed(notFound)
             }
+            // A message can never reach an agent that does not exist.
+            if (notFound) onMissing()
             false
         } finally {
             slow.cancel()
@@ -317,6 +322,8 @@ class ConversationModel(
                     chat.pending = rendered.pending
                     chat.status = rendered.status
                     chat.rising = rendered.rising
+                    chat.turn = rendered.turn
+                    chat.queued = rendered.queued
                     chat.load = LoadState.Ready
                 }
         }

@@ -3,6 +3,7 @@ package org.halo.fleet.ui.conversation
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import org.halo.fleet.sync.AgentDetails
@@ -60,6 +61,23 @@ class ChatState(
         internal set
     var older: OlderHistory by mutableStateOf(older)
         internal set
+
+    /** What the composer needs to know about the agent's turn. */
+    var turn: TurnState by mutableStateOf(TurnState())
+        internal set
+
+    /** Messages waiting for the next turn, shown by the composer. */
+    var queued: List<QueuedMessage> by mutableStateOf(emptyList())
+        internal set
+
+    /** Counts requests to glide to the end and follow, such as sending a message. */
+    var latestRequests: Int by mutableIntStateOf(0)
+        private set
+
+    /** Glides to the end and resumes following, as after sending. */
+    fun showLatest() {
+        latestRequests++
+    }
 
     /** Keys that arrived live at the end and rise into place. */
     var rising: Set<String> by mutableStateOf(emptySet())

@@ -87,6 +87,8 @@ class ConversationModelTest {
 
     private fun TestScope.agents() = AgentCollection(backgroundScope, read = { error("unused") }, follow = { _, _ -> emptyFlow() })
 
+    private var missing = 0
+
     private fun TestScope.model(call: String? = null, agents: AgentCollection = agents()) = ConversationModel(
         agent = "7",
         call = call,
@@ -97,6 +99,7 @@ class ConversationModelTest {
         onStreamStatus = { statuses += it },
         retries = retries,
         scope = backgroundScope,
+        onMissing = { missing++ },
         decoding = UnconfinedTestDispatcher(testScheduler),
     )
 
@@ -227,11 +230,14 @@ class ConversationModelTest {
         model.start()
         runCurrent()
         assertEquals(LoadState.Failed(notFound = true), model.chat.load)
+        // A message waiting for an agent Fleet cannot find is dropped.
+        assertEquals(1, missing)
 
         fleet.fail(BASE)
         model.reload()
         runCurrent()
         assertEquals(LoadState.Failed(notFound = false), model.chat.load)
+        assertEquals(1, missing)
 
         fleet.agent(listOf(input("1")))
         model.reload()

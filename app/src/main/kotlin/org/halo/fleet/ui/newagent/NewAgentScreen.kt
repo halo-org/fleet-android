@@ -21,11 +21,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -40,14 +43,22 @@ import org.halo.fleet.R
 import org.halo.fleet.sync.RoleSummary
 import org.halo.fleet.ui.form.FieldList
 
-/** The new-agent page, following [viewModel]. [composer] goes below the role and its parameters. */
+/**
+ * The new-agent page, following [viewModel]. [composer] goes below the role
+ * and its parameters, and [roleFocus] focuses the role button.
+ */
 @Composable
-fun NewAgentPane(viewModel: NewAgentViewModel, composer: @Composable () -> Unit = {}) {
+fun NewAgentPane(
+    viewModel: NewAgentViewModel,
+    roleFocus: FocusRequester = remember { FocusRequester() },
+    composer: @Composable () -> Unit = {},
+) {
     val list by viewModel.roleList.collectAsStateWithLifecycle()
     NewAgentContent(
         page = viewModel.page(list),
         onChoose = viewModel::choose,
         onRetry = viewModel::retry,
+        roleFocus = roleFocus,
         composer = composer,
     )
 }
@@ -63,6 +74,7 @@ fun NewAgentContent(
     onChoose: (String) -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    roleFocus: FocusRequester = remember { FocusRequester() },
     composer: @Composable () -> Unit = {},
 ) {
     var picking by rememberSaveable { mutableStateOf(false) }
@@ -86,7 +98,7 @@ fun NewAgentContent(
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    PageBody(page, onOpenPicker = { picking = true }, onRetry = onRetry)
+                    PageBody(page, roleFocus, onOpenPicker = { picking = true }, onRetry = onRetry)
                 }
             }
             Box(Modifier.widthIn(max = MaxContentWidth).fillMaxWidth()) { composer() }
@@ -112,7 +124,7 @@ private val WideMinWidth = 600.dp
 private val MaxContentWidth = 640.dp
 
 @Composable
-private fun PageBody(page: NewAgentPage, onOpenPicker: () -> Unit, onRetry: () -> Unit) {
+private fun PageBody(page: NewAgentPage, roleFocus: FocusRequester, onOpenPicker: () -> Unit, onRetry: () -> Unit) {
     when (page) {
         NewAgentPage.Loading -> Notice(stringResource(R.string.roles_loading))
         NewAgentPage.Failed -> {
@@ -121,7 +133,7 @@ private fun PageBody(page: NewAgentPage, onOpenPicker: () -> Unit, onRetry: () -
         }
         NewAgentPage.NoRoles -> Notice(stringResource(R.string.roles_none))
         is NewAgentPage.Ready -> {
-            RoleButton(page.role, onOpenPicker)
+            RoleButton(page.role, onOpenPicker, Modifier.focusRequester(roleFocus))
             FieldList(page.form, Modifier.fillMaxWidth().padding(top = 20.dp))
         }
     }
@@ -139,10 +151,10 @@ private fun Notice(text: String) {
 
 /** The chosen role's title and description, which open the role chooser. */
 @Composable
-private fun RoleButton(role: RoleSummary, onClick: () -> Unit) {
+private fun RoleButton(role: RoleSummary, onClick: () -> Unit, modifier: Modifier) {
     val label = stringResource(R.string.change_role, role.label)
     Column(
-        Modifier
+        modifier
             .clip(MaterialTheme.shapes.large)
             .clickable(onClick = onClick)
             .clearAndSetSemantics {

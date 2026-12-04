@@ -18,11 +18,16 @@ import org.halo.fleet.api.Connectivity
 import org.halo.fleet.api.DefaultNetwork
 import org.halo.fleet.api.FleetApi
 import org.halo.fleet.api.SubscriptionStatus
+import org.halo.fleet.api.discardUpload
+import org.halo.fleet.api.upload
 import org.halo.fleet.session.Session
 import org.halo.fleet.sync.AgentCollection
 import org.halo.fleet.sync.Roles
 import org.halo.fleet.ui.conversation.BlobImages
 import org.halo.fleet.ui.conversation.ReadingPositions
+import org.halo.fleet.ui.composer.Composer
+import org.halo.fleet.ui.composer.DraftStore
+import java.io.File
 
 /**
  * What lives as long as one signed-in session. It follows Fleet between
@@ -30,7 +35,7 @@ import org.halo.fleet.ui.conversation.ReadingPositions
  * foreground. Use it from the main thread, and [close] it when the session
  * ends.
  */
-class SignedInSession(val session: Session, private val api: FleetApi, network: DefaultNetwork) {
+class SignedInSession(val session: Session, private val api: FleetApi, network: DefaultNetwork, drafts: File) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var started = false
@@ -47,6 +52,17 @@ class SignedInSession(val session: Session, private val api: FleetApi, network: 
     )
 
     val images = BlobImages(fetch = { api.blob(session, it) })
+
+    /** Drafts and sends, kept in [drafts] for this server whoever signs in. */
+    val composer = Composer(
+        scope,
+        DraftStore(drafts, scope),
+        write = { api.write(session, it) },
+        upload = { upload, onProgress -> api.upload(session, upload, onProgress) },
+        discardUpload = { api.discardUpload(session, it) },
+        isDeleted = agents::isDeleted,
+        removals = agents.removals,
+    )
 
     /** Where each agent was left, for when it opens again this session. */
     val positions = ReadingPositions()

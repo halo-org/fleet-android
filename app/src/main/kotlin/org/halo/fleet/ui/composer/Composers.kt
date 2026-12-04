@@ -1,0 +1,138 @@
+package org.halo.fleet.ui.composer
+
+import android.net.Uri
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import kotlinx.coroutines.launch
+import org.halo.fleet.R
+import org.halo.fleet.ui.conversation.BlobImages
+import org.halo.fleet.ui.conversation.ChatState
+import org.halo.fleet.ui.conversation.LoadState
+import org.halo.fleet.ui.newagent.NewAgentPage
+import org.halo.fleet.ui.newagent.NewAgentViewModel
+
+/**
+ * The composer of an open agent. [known] says Fleet has told whether the
+ * agent takes messages; until then it cannot be used. Sending also waits
+ * until the conversation has loaded.
+ */
+@Composable
+fun AgentComposer(
+    composer: Composer,
+    agent: String,
+    chat: ChatState,
+    known: Boolean,
+    role: String?,
+    images: BlobImages,
+    modifier: Modifier = Modifier,
+) {
+    val draft = remember(composer, agent) { composer.draft(agent) }
+    val focus = remember { FocusRequester() }
+    val action by remember(draft, chat) {
+        derivedStateOf {
+            composerAction(
+                text = draft.text.text,
+                hasAttachments = draft.images.isNotEmpty(),
+                canSend = chat.load == LoadState.Ready && !composer.attachments.pending(agent),
+                canInterrupt = chat.turn.interruptible,
+                interruptPending = chat.turn.interruptPending || agent in composer.interrupting,
+                sending = composer.sending,
+            )
+        }
+    }
+    LaunchedEffect(agent) {
+        // An agent just created from a focused composer keeps the keyboard where it was.
+        if (composer.focusOnOpen == agent) {
+            composer.focusOnOpen = null
+            focus.requestFocus()
+        }
+    }
+    val attach = rememberAttach(composer, agent)
+    ComposerBar(
+        draft = draft,
+        placeholder = stringResource(R.string.composer_agent),
+        action = action,
+        enabled = known,
+        sending = composer.sending,
+        role = role,
+        queued = chat.queued,
+        messages = composer.messages,
+        images = images,
+        onSend = { delivery, _ -> if (composer.send(agent, delivery) == SendStart.Started) chat.showLatest() },
+        onInterrupt = { composer.interrupt(agent) },
+        onAttach = attach,
+        onRetry = composer.attachments::retry,
+        onRemove = { composer.attachments.remove(agent, it) },
+        modifier = modifier,
+        focusRequester = focus,
+    )
+}
+
+/**
+ * The composer of the new-agent page. Sending creates an agent with the
+ * chosen role and parameters. A parameter that cannot be read stops it and
+ * takes focus, and without a role the role button takes focus.
+ */
+@Composable
+fun NewAgentComposer(
+    composer: Composer,
+    viewModel: NewAgentViewModel,
+    page: NewAgentPage,
+    roleFocus: FocusRequester,
+    images: BlobImages,
+    modifier: Modifier = Modifier,
+) {
+    val draft = remember(composer) { composer.draft(NEW_AGENT) }
+    val hasRole = page is NewAgentPage.Ready
+    val action by remember(draft, hasRole) {
+        derivedStateOf {
+            composerAction(
+                text = draft.text.text,
+                hasAttachments = draft.images.isNotEmpty(),
+                canSend = hasRole && !composer.attachments.pending(NEW_AGENT),
+                canInterrupt = false,
+                interruptPending = false,
+                sending = composer.sending,
+            )
+        }
+    }
+    val attach = rememberAttach(composer, NEW_AGENT)
+    ComposerBar(
+        draft = draft,
+        placeholder = stringResource(R.string.composer_new_agent),
+        action = action,
+        enabled = true,
+        sending = composer.sending,
+        role = null,
+        queued = emptyList(),
+        messages = composer.messages,
+        images = images,
+        onSend = { delivery, focused ->
+            val start = composer.send(NEW_AGENT, delivery, viewModel::newAgent, focused)
+            if (start == SendStart.NeedsRole && hasRole) roleFocus.requestFocus()
+        },
+        onInterrupt = {},
+        onAttach = attach,
+        onRetry = composer.attachments::retry,
+        onRemove = { composer.attachments.remove(NEW_AGENT, it) },
+        modifier = modifier,
+    )
+}
+
+/** Attaches content URIs to draft [key], reading what they are off the main thread. */
+@Composable
+private fun rememberAttach(composer: Composer, key: String): (List<Uri>) -> Unit {
+    val resolver = LocalContext.current.contentResolver
+    val scope = rememberCoroutineScope()
+    return remember(composer, key, resolver) {
+        { uris -> scope.launch { composer.attach(key, imageFiles(resolver, uris)) } }
+    }
+}

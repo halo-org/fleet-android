@@ -1,9 +1,11 @@
 package org.halo.fleet
 
 import android.app.Application
+import android.net.Uri
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
@@ -14,9 +16,11 @@ import org.halo.fleet.session.Session
 import org.halo.fleet.session.SessionState
 import org.halo.fleet.session.SessionStore
 import org.halo.fleet.session.TokenCipher
+import java.io.File
+import java.security.MessageDigest
 
 /** The app's long-lived objects, created once per process. */
-class AppContainer(application: Application) {
+class AppContainer(private val application: Application) {
 
     private val scope = CoroutineScope(SupervisorJob())
 
@@ -43,6 +47,9 @@ class AppContainer(application: Application) {
 
     private var signedIn: SignedInSession? = null
 
+    /** Images shared to the app, waiting for the new-agent page to attach them. */
+    val sharedImages = MutableStateFlow<List<Uri>>(emptyList())
+
     init {
         scope.launch { sessions.load() }
         // A session's connections and state end with it.
@@ -60,6 +67,13 @@ class AppContainer(application: Application) {
     fun signedIn(session: Session): SignedInSession {
         signedIn?.takeIf { it.session === session }?.let { return it }
         signedIn?.close()
-        return SignedInSession(session, api, network).also { signedIn = it }
+        return SignedInSession(session, api, network, draftFile(session)).also { signedIn = it }
+    }
+
+    /** Drafts belong to the server they were written for, and stay when signing out. */
+    private fun draftFile(session: Session): File {
+        val digest = MessageDigest.getInstance("SHA-256").digest(session.server.toString().encodeToByteArray())
+        val name = digest.take(16).joinToString("") { "%02x".format(it) }
+        return File(File(application.filesDir, "drafts"), "$name.json")
     }
 }

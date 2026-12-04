@@ -76,6 +76,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.halo.fleet.R
@@ -200,6 +201,10 @@ internal fun ChatList(
         // Earlier history loads as its top comes into view.
         snapshotFlow { positioned && chat.older == OlderHistory.Available && list.firstVisibleItemIndex < OLDER_AHEAD }
             .collect { if (it) currentLoadOlder() }
+    }
+    LaunchedEffect(scroll) {
+        // Sending a message glides to the end and follows again.
+        snapshotFlow { chat.latestRequests }.drop(1).collect { if (positioned) scroll.toLatest(smooth = true) }
     }
     // Earlier history moves everything below it, so a glide's place is no longer where it was.
     val oldest = history.firstOrNull()?.key

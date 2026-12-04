@@ -1,0 +1,284 @@
+package org.halo.fleet.ui.composer
+
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.content.MediaType
+import androidx.compose.foundation.content.ReceiveContentListener
+import androidx.compose.foundation.content.TransferableContent
+import androidx.compose.foundation.content.consume
+import androidx.compose.foundation.content.contentReceiver
+import androidx.compose.foundation.content.hasMediaType
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.maxLength
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import org.halo.fleet.R
+import org.halo.fleet.api.ImageLimits
+import org.halo.fleet.ui.conversation.BlobImages
+import org.halo.fleet.ui.conversation.QueuedMessage
+
+/**
+ * The composer: short messages and queued messages above a rounded field
+ * with the draft's images, its text, and a row of actions. Images can be
+ * picked with the photo picker, pasted, inserted from the keyboard or
+ * dropped on it.
+ *
+ * [enabled] is false until Fleet says whether the agent takes messages.
+ * [onSend] gets the delivery chosen, if any, and whether the field had
+ * focus. Sending never takes focus from the field, so the keyboard stays up.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalFoundationApi::class)
+@Composable
+fun ComposerBar(
+    draft: Draft,
+    placeholder: String,
+    action: ComposerAction,
+    enabled: Boolean,
+    sending: Boolean,
+    role: String?,
+    queued: List<QueuedMessage>,
+    messages: ShortMessages,
+    images: BlobImages,
+    onSend: (Delivery?, focused: Boolean) -> Unit,
+    onInterrupt: () -> Unit,
+    onAttach: (List<Uri>) -> Unit,
+    onRetry: (Attachment) -> Unit,
+    onRemove: (Attachment) -> Unit,
+    modifier: Modifier = Modifier,
+    focusRequester: FocusRequester = remember { FocusRequester() },
+    menu: DeliveryMenu = remember { DeliveryMenu() },
+) {
+    var focused by remember { mutableStateOf(false) }
+    var dropping by remember { mutableStateOf(false) }
+    val attachEnabled = enabled && !sending
+    val currentAttach by rememberUpdatedState(onAttach)
+    val currentAttachEnabled by rememberUpdatedState(attachEnabled)
+    val choose = action is ComposerAction.Send && action.chooseDelivery
+    val send: (Delivery?) -> Unit = { onSend(it, focused) }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(ImageLimits.MAX_COUNT)) { uris ->
+        if (uris.isNotEmpty()) onAttach(uris)
+    }
+    val receiver = remember {
+        object : ReceiveContentListener {
+            override fun onDragEnter() {
+                dropping = true
+            }
+
+            override fun onDragExit() {
+                dropping = false
+            }
+
+            override fun onDragEnd() {
+                dropping = false
+            }
+
+            override fun onReceive(transferableContent: TransferableContent): TransferableContent? {
+                if (!currentAttachEnabled || !transferableContent.hasMediaType(MediaType.Image)) return transferableContent
+                val uris = ArrayList<Uri>()
+                val rest = transferableContent.consume { item ->
+                    val uri = item.uri
+                    if (uri != null) uris += uri
+                    uri != null
+                }
+                if (uris.isNotEmpty()) currentAttach(uris)
+                return rest
+            }
+        }
+    }
+    BackHandler(enabled = menu.open && !menu.byKeyboard) { menu.close() }
+    // Queueing from the keyboard hides the queue button, so the field takes focus back.
+    var queueFocused by remember { mutableStateOf(false) }
+    LaunchedEffect(choose) {
+        if (choose) return@LaunchedEffect
+        menu.close()
+        if (queueFocused) focusRequester.requestFocus()
+    }
+
+    Column(modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 8.dp)) {
+        // Short messages float above the composer rather than pushing the conversation up.
+        ShortMessageHost(messages, Modifier.above())
+        QueuedStack(queued, Modifier.padding(start = 4.dp, end = 4.dp, bottom = 8.dp))
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = if (dropping) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+            modifier = Modifier
+                .fillMaxWidth()
+                .contentReceiver(receiver)
+                .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()),
+        ) {
+            Column {
+                if (draft.images.isNotEmpty()) {
+                    AttachmentTiles(
+                        draft.images,
+                        images,
+                        enabled = attachEnabled,
+                        onRetry = onRetry,
+                        onRemove = onRemove,
+                        modifier = Modifier.padding(top = 12.dp),
+                    )
+                }
+                TextField(
+                    state = draft.text,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focusRequester)
+                        .onFocusChanged { focused = it.isFocused }
+                        .onPreviewKeyEvent { event ->
+                            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                            if (event.key == Key.Escape && menu.open) {
+                                menu.close()
+                                return@onPreviewKeyEvent true
+                            }
+                            val command = composerKey(
+                                enter = event.key == Key.Enter || event.key == Key.NumPadEnter,
+                                shift = event.isShiftPressed,
+                                ctrl = event.isCtrlPressed,
+                                alt = event.isAltPressed,
+                                meta = event.isMetaPressed,
+                                hardware = event.nativeKeyEvent.device?.isVirtual == false,
+                                composing = draft.text.composition != null,
+                            )
+                            when (command) {
+                                ComposerKey.Send -> send(null)
+                                ComposerKey.Queue -> send(if (choose) Delivery.Queue else null)
+                                null -> return@onPreviewKeyEvent false
+                            }
+                            true
+                        },
+                    enabled = enabled,
+                    placeholder = { Text(placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 1, maxHeightInLines = 8),
+                    inputTransformation = InputTransformation.maxLength(MAX_LENGTH),
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    textStyle = MaterialTheme.typography.bodyLarge,
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = Color.Transparent,
+                        unfocusedContainerColor = Color.Transparent,
+                        disabledContainerColor = Color.Transparent,
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent,
+                        disabledIndicatorColor = Color.Transparent,
+                    ),
+                )
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 4.dp, end = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    IconButton(
+                        onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                        enabled = attachEnabled,
+                        shapes = IconButtonDefaults.shapes(),
+                    ) {
+                        Icon(painterResource(R.drawable.ic_add_photo), contentDescription = stringResource(R.string.attach_images))
+                    }
+                    Box(Modifier.weight(1f)) { if (role != null) RoleLabel(role) }
+                    AnimatedVisibility(
+                        visible = choose,
+                        enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) + scaleIn(MaterialTheme.motionScheme.fastSpatialSpec()),
+                        exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) + scaleOut(MaterialTheme.motionScheme.fastSpatialSpec()),
+                    ) {
+                        FilledTonalIconButton(
+                            onClick = { send(Delivery.Queue) },
+                            shapes = IconButtonDefaults.shapes(),
+                            modifier = Modifier.onFocusChanged { queueFocused = it.isFocused },
+                        ) {
+                            Icon(painterResource(R.drawable.ic_schedule), contentDescription = stringResource(R.string.queue_next_turn))
+                        }
+                    }
+                    SendButton(action, menu, onSend = send, onInterrupt = onInterrupt)
+                }
+            }
+        }
+    }
+}
+
+/** Takes no space, and draws the content just above where it is placed. */
+private fun Modifier.above(): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints.copy(minHeight = 0))
+    layout(placeable.width, 0) { placeable.place(0, -placeable.height) }
+}
+
+/** The agent's role, beside the composer's actions. */
+@Composable
+private fun RoleLabel(role: String, modifier: Modifier = Modifier) {
+    val description = stringResource(R.string.role_of_agent, role)
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        modifier = modifier.widthIn(max = 200.dp).semantics { contentDescription = description },
+    ) {
+        Text(
+            role,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+        )
+    }
+}
+
+private const val MAX_LENGTH = 200_000

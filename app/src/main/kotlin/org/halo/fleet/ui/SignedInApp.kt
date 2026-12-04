@@ -39,10 +39,18 @@ import org.halo.fleet.ui.connection.connectionPill
 import org.halo.fleet.ui.newagent.LastRole
 import org.halo.fleet.ui.newagent.NewAgentPane
 import org.halo.fleet.ui.newagent.NewAgentViewModel
+import org.halo.fleet.ui.composer.ComposerEvent
+import org.halo.fleet.ui.composer.NEW_AGENT
+import org.halo.fleet.ui.composer.NewAgentComposer
+import org.halo.fleet.ui.composer.imageFiles
+import android.net.Uri
+import androidx.compose.ui.focus.FocusRequester
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.serialization.json.JsonObject
 
 /** The signed-in app. It follows Fleet while it is in the foreground. */
 @Composable
-fun SignedInApp(signedIn: SignedInSession, onSignOut: () -> Unit) {
+fun SignedInApp(signedIn: SignedInSession, sharedImages: MutableStateFlow<List<Uri>>, onSignOut: () -> Unit) {
     LifecycleStartEffect(signedIn) {
         signedIn.start()
         onStopOrDispose { signedIn.stop() }
@@ -64,6 +72,36 @@ fun SignedInApp(signedIn: SignedInSession, onSignOut: () -> Unit) {
     val newAgent = viewModel(key = "new-agent-${System.identityHashCode(signedIn)}") {
         NewAgentViewModel(signedIn.roles, LastRole(context, signedIn.session.server.toString()))
     }
+    val roleFocus = remember { FocusRequester() }
+    LaunchedEffect(signedIn) {
+        signedIn.composer.events.collect { event ->
+            when (event) {
+                is ComposerEvent.Created -> {
+                    newAgent.created(event.role)
+                    // The new agent opens in place of the page it was written on.
+                    if (backStack.lastOrNull() == Destination.NewAgent) backStack[backStack.lastIndex] = Destination.Agent(event.agent)
+                }
+                is ComposerEvent.Restored -> {
+                    val fingerprint = event.fingerprint
+                    if (fingerprint.agent != null) {
+                        backStack.show(Destination.Agent(fingerprint.agent))
+                    } else {
+                        fingerprint.role?.let { newAgent.restore(it, fingerprint.parameters ?: JsonObject(emptyMap())) }
+                        backStack.show(Destination.NewAgent)
+                    }
+                }
+            }
+        }
+    }
+    LaunchedEffect(signedIn) {
+        // Images shared to the app start a new agent with them attached.
+        sharedImages.collect { uris ->
+            if (uris.isEmpty()) return@collect
+            sharedImages.value = emptyList()
+            backStack.show(Destination.NewAgent)
+            signedIn.composer.attach(NEW_AGENT, imageFiles(context.contentResolver, uris))
+        }
+    }
     // Each launch starts with Ready.
     var section by rememberSaveable { mutableStateOf(Section.Ready) }
     LaunchedEffect(section) { signedIn.agents.showSettled(section == Section.Settled) }
@@ -81,7 +119,12 @@ fun SignedInApp(signedIn: SignedInSession, onSignOut: () -> Unit) {
         agentScreen = { agent, chrome ->
             AgentScreen(signedIn, agent, list.agents[agent.id], roleTitles, chrome)
         },
-        newAgent = { NewAgentPane(newAgent) },
+        newAgent = {
+            NewAgentPane(newAgent, roleFocus) {
+                val list by newAgent.roleList.collectAsStateWithLifecycle()
+                NewAgentComposer(signedIn.composer, newAgent, newAgent.page(list), roleFocus, signedIn.images)
+            }
+        },
     )
 }
 
@@ -110,12 +153,6 @@ fun AgentNavigation(
     val live = connection.stage == Connectivity.Stage.Live
     val connectionDown = connection.stage == Connectivity.Stage.Lost || connection.stage == Connectivity.Stage.Offline
     val openAgent = (backStack.lastOrNull() as? Destination.Agent)?.id
-    // The list stays at the root, with at most one screen over or beside it.
-    fun show(destination: Destination) {
-        if (backStack.lastOrNull() == destination) return
-        while (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
-        backStack.add(destination)
-    }
     NavDisplay(
         backStack = backStack,
         modifier = Modifier.background(MaterialTheme.colorScheme.surface),
@@ -132,8 +169,8 @@ fun AgentNavigation(
                     connection = pill,
                     live = live,
                     onChooseSection = onChooseSection,
-                    onOpenAgent = { show(Destination.Agent(it)) },
-                    onNewAgent = { show(Destination.NewAgent) },
+                    onOpenAgent = { backStack.show(Destination.Agent(it)) },
+                    onNewAgent = { backStack.show(Destination.NewAgent) },
                     onLoadSettled = onLoadSettled,
                     onRetryConnection = onRetryConnection,
                     onSignOut = onSignOut,
@@ -165,4 +202,11 @@ fun AgentNavigation(
             }
         },
     )
+}
+
+/** Shows [destination]. The list stays at the root, with at most one screen over or beside it. */
+fun NavBackStack<Destination>.show(destination: Destination) {
+    if (lastOrNull() == destination) return
+    while (size > 1) removeAt(lastIndex)
+    add(destination)
 }

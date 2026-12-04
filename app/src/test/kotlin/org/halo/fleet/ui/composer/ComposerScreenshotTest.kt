@@ -1,0 +1,299 @@
+package org.halo.fleet.ui.composer
+
+import android.content.ComponentName
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.navigation3.runtime.NavBackStack
+import androidx.test.core.app.ActivityScenario
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
+import com.github.takahirom.roborazzi.captureScreenRoboImage
+import org.halo.fleet.api.ConnectionState
+import org.halo.fleet.api.Connectivity
+import org.halo.fleet.api.ImageFile
+import org.halo.fleet.api.ImageUpload
+import org.halo.fleet.api.SubscriptionStatus
+import org.halo.fleet.sync.AgentList
+import org.halo.fleet.sync.AgentListState
+import org.halo.fleet.ui.AgentNavigation
+import org.halo.fleet.ui.AgentScreenContent
+import org.halo.fleet.ui.Destination
+import org.halo.fleet.ui.SampleAgents
+import org.halo.fleet.ui.SampleConversation
+import org.halo.fleet.ui.ScreenshotTest.Appearance
+import org.halo.fleet.ui.WithComposer
+import org.halo.fleet.ui.agents.LocalClock
+import org.halo.fleet.ui.agents.Section
+import org.halo.fleet.ui.conversation.ChatItem
+import org.halo.fleet.ui.conversation.ChatState
+import org.halo.fleet.ui.conversation.LoadState
+import org.halo.fleet.ui.conversation.parseMarkdown
+import org.halo.fleet.ui.conversation.ConversationBody
+import org.halo.fleet.ui.conversation.QueuedMessage
+import org.halo.fleet.ui.newagent.NewAgentContent
+import org.halo.fleet.ui.newagent.SampleRoles
+import org.halo.fleet.ui.theme.FleetTheme
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.ParameterizedRobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowLooper
+import kotlin.time.Duration
+
+/**
+ * The composer under a conversation in every appearance, and its other
+ * states on a light phone.
+ */
+@OptIn(ExperimentalRoborazziApi::class)
+@RunWith(ParameterizedRobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class ComposerScreenshotTest(private val appearance: Appearance) {
+
+    @get:Rule
+    val compose = createEmptyComposeRule()
+
+    @Before
+    fun configure() {
+        RuntimeEnvironment.setQualifiers(appearance.qualifiers)
+        if (appearance.night) RuntimeEnvironment.setQualifiers("+night")
+        RuntimeEnvironment.setFontScale(appearance.fontScale)
+        Settings.Global.putFloat(RuntimeEnvironment.getApplication().contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
+    }
+
+    private val steerOrQueue = ComposerAction.Send(enabled = true, chooseDelivery = true)
+
+    /** A draft for a working agent, which can steer or queue, and two queued messages. */
+    @Test
+    fun composer() = capture("composer") {
+        AgentWithComposer(quiet(), draft("Also run the flaky tests twice"), steerOrQueue, queued = queued)
+    }
+
+    @Test
+    fun idle() = capture("composer_idle", only = Appearance.PhoneLight) {
+        AgentWithComposer(quiet(), draft(""), ComposerAction.Send(enabled = false, chooseDelivery = false))
+    }
+
+    @Test
+    fun withText() = capture("composer_text", only = Appearance.PhoneLight) {
+        AgentWithComposer(
+            quiet(),
+            draft("Ship it, then write the release notes.\nKeep them short."),
+            ComposerAction.Send(enabled = true, chooseDelivery = false),
+        )
+    }
+
+    @Test
+    fun interrupt() = capture("composer_interrupt", only = Appearance.PhoneLight) {
+        AgentWithComposer(quiet(), draft(""), ComposerAction.Interrupt(pending = false, enabled = true))
+    }
+
+    @Test
+    fun interrupting() = capture("composer_interrupting", only = Appearance.PhoneLight) {
+        AgentWithComposer(quiet(), draft(""), ComposerAction.Interrupt(pending = true, enabled = false))
+    }
+
+    @Test
+    fun queuedStack() = capture("composer_queued", only = Appearance.PhoneLight) {
+        AgentWithComposer(
+            quiet(),
+            draft(""),
+            ComposerAction.Interrupt(pending = false, enabled = true),
+            queued = queued + QueuedMessage("3", "", images = 2, others = 0),
+        )
+    }
+
+    /** Uploading, failed and ready images, which keep send disabled until all are ready. */
+    @Test
+    fun attachments() = capture("composer_attachments", only = Appearance.PhoneLight) {
+        val images = remember {
+            mutableStateListOf(
+                attachment("screenshot.png", AttachmentStatus.Failed("Could not reach Fleet.")),
+                attachment("IMG_2041.jpg", AttachmentStatus.Uploading(0.42f)),
+                attachment("diagram.png", AttachmentStatus.Ready("1")),
+            )
+        }
+        AgentWithComposer(
+            quiet(),
+            Draft("7", TextFieldState("What is wrong in these?"), images),
+            ComposerAction.Send(enabled = false, chooseDelivery = false),
+        )
+    }
+
+    @Test
+    fun deliveryMenu() = capture("composer_delivery_menu", only = Appearance.PhoneLight) {
+        val menu = remember { DeliveryMenu().apply { open() } }
+        AgentWithComposer(quiet(), draft("Use the staging database instead"), steerOrQueue, menu = menu)
+    }
+
+    @Test
+    fun newAgent() = capture("composer_new_agent", only = Appearance.PhoneLight) {
+        NewAgentContent(SampleRoles.page(SampleRoles.assistant), {}, {}) {
+            ComposerBar(
+                draft = draft("Find out why the nightly build got slower"),
+                placeholder = "Describe your task…",
+                action = ComposerAction.Send(enabled = true, chooseDelivery = false),
+                enabled = true,
+                sending = false,
+                role = null,
+                queued = emptyList(),
+                messages = remember { ShortMessages() },
+                images = SampleConversation.images,
+                onSend = { _, _ -> },
+                onInterrupt = {},
+                onAttach = {},
+                onRetry = {},
+                onRemove = {},
+            )
+        }
+    }
+
+    @Test
+    fun shortMessage() = capture("composer_short_message", only = Appearance.PhoneLight) {
+        val messages = remember {
+            // It stays for the capture, however long the test has run.
+            ShortMessages().apply {
+                show(ShortMessage("Could not reach Fleet. Your draft is kept.", ShortMessage.Action("Retry") {}, duration = Duration.INFINITE))
+            }
+        }
+        AgentWithComposer(quiet(), draft("Hello"), ComposerAction.Send(enabled = true, chooseDelivery = false), messages = messages)
+    }
+
+    /**
+     * A short exchange without images or a working indicator, since cached
+     * images and running animations would draw differently from run to run.
+     */
+    private fun quiet() = ChatState(
+        load = LoadState.Ready,
+        history = listOf(
+            ChatItem.UserMessage("event:1", "Can you check why the nightly build failed?", emptyList()),
+            ChatItem.AgentReply(
+                "event:2",
+                parseMarkdown("The build failed in **`:app:lintDebug`**: two strings are unused.\n\nShall I remove them?"),
+                copyText = "",
+            ),
+        ),
+    )
+
+    private val queued = listOf(
+        QueuedMessage("1", "Then update the changelog with everything that shipped this week", images = 0, others = 0),
+        QueuedMessage("2", "Compare these", images = 2, others = 1),
+    )
+
+    private fun draft(text: String) = Draft("7", TextFieldState(text), mutableStateListOf())
+
+    private fun attachment(name: String, status: AttachmentStatus) = Attachment(
+        name,
+        size = 2048,
+        source = null,
+        upload = ImageUpload(ImageFile(name, "image/png", 2048) { error("Not read here") }, "1"),
+        status = status,
+    )
+
+    @Composable
+    private fun AgentWithComposer(
+        chat: ChatState,
+        draft: Draft,
+        action: ComposerAction,
+        queued: List<QueuedMessage> = emptyList(),
+        menu: DeliveryMenu = remember { DeliveryMenu() },
+        messages: ShortMessages = remember { ShortMessages() },
+    ) {
+        val list = AgentListState(AgentList().apply { page(SampleAgents.all) }.snapshot, complete = true, status = SubscriptionStatus.Live)
+        val backStack = remember { NavBackStack<Destination>(Destination.AgentList, Destination.Agent(SampleAgents.READY)) }
+        AgentNavigation(
+            backStack = backStack,
+            serverLabel = "fleet.example.com",
+            list = list,
+            roleTitles = SampleAgents.roleTitles,
+            connection = ConnectionState(Connectivity.Stage.Live, null),
+            section = Section.Ready,
+            onChooseSection = {},
+            onLoadSettled = {},
+            onRetryConnection = {},
+            onSignOut = {},
+            agentScreen = { agent, chrome ->
+                AgentScreenContent(chat, agent.id, list.agents[agent.id], SampleAgents.roleTitles, chrome) {
+                    WithComposer(
+                        showComposer = true,
+                        composer = {
+                            ComposerBar(
+                                draft = draft,
+                                placeholder = "Send a message…",
+                                action = action,
+                                enabled = true,
+                                sending = false,
+                                role = "Assistant",
+                                queued = queued,
+                                messages = messages,
+                                images = SampleConversation.images,
+                                onSend = { _, _ -> },
+                                onInterrupt = {},
+                                onAttach = {},
+                                onRetry = {},
+                                onRemove = {},
+                                menu = menu,
+                            )
+                        },
+                    ) {
+                        ConversationBody(chat, SampleConversation.images, connectionDown = false, onRetry = {}, onLoadOlder = {}, onLeave = {})
+                    }
+                }
+            },
+        )
+    }
+
+    private fun capture(screen: String, only: Appearance? = null, content: @Composable () -> Unit) {
+        assumeTrue(only == null || appearance == only)
+        captureScreen(screen, content)
+    }
+
+    /**
+     * Captures every window, so that menus show, after two seconds on the
+     * test's own clock. Animations then stand at the same frame on every run,
+     * whatever ran before in the same process.
+     */
+    private fun captureScreen(screen: String, content: @Composable () -> Unit) {
+        val application = RuntimeEnvironment.getApplication()
+        shadowOf(application.packageManager).addActivityIfNotPresent(ComponentName(application, ComponentActivity::class.java))
+        compose.mainClock.autoAdvance = false
+        ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+            scenario.onActivity { it.setContent { Themed(content) } }
+            compose.mainClock.advanceTimeBy(SETTLE_MILLIS)
+            ShadowLooper.idleMainLooper()
+            compose.mainClock.advanceTimeBy(SETTLE_MILLIS)
+            captureScreenRoboImage("src/test/screenshots/${screen}_${appearance.fileSuffix}.png")
+        }
+    }
+
+    @Composable
+    private fun Themed(content: @Composable () -> Unit) {
+        CompositionLocalProvider(LocalClock provides SampleAgents.clock) {
+            val scheme = appearance.colorScheme
+            val surface = @Composable { Surface(content = content) }
+            if (scheme == null) FleetTheme(content = surface) else FleetTheme(scheme, surface)
+        }
+    }
+
+    private val Appearance.fileSuffix: String
+        get() = name.replace(Regex("(?<=.)([A-Z])"), "_$1").lowercase()
+
+    companion object {
+        @JvmStatic
+        @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
+        fun appearances() = Appearance.entries.map { arrayOf(it) }
+    }
+}
+
+private const val SETTLE_MILLIS = 2_000L

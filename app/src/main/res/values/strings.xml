@@ -129,4 +129,31 @@
     <string name="attached_image">Attached image</string>
     <string name="image_unavailable">Image unavailable</string>
     <string name="close_image">Close image</string>
+    <string name="composer_new_agent">Describe your task…</string>
+    <string name="composer_agent">Send a message…</string>
+    <string name="send_message">Send message</string>
+    <string name="send_now_or_hold">Send now. Hold for steer or queue.</string>
+    <string name="steer_or_queue">Steer or queue</string>
+    <string name="interrupt_agent">Interrupt agent</string>
+    <string name="interrupting">Interrupting…</string>
+    <string name="queue_next_turn">Queue for the next turn</string>
+    <string name="steer">Steer</string>
+    <string name="steer_detail">Join the current turn</string>
+    <string name="queue">Queue</string>
+    <string name="queue_detail">Send after this turn</string>
+    <string name="attach_images">Attach images</string>
+    <string name="remove_attachment">Remove %1$s</string>
+    <string name="uploading_percent">Uploading %1$d%%</string>
+    <string name="queued_messages">Queued messages</string>
+    <string name="queued_message">Queued: %1$s</string>
+    <string name="dismiss_notification">Dismiss notification</string>
+    <string name="role_of_agent">Role: %1$s</string>
+    <plurals name="images_count">
+        <item quantity="one">1 image</item>
+        <item quantity="other">%1$d images</item>
+    </plurals>
+    <plurals name="attachments_count">
+        <item quantity="one">1 attachment</item>
+        <item quantity="other">%1$d attachments</item>
+    </plurals>
 </resources>

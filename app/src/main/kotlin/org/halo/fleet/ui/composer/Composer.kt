@@ -1,0 +1,322 @@
+package org.halo.fleet.ui.composer
+
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateSetOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import org.halo.fleet.api.ApiError
+import org.halo.fleet.api.ApiResponse
+import org.halo.fleet.api.ImageFile
+import org.halo.fleet.api.ImageUpload
+import org.halo.fleet.api.WriteOperation
+import org.halo.fleet.api.failureMessage
+import org.halo.fleet.api.newId
+import org.halo.fleet.api.prepareWrite
+import org.halo.fleet.sync.initialTitle
+import org.halo.fleet.ui.newagent.NewAgentInput
+
+/** A draft: its text and its images. */
+@Stable
+class Draft internal constructor(val key: String, val text: TextFieldState, val images: List<Attachment>) {
+    internal var saving: Job? = null
+}
+
+/** What became of asking to send. */
+enum class SendStart {
+    Started,
+
+    /** The new-agent page needs a role first. */
+    NeedsRole,
+
+    /** Nothing was sent: there was nothing to send, a send was running, or the draft cannot be sent yet. */
+    Ignored,
+}
+
+/** Something the screens act on. */
+sealed interface ComposerEvent {
+    /** A new agent was created from the new-agent page. */
+    data class Created(val agent: String, val role: String) : ComposerEvent
+
+    /** The unconfirmed send was put back into its draft, which should open. */
+    data class Restored(val fingerprint: SendFingerprint) : ComposerEvent
+}
+
+/**
+ * The composer for the signed-in session, as Fleet Web's sending code keeps
+ * it: a draft for each agent and for the new-agent page, their images, the
+ * send in progress, interrupts, and the one send that may not have reached
+ * Fleet.
+ *
+ * Drafts and the unconfirmed send are saved in [store]. The unconfirmed send
+ * is saved before its request starts, so that after a lost answer or a
+ * restart a plain send repeats it exactly, under the same IDs and key, and
+ * Fleet cannot take it twice. Nothing is ever repeated without the user.
+ *
+ * Use it from the main thread, where [scope] runs.
+ */
+class Composer(
+    private val scope: CoroutineScope,
+    private val store: DraftStore,
+    private val write: suspend (WriteOperation) -> ApiResponse,
+    upload: suspend (ImageUpload, onProgress: (Float) -> Unit) -> String,
+    discardUpload: suspend (uploadId: String) -> Unit,
+    private val isDeleted: (agent: String) -> Boolean,
+    removals: Flow<List<String>>,
+) {
+    val messages = ShortMessages()
+
+    val attachments = Attachments(scope, upload, discardUpload, notify = { messages.show(it) }, changed = ::save)
+
+    /** A send is running. Only one runs at a time. */
+    var sending by mutableStateOf(false)
+        private set
+
+    private val interruptingAgents = mutableStateSetOf<String>()
+
+    /** Agents this client is interrupting. */
+    val interrupting: Set<String> get() = interruptingAgents
+
+    /** The latest send that Fleet has not confirmed. */
+    var unconfirmed: UnconfirmedSend? by mutableStateOf(null)
+        private set
+
+    /** An agent created from a focused composer, whose composer takes focus when it opens. */
+    var focusOnOpen: String? = null
+
+    private val mutableEvents = MutableSharedFlow<ComposerEvent>(extraBufferCapacity = 8)
+    val events: SharedFlow<ComposerEvent> = mutableEvents.asSharedFlow()
+
+    private val drafts = HashMap<String, Draft>()
+    private var savedTexts = HashMap<String, String>()
+    private val loaded = CompletableDeferred<Unit>()
+
+    init {
+        scope.launch {
+            val saved = store.read()
+            savedTexts = HashMap(saved.texts)
+            // Anything typed before the drafts were read stays.
+            for ((key, draft) in drafts) {
+                if (draft.text.text.isEmpty()) savedTexts[key]?.let(draft.text::setTextAndPlaceCursorAtEnd)
+            }
+            for ((key, images) in saved.images) if (attachments.of(key).isEmpty()) attachments.restore(key, images)
+            unconfirmed = unconfirmed ?: saved.unconfirmed
+            loaded.complete(Unit)
+            save()
+        }
+        scope.launch { removals.collect(::forget) }
+    }
+
+    /** The draft for [key], an agent ID or [NEW_AGENT]. */
+    fun draft(key: String): Draft = drafts.getOrPut(key) {
+        val draft = Draft(key, TextFieldState(savedTexts[key].orEmpty()), attachments.of(key))
+        // Started at once, so that its first value is the draft as created and every edit after it counts.
+        draft.saving = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            snapshotFlow { draft.text.text.toString() }.drop(1).collect { text ->
+                if (text.isEmpty()) savedTexts.remove(key) else savedTexts[key] = text
+                save()
+            }
+        }
+        draft
+    }
+
+    fun attach(key: String, files: List<ImageFile>) = attachments.add(key, files)
+
+    /**
+     * Sends draft [key]: a message to that agent, or for [NEW_AGENT] a new
+     * agent with [newAgent]'s role and parameters. [delivery] is the choice
+     * of steer or queue. Without one, the unconfirmed send is retried as it
+     * was first sent, and anything else steers. A different message is
+     * blocked while a send is unconfirmed. [focused] says the composer had
+     * focus, which a created agent's composer then takes.
+     */
+    fun send(
+        key: String,
+        delivery: Delivery? = null,
+        newAgent: () -> NewAgentInput = { NewAgentInput.NoRole },
+        focused: Boolean = false,
+    ): SendStart {
+        val draft = draft(key)
+        val text = draft.text.text.toString().trim()
+        val images = attachments.ready(key)
+        if (sending || attachments.pending(key) || (text.isEmpty() && images.isEmpty())) return SendStart.Ignored
+        val agent = key.takeUnless { it == NEW_AGENT }
+        var role: String? = null
+        var parameters: JsonObject? = null
+        if (agent == null) {
+            when (val request = newAgent()) {
+                NewAgentInput.NoRole -> return SendStart.NeedsRole
+                is NewAgentInput.Invalid -> return SendStart.Ignored
+                is NewAgentInput.Ready -> {
+                    role = request.role
+                    parameters = request.parameters
+                }
+            }
+        }
+        val mode = delivery?.mode ?: unconfirmed?.fingerprint?.mode ?: Delivery.Steer.mode
+        val fingerprint = SendFingerprint(agent, text, images, mode, role, parameters)
+        val held = unconfirmed
+        if (held != null && held.fingerprint != fingerprint) {
+            messages.show(
+                BLOCKED,
+                ShortMessage.Action(RESTORE) { restore(held) },
+                agent = held.agentId,
+            )
+            return SendStart.Ignored
+        }
+        val pending = held ?: prepare(fingerprint)
+        unconfirmed = pending
+        sending = true
+        scope.launch { deliver(key, pending, retry = { send(key, null, newAgent, focused) }, focused) }
+        return SendStart.Started
+    }
+
+    /** Stops the agent's turn, leaving its async tool calls running. */
+    fun interrupt(agent: String) {
+        if (!interruptingAgents.add(agent)) return
+        scope.launch {
+            try {
+                write(prepareWrite("/agents/$agent/interrupts", buildJsonObject { put("include_async_tool_calls", false) }))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                messages.show(failureMessage(e))
+            } finally {
+                interruptingAgents.remove(agent)
+            }
+        }
+    }
+
+    /** Drops an unconfirmed message to [agent], which Fleet says does not exist. */
+    fun agentMissing(agent: String) {
+        if (unconfirmed?.operation?.path == "/agents/$agent/messages") {
+            unconfirmed = null
+            save()
+        }
+    }
+
+    private fun prepare(fingerprint: SendFingerprint): UnconfirmedSend {
+        val agent = fingerprint.agent ?: newId()
+        val message = buildJsonObject {
+            put("id", newId())
+            put("mode", fingerprint.mode)
+            putJsonArray("content") {
+                if (fingerprint.text.isNotEmpty()) {
+                    addJsonObject {
+                        put("type", "text")
+                        put("text", fingerprint.text)
+                    }
+                }
+                for (image in fingerprint.images) {
+                    addJsonObject {
+                        put("type", "image")
+                        put("blob_id", image.blobId)
+                    }
+                }
+            }
+        }
+        val operation = if (fingerprint.agent != null) {
+            prepareWrite("/agents/${fingerprint.agent}/messages", message)
+        } else {
+            prepareWrite(
+                "/agents",
+                buildJsonObject {
+                    put("id", agent)
+                    put("role", fingerprint.role)
+                    put("parameters", fingerprint.parameters ?: JsonObject(emptyMap()))
+                    put("title", initialTitle(fingerprint.text, if (fingerprint.images.isEmpty()) "Message" else "Image"))
+                    put("message", message)
+                },
+            )
+        }
+        return UnconfirmedSend(fingerprint, agent, operation)
+    }
+
+    private suspend fun deliver(key: String, pending: UnconfirmedSend, retry: () -> Unit, focused: Boolean) {
+        val fingerprint = pending.fingerprint
+        try {
+            // Saved before the request starts, so that a lost answer or a restart can still repeat it.
+            loaded.await()
+            store.saveNow(snapshot())
+            write(pending.operation)
+            if (unconfirmed == pending) unconfirmed = null
+            attachments.clear(key, fingerprint.images)
+            val draft = drafts[key]
+            if (draft != null && draft.text.text.trim().toString() == fingerprint.text) draft.text.clearText()
+            save()
+            if (fingerprint.agent == null && !isDeleted(pending.agentId)) {
+                if (focused) focusOnOpen = pending.agentId
+                mutableEvents.emit(ComposerEvent.Created(pending.agentId, fingerprint.role.orEmpty()))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Without an answer, or with a server error, Fleet may still have it. A 409 keeps it too.
+            if (e is ApiError && e.status < 500 && e.status != 409 && unconfirmed == pending) {
+                unconfirmed = null
+                save()
+            }
+            // A deleted agent takes its draft with it.
+            if (isDeleted(pending.agentId)) return
+            messages.show("${failureMessage(e)} Your draft is kept.", ShortMessage.Action(RETRY, retry), agent = pending.agentId)
+        } finally {
+            sending = false
+        }
+    }
+
+    /** Puts the unconfirmed send back into its draft and opens it. */
+    private fun restore(blocked: UnconfirmedSend) {
+        if (unconfirmed != blocked) return
+        val fingerprint = blocked.fingerprint
+        val key = fingerprint.agent ?: NEW_AGENT
+        draft(key).text.setTextAndPlaceCursorAtEnd(fingerprint.text)
+        attachments.restore(key, fingerprint.images)
+        save()
+        mutableEvents.tryEmit(ComposerEvent.Restored(fingerprint))
+    }
+
+    /** Forgets deleted agents: their drafts, images, unconfirmed send and messages. */
+    private fun forget(agents: List<String>) {
+        for (agent in agents) {
+            drafts.remove(agent)?.saving?.cancel()
+            savedTexts.remove(agent)
+            attachments.forget(agent)
+            if (unconfirmed?.agentId == agent) unconfirmed = null
+            interruptingAgents.remove(agent)
+        }
+        messages.forget(agents)
+        save()
+    }
+
+    private fun save() {
+        if (loaded.isCompleted) store.save(snapshot())
+    }
+
+    private fun snapshot() = SavedDrafts(HashMap(savedTexts), attachments.saved(), unconfirmed)
+
+    private companion object {
+        const val BLOCKED = "An earlier send is still unconfirmed. Retry it before sending a different message."
+        const val RESTORE = "Restore"
+        const val RETRY = "Retry"
+    }
+}

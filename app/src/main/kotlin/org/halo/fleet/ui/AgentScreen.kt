@@ -18,6 +18,22 @@ import org.halo.fleet.sync.roleTitle
 import org.halo.fleet.ui.conversation.ChatState
 import org.halo.fleet.ui.conversation.ConversationBody
 import org.halo.fleet.ui.conversation.ConversationModel
+import org.halo.fleet.ui.conversation.LoadState
+import org.halo.fleet.ui.composer.AgentComposer
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import org.halo.fleet.ui.connection.ConnectionPillState
 
 /** What a screen beside or over the agent list shows around its content. */
@@ -57,6 +73,7 @@ fun AgentScreen(
             onStreamStatus = { signedIn.conversationStatus(owner, it) },
             retries = signedIn.retries,
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+            onMissing = { signedIn.composer.agentMissing(agent.id) },
         )
     }
     LifecycleStartEffect(model) {
@@ -70,16 +87,60 @@ fun AgentScreen(
         roleTitles = roleTitles,
         chrome = chrome,
     ) {
-        ConversationBody(
-            chat = model.chat,
-            images = signedIn.images,
-            connectionDown = chrome.connectionDown,
-            onRetry = model::reload,
-            onLoadOlder = model::loadOlder,
-            onLeave = model::leave,
-        )
+        val chat = model.chat
+        // Subagents take no messages, and a deleted agent none at all.
+        val subagent = chat.metadata?.parent != null || summary?.parent != null
+        WithComposer(
+            showComposer = !subagent && chat.load != LoadState.Deleted,
+            composer = {
+                AgentComposer(
+                    composer = signedIn.composer,
+                    agent = agent.id,
+                    chat = chat,
+                    known = chat.metadata != null || summary != null,
+                    role = chat.metadata?.role?.let(roleTitles::roleTitle),
+                    images = signedIn.images,
+                )
+            },
+        ) {
+            ConversationBody(
+                chat = chat,
+                images = signedIn.images,
+                connectionDown = chrome.connectionDown,
+                onRetry = model::reload,
+                onLoadOlder = model::loadOlder,
+                onLeave = model::leave,
+            )
+        }
     }
 }
+
+/**
+ * [content] above the composer, which rises with the keyboard. Content keeps
+ * clear of the keyboard and navigation bar only when there is no composer.
+ */
+@Composable
+fun WithComposer(showComposer: Boolean, composer: @Composable () -> Unit, content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxSize()) {
+        Box(
+            Modifier
+                .weight(1f)
+                .then(if (showComposer) Modifier.consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)) else Modifier),
+        ) { content() }
+        if (showComposer) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
+                contentAlignment = Alignment.BottomCenter,
+            ) {
+                Box(Modifier.widthIn(max = MAX_COMPOSER_WIDTH)) { composer() }
+            }
+        }
+    }
+}
+
+private val MAX_COMPOSER_WIDTH = 840.dp
 
 /** The agent's title bar over [content], titled from whichever metadata is newer. */
 @Composable
