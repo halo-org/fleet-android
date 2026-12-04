@@ -40,6 +40,43 @@
     <string name="connection_lost">Can’t reach Fleet. Retrying…</string>
     <string name="connection_offline">You’re offline. Waiting for network…</string>
 
+    <string name="retry_now">Retry now</string>
+    <string name="reconnected">Reconnected</string>
+
+    <string name="new_agent">New agent</string>
+    <string name="pinned">Pinned</string>
+    <string name="section_ready">Ready</string>
+    <string name="section_working">Working</string>
+    <string name="section_snoozed">Snoozed</string>
+    <string name="section_settled">Settled</string>
+    <string name="empty_nothing_waiting">Nothing waiting for you</string>
+    <string name="empty_no_agents">No agents yet</string>
+    <string name="empty_no_working">No working agents</string>
+    <string name="empty_no_snoozed">No snoozed agents</string>
+    <string name="empty_no_settled">No settled agents</string>
+    <string name="loading">Loading…</string>
+    <string name="load_more">Load more</string>
+    <string name="settled_failed">Could not load settled agents.</string>
+    <string name="retry">Retry</string>
+
+    <string name="agent_stalled">Stalled</string>
+    <string name="agent_waiting_until">Waiting until %1$s</string>
+    <string name="agent_interrupting">Interrupting…</string>
+    <string name="agent_fallback_title">Agent · %1$s</string>
+    <string name="back_to_agents">Back to agents</string>
+    <plurals name="back_to_agents_stalled">
+        <item quantity="one">Back to agents, %1$d stalled</item>
+        <item quantity="other">Back to agents, %1$d stalled</item>
+    </plurals>
+
+    <string name="time_now">now</string>
+    <string name="time_minutes_ago">%1$dm</string>
+    <string name="time_hours_ago">%1$dh</string>
+    <string name="time_days_ago">%1$dd</string>
+    <string name="time_minutes_ahead">in %1$dm</string>
+    <string name="time_hours_ahead">in %1$dh</string>
+    <string name="time_days_ahead">in %1$dd</string>
+
     <string name="more_options">More options</string>
     <string name="sign_out">Sign out</string>
 </resources>

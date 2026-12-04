@@ -1,0 +1,136 @@
+package org.halo.fleet.ui.agents
+
+import androidx.compose.animation.core.InfiniteRepeatableSpec
+import androidx.compose.animation.core.EaseInOut
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import org.halo.fleet.R
+import org.halo.fleet.sync.Inbox
+
+/**
+ * An agent's title and how long it has been in its state, over its state and
+ * role, or what needs noticing in the role's place.
+ */
+@Composable
+fun AgentRow(row: AgentRowModel, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val state = stringResource(
+        when {
+            row.stalled -> R.string.agent_stalled
+            row.inbox == Inbox.BUSY -> R.string.section_working
+            row.inbox == Inbox.SNOOZED -> R.string.section_snoozed
+            row.inbox == Inbox.SETTLED -> R.string.section_settled
+            else -> R.string.section_ready
+        },
+    )
+    Column(
+        modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .padding(horizontal = 8.dp)
+            .clip(MaterialTheme.shapes.large)
+            .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+            .selectable(selected = selected, onClick = onClick)
+            .semantics { stateDescription = state }
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(
+                row.title,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val full = fullDateTime(row.time)
+            Text(
+                relativeTimeText(row.time),
+                modifier = Modifier.clearAndSetSemantics { contentDescription = full },
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            StateDot(row)
+            Text(
+                when {
+                    row.stalled -> stringResource(R.string.agent_stalled)
+                    row.waitingUntil != null -> stringResource(R.string.agent_waiting_until, deadlineText(row.waitingUntil))
+                    row.interrupting -> stringResource(R.string.agent_interrupting)
+                    else -> row.roleTitle
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** The agent's state as a color: ready, working (pulsing), snoozed, settled or stalled. */
+@Composable
+private fun StateDot(row: AgentRowModel) {
+    val colors = MaterialTheme.colorScheme
+    val color = when {
+        row.stalled -> colors.error
+        row.inbox == Inbox.BUSY -> colors.tertiary
+        row.inbox == Inbox.SNOOZED -> colors.outline
+        row.inbox == Inbox.SETTLED -> colors.secondary
+        else -> colors.primary
+    }
+    val pulsing = row.inbox == Inbox.BUSY && !row.stalled
+    val dot = Modifier
+        .padding(horizontal = 2.dp)
+        .size(8.dp)
+    if (pulsing) {
+        // Animator duration scale 0, the system's remove-animations setting, holds it still.
+        val alpha = rememberInfiniteTransition(label = "pulse").animateFloat(
+            initialValue = 1f,
+            targetValue = 1f,
+            animationSpec = InfiniteRepeatableSpec(
+                keyframes {
+                    durationMillis = PULSE_MILLIS
+                    1f at 0 using EaseInOut
+                    0.4f at PULSE_MILLIS / 2 using EaseInOut
+                },
+                RepeatMode.Restart,
+            ),
+            label = "pulse",
+        )
+        Box(dot.graphicsLayer { this.alpha = alpha.value }.background(color, CircleShape))
+    } else {
+        Box(dot.background(color, CircleShape))
+    }
+}
+
+private const val PULSE_MILLIS = 1600

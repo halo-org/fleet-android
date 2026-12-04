@@ -1,14 +1,27 @@
 package org.halo.fleet.ui
 
+import android.provider.Settings
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.navigation3.runtime.NavBackStack
 import androidx.compose.ui.graphics.Color
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.halo.fleet.api.SignInCheck
-import org.halo.fleet.ui.home.HomeScreen
+import org.halo.fleet.api.ConnectionState
+import org.halo.fleet.api.Connectivity
+import org.halo.fleet.api.SubscriptionStatus
+import org.halo.fleet.sync.AgentList
+import org.halo.fleet.sync.AgentListState
+import org.halo.fleet.sync.AgentSummary
+import org.halo.fleet.sync.Inbox
+import org.halo.fleet.sync.SettledPages
+import org.halo.fleet.ui.agents.LocalClock
+import org.halo.fleet.ui.agents.Section
 import org.halo.fleet.ui.signin.SignInProblem
 import org.halo.fleet.ui.signin.SignInScreen
 import org.halo.fleet.ui.signin.SignInStatus
@@ -48,6 +61,8 @@ class ScreenshotTest(private val appearance: Appearance) {
         RuntimeEnvironment.setQualifiers(appearance.qualifiers)
         if (appearance.night) RuntimeEnvironment.setQualifiers("+night")
         RuntimeEnvironment.setFontScale(appearance.fontScale)
+        // Still frames: the system's remove-animations setting stops pulses and spinners.
+        Settings.Global.putFloat(RuntimeEnvironment.getApplication().contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
     }
 
     @Test
@@ -71,16 +86,104 @@ class ScreenshotTest(private val appearance: Appearance) {
     }
 
     @Test
-    fun home() = capture("home") {
-        HomeScreen(serverLabel = "fleet.example.com", onSignOut = {})
+    fun agentList() = captureAgents("agent_list")
+
+    @Test
+    fun agentListWorking() = captureAgents("agent_list_working", section = Section.Working)
+
+    @Test
+    fun agentListSnoozed() = captureAgents("agent_list_snoozed", section = Section.Snoozed)
+
+    @Test
+    fun agentListSettled() = captureAgents(
+        "agent_list_settled",
+        section = Section.Settled,
+        settled = SettledPages(loaded = true, more = true),
+    )
+
+    @Test
+    fun agentListNothingWaiting() = captureAgents(
+        "agent_list_nothing_waiting",
+        agents = SampleAgents.all.filter { it.inbox != Inbox.PENDING && it.pinned == null && it.stalled == null },
+    )
+
+    @Test
+    fun agentListNoAgents() = captureAgents(
+        "agent_list_no_agents",
+        agents = emptyList(),
+        settled = SettledPages(loaded = true),
+    )
+
+    @Test
+    fun agentListSettledFailed() = captureAgents(
+        "agent_list_settled_failed",
+        agents = emptyList(),
+        section = Section.Settled,
+        settled = SettledPages(failed = true),
+    )
+
+    @Test
+    fun agentListReconnecting() = captureAgents(
+        "agent_list_reconnecting",
+        connection = ConnectionState(Connectivity.Stage.Slow, Connectivity.Problem.Reconnecting),
+    )
+
+    @Test
+    fun agentListLost() = captureAgents(
+        "agent_list_lost",
+        connection = ConnectionState(Connectivity.Stage.Lost, Connectivity.Problem.Lost),
+    )
+
+    @Test
+    fun agentListOffline() = captureAgents(
+        "agent_list_offline",
+        connection = ConnectionState(Connectivity.Stage.Offline, Connectivity.Problem.Offline),
+    )
+
+    /** An agent opened from the list: over it on phones, beside it on tablets. */
+    @Test
+    fun agent() = captureAgents(
+        "agent",
+        open = Destination.Agent(SampleAgents.STALLED),
+        connection = ConnectionState(Connectivity.Stage.Slow, Connectivity.Problem.Reconnecting),
+    )
+
+    private fun captureAgents(
+        screen: String,
+        agents: List<AgentSummary> = SampleAgents.all,
+        section: Section = Section.Ready,
+        settled: SettledPages = SettledPages(),
+        connection: ConnectionState = ConnectionState(Connectivity.Stage.Live, null),
+        open: Destination? = Destination.Agent(SampleAgents.READY).takeIf { appearance.wide && agents.any { it.id == SampleAgents.READY } },
+    ) = capture(screen) {
+        val list = AgentList().apply { page(agents) }
+        val state = AgentListState(list.snapshot, complete = true, settled = settled, status = SubscriptionStatus.Offline)
+        val backStack = remember { NavBackStack<Destination>(Destination.AgentList).apply { open?.let(::add) } }
+        AgentNavigation(
+            backStack = backStack,
+            serverLabel = "fleet.example.com",
+            list = state,
+            roleTitles = SampleAgents.roleTitles,
+            connection = connection,
+            section = section,
+            onChooseSection = {},
+            onLoadSettled = {},
+            onRetryConnection = {},
+            onSignOut = {},
+        )
     }
 
     private fun capture(screen: String, content: @Composable () -> Unit) {
         captureRoboImage("src/test/screenshots/${screen}_${appearance.fileSuffix}.png") {
-            val scheme = appearance.colorScheme
-            if (scheme == null) FleetTheme(content = content) else FleetTheme(scheme, content)
+            CompositionLocalProvider(LocalClock provides SampleAgents.clock) {
+                val scheme = appearance.colorScheme
+                if (scheme == null) FleetTheme(content = content) else FleetTheme(scheme, content)
+            }
         }
     }
+
+    private val Appearance.wide: Boolean
+        get() = qualifiers == RobolectricDeviceQualifiers.MediumTablet
 
     private val Appearance.fileSuffix: String
         get() = name.replace(Regex("(?<=.)([A-Z])"), "_$1").lowercase()

@@ -6,13 +6,13 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.launch
 import org.halo.fleet.AppContainer
 import org.halo.fleet.session.SessionState
-import org.halo.fleet.ui.home.HomeScreen
 import org.halo.fleet.ui.signin.SignInScreen
 import org.halo.fleet.ui.signin.SignInViewModel
 
@@ -30,10 +30,8 @@ fun FleetApp(container: AppContainer) {
             is SessionState.SignedOut -> SignInRoute(container)
             is SessionState.SignedIn -> {
                 val scope = rememberCoroutineScope()
-                HomeScreen(
-                    serverLabel = session.session.server.label,
-                    onSignOut = { scope.launch { container.sessions.clear() } },
-                )
+                val signedIn = remember(session.session) { container.signedIn(session.session) }
+                SignedInApp(signedIn, onSignOut = { scope.launch { container.sessions.clear() } })
             }
         }
     }

@@ -46,8 +46,8 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 - [ ] Each reconnect resumes from the last event ID received, not from the revision it first started at (tested)
 - [ ] Reconnection waits 500 ms first, doubles the wait after each failure up to 15 s, and goes back to 500 ms once a stream connects
 - [ ] A stream that receives no bytes for 45 s, heartbeats included, is dropped and reconnected (tested: a heartbeat at 30 s pushes the timeout back)
-- [ ] A subscription reconnects at once when the app returns to the foreground (tested) — Android: on the lifecycle ON_START of the screen that owns it
-- [ ] A subscription reconnects at once when the device regains network — Android: use the ConnectivityManager network callback
+- [x] A subscription reconnects at once when the app returns to the foreground (tested) — Android: on the lifecycle ON_START of the screen that owns it (tested: the agent list stops at ON_STOP of the activity and resumes from its last revision at ON_START)
+- [x] A subscription reconnects at once when the device regains network — Android: use the ConnectivityManager network callback — the list reconnects with a fresh grace period; the network callback needs a check on a phone
 - [ ] HTTP 400, 404 or 410 on a subscription is a reset: the client stops retrying and reports the status to whoever owns the subscription (tested with 404)
 - [ ] Cancelling a subscription, for example by navigating away, stops it and its retry timer straight away — Android: tie it to a coroutine scope that is cancelled with the screen or ViewModel
 
@@ -55,11 +55,11 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 
 - [ ] Each resource map keeps a revision for every record and a floor. A snapshot sets the floor to its revision, and an update at or below the floor is ignored, so a replayed update cannot bring back a resource that the snapshot no longer has (tested)
 - [ ] An update older than a record's own revision is ignored. Deletions are kept as tombstones with their revision
-- [ ] The agent collection merges list pages by each summary's `version`, so an older page cannot replace a newer update (tested)
-- [ ] A collection update merges `agents` and applies `removed` as tombstones at that revision
-- [ ] Deleted agent IDs are kept for the whole session and are never shown again, even if a later page, update or rebuilt list includes them (tested)
-- [ ] A summary whose `parent.agent` was deleted is itself treated as deleted, so late subagent summaries do not appear (tested)
-- [ ] Deleting an agent locally removes its known subagents recursively, and reports only the IDs that were newly removed (tested)
+- [x] The agent collection merges list pages by each summary's `version`, so an older page cannot replace a newer update (tested)
+- [x] A collection update merges `agents` and applies `removed` as tombstones at that revision (tested)
+- [x] Deleted agent IDs are kept for the whole session and are never shown again, even if a later page, update or rebuilt list includes them (tested)
+- [x] A summary whose `parent.agent` was deleted is itself treated as deleted, so late subagent summaries do not appear (tested)
+- [x] Deleting an agent locally removes its known subagents recursively, and reports only the IDs that were newly removed (tested)
 - [ ] Conversation events merge by cursor. A history page records the range it covers (from its oldest cursor up to the cursor it was loaded before) with its read revision, and an update older than that page for an event inside the range is ignored. Later edits and deletions are kept (tested)
 - [ ] An event with `status: "deleted"` removes that event
 - [ ] Agent metadata (`agent`) and `activity` are each replaced only by an update whose revision is at least the one already held (tested)
@@ -73,12 +73,12 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 
 ### Agent collection
 
-- [ ] The list loads `GET /agents?inbox=unsettled&direction=backward&limit=100` and then follows `next` with `&from=<next>` until every unsettled page has loaded
-- [ ] The collection subscription `/agents/subscription` starts after the first page, from the first page's revision, and handles only `update` events
-- [ ] When the list is rebuilt (on reconnect or retry), the deleted IDs are kept and the subscription resumes from the last applied collection revision, so deletions made in the meantime are learned
-- [ ] A reset of the collection subscription (400/404/410) reloads the list from scratch without resuming
-- [ ] A failure while loading list pages retries the whole list after 5 s
-- [ ] Collection updates re-render the open conversation when Trace is open or the agent is stalled, because subagent summaries feed both
+- [x] The list loads `GET /agents?inbox=unsettled&direction=backward&limit=100` and then follows `next` with `&from=<next>` until every unsettled page has loaded (tested)
+- [x] The collection subscription `/agents/subscription` starts after the first page, from the first page's revision, and handles only `update` events (tested)
+- [x] When the list is rebuilt (on reconnect or retry), the deleted IDs are kept and the subscription resumes from the last applied collection revision, so deletions made in the meantime are learned (tested, and against the sandbox)
+- [x] A reset of the collection subscription (400/404/410) reloads the list from scratch without resuming (tested)
+- [x] A failure while loading list pages retries the whole list after 5 s (tested)
+- [ ] Collection updates re-render the open conversation when Trace is open or the agent is stalled, because subagent summaries feed both — Android status: waits for the conversation.
 
 ### Conversation streams
 
@@ -93,18 +93,18 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 
 ### Connection status
 
-- [ ] The connection counts as live only when the collection stream is live and, once a conversation has loaded, its state stream is live too
-- [ ] A device that reports no network counts as down even while streams look open (tested)
-- [ ] An interruption shorter than 4 s shows nothing (tested)
-- [ ] From 4 s the status reads “Reconnecting…”, or “Connecting…” if the app has never connected (tested)
-- [ ] From 15 s it reads “Can’t reach Fleet. Retrying…” (tested). README disagrees: it says “Can’t reach Fleet” with Retry
-- [ ] At 15 s and beyond, a **Retry now** button appears only while the collection stream is not live. It reconnects the list and reloads the open conversation if that has not loaded
-- [ ] Without network, once the 4 s grace period ends the status reads “You’re offline. Waiting for network…” (tested). README calls it “You’re offline”
-- [ ] Repeated reconnect attempts do not restart the timing of an outage that is still going on (tested)
-- [ ] Returning to the foreground, or regaining network, starts a new 4 s grace period (tested)
-- [ ] The status is a small pill below the header. Quiet stages show a spinner and alert stages show a dot
-- [ ] When the status clears after a problem was shown, screen readers hear “Reconnected” once — Android: an accessibility announcement or polite live region
-- [ ] On a phone, while the drawer is open the pill moves into the drawer below its header — Android: on phone layouts, show it on whichever screen is visible, including the agent list
+- [ ] The connection counts as live only when the collection stream is live and, once a conversation has loaded, its state stream is live too — Android status: the collection stream counts; the conversation's state stream joins when the conversation exists.
+- [x] A device that reports no network counts as down even while streams look open (tested)
+- [x] An interruption shorter than 4 s shows nothing (tested)
+- [x] From 4 s the status reads “Reconnecting…”, or “Connecting…” if the app has never connected (tested, screenshot)
+- [x] From 15 s it reads “Can’t reach Fleet. Retrying…” (tested). README disagrees: it says “Can’t reach Fleet” with Retry (screenshot)
+- [ ] At 15 s and beyond, a **Retry now** button appears only while the collection stream is not live. It reconnects the list and reloads the open conversation if that has not loaded — Android status: shown for the list and reconnects it (screenshot); reloading an unloaded conversation comes with the conversation.
+- [x] Without network, once the 4 s grace period ends the status reads “You’re offline. Waiting for network…” (tested). README calls it “You’re offline” (screenshot)
+- [x] Repeated reconnect attempts do not restart the timing of an outage that is still going on (tested)
+- [x] Returning to the foreground, or regaining network, starts a new 4 s grace period (tested) — Android: ConnectionStatus restarts it on ON_START and on a new default network
+- [x] The status is a small pill below the header. Quiet stages show a spinner and alert stages show a dot (screenshot) — Android: under the top app bar, with **Retry now** as a text button
+- [ ] When the status clears after a problem was shown, screen readers hear “Reconnected” once — Android: an accessibility announcement or polite live region — Android status: a polite live region says it once the connection is live again; needs a TalkBack check on a device.
+- [x] On a phone, while the drawer is open the pill moves into the drawer below its header — Android: on phone layouts, show it on whichever screen is visible, including the agent list (screenshot) — Android: the list pane shows it, and a screen over the list shows it while the list is hidden
 - [ ] Errors that need the user, such as a conversation failing to load, show at once in the same place and replace connection messages
 - [ ] A conversation that is still loading after 1 s shows “Loading…”. This gives way to the lost and offline messages
 - [ ] If the status's button had focus and disappears, focus moves to a nearby control
@@ -130,35 +130,35 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 
 ## Agent list
 
-- [ ] The agent list shows root agents only. Subagents never appear in any section or among the pins, including when they arrive through live updates (tested) — Android: the list pane of a list-detail layout. It sits beside the conversation on wide screens and is a separate screen on phones
-- [ ] Pinned agents are shown first, then a divider, then the Ready agents
-- [ ] An agent is pinned when `pinned` is not null and its inbox is `pending` or `busy`. Pins are ordered by their `pinned` value, then by ID (tested)
-- [ ] A snoozed or settled pin leaves the pins, and a snoozed pin returns to the top when it wakes (tested)
-- [ ] Pins are hidden while another section is being shown
-- [ ] **Working**, **Snoozed** and **Settled** sit at the foot of the list in a fixed order. Working and Snoozed show their counts and Settled has no count
-- [ ] Choosing a section lists its agents instead of the Ready ones and marks the section as selected. Choosing it again returns to Ready. The section buttons never move
-- [ ] Each visit starts with Ready — Android: each app launch
-- [ ] Within a section, agents are ordered by the second part of `position` (`<inbox>:<order>:<id>`), then by ID: descending for Ready, Working and Settled, and ascending for Snoozed
-- [ ] Stalled roots that need attention move to the top of Ready from whichever section they are in, newest `since` first then by ID descending, and return to their section once the stall clears. Pinned stalled agents stay among the pins (tested)
-- [ ] The Ready empty state says nothing while agents are pinned, while unsettled pages are still loading, or while there are no unsettled agents and Settled has not loaded
-- [ ] Once everything has loaded, an empty Ready list says “Nothing waiting for you”, or “No agents yet” when there are no root agents at all, settled ones included
-- [ ] When no unsettled agents exist, the first Settled page is loaded automatically to decide between those two texts. README says that Settled loads only when first listed
-- [ ] Empty sections say “No working agents”, “No snoozed agents” and “No settled agents”. Settled says “Loading…” while it loads
-- [ ] Settled agents load when Settled is first shown, with `GET /agents?inbox=settled&direction=backward&limit=100`. **Load more** fetches the next page and is disabled while loading
-- [ ] A failed Settled load shows “Could not load settled agents.” with **Retry**
-- [ ] Each row shows the agent's title on the first line, with the time beside it. The second line has a state dot and then, in order of priority: “Stalled”, “Waiting until <time>”, “Interrupting…” while an interrupt is pending, or the role's title
-- [ ] The time is how long the agent has been in its state (`since`), or how long until it wakes (`until`) when snoozed
-- [ ] Relative times read “now” under a minute, then `Nm`, `Nh` (under 24 h) and `Nd`. Future times read `in Nm`, `in Nh` and `in Nd`, rounded up
-- [ ] The full local date and time of a row's timestamp is available — Android: in the row's content description or a long-press tooltip
-- [ ] Relative times and deadline days refresh every 60 s, including the change of day at midnight
-- [ ] The state dot's color reflects the inbox state (pending, busy, snoozed, settled) or stalled
-- [ ] The open agent's row is marked as current — Android: selected state in the list pane, and the selected semantics
-- [ ] Rows are keyed by agent ID, so focus and scroll position survive updates
-- [ ] If a focused row moves to a section that is not showing, focus moves to that section's button
-- [ ] While any agent is marked stalled, the control that shows the list gets a red dot and reads “Open sidebar, N stalled” — Android: a badge on the navigation affordance when the list pane is hidden, with a content description that gives the count
-- [ ] The list can be hidden on large screens with Ctrl/⌘ B, and that choice is kept across launches — Android: a hide-list-pane control on expanded layouts, with the shortcut on hardware keyboards
-- [ ] Settings and New agent are reachable from the list — Android: from the list pane's top bar or a FAB
-- [ ] An agent deleted here or elsewhere leaves the list at once and never comes back (tested)
+- [x] The agent list shows root agents only. Subagents never appear in any section or among the pins, including when they arrive through live updates (tested) — Android: the list pane of a list-detail layout. It sits beside the conversation on wide screens and is a separate screen on phones (screenshot of the two-pane layout)
+- [x] Pinned agents are shown first, then a divider, then the Ready agents (screenshot)
+- [x] An agent is pinned when `pinned` is not null and its inbox is `pending` or `busy`. Pins are ordered by their `pinned` value, then by ID (tested)
+- [x] A snoozed or settled pin leaves the pins, and a snoozed pin returns to the top when it wakes (tested)
+- [x] Pins are hidden while another section is being shown (tested, screenshot)
+- [x] **Working**, **Snoozed** and **Settled** sit at the foot of the list in a fixed order. Working and Snoozed show their counts and Settled has no count (screenshot) — Android: a connected Material 3 button group under the list. At large font sizes the count goes under the name
+- [x] Choosing a section lists its agents instead of the Ready ones and marks the section as selected. Choosing it again returns to Ready. The section buttons never move (screenshot) — Android: toggle buttons, so the chosen one reads as checked
+- [x] Each visit starts with Ready — Android: each app launch — the choice survives rotation and process death, not a new launch
+- [x] Within a section, agents are ordered by the second part of `position` (`<inbox>:<order>:<id>`), then by ID: descending for Ready, Working and Settled, and ascending for Snoozed (tested)
+- [x] Stalled roots that need attention move to the top of Ready from whichever section they are in, newest `since` first then by ID descending, and return to their section once the stall clears. Pinned stalled agents stay among the pins (tested)
+- [x] The Ready empty state says nothing while agents are pinned, while unsettled pages are still loading, or while there are no unsettled agents and Settled has not loaded (tested)
+- [x] Once everything has loaded, an empty Ready list says “Nothing waiting for you”, or “No agents yet” when there are no root agents at all, settled ones included (tested, screenshot)
+- [x] When no unsettled agents exist, the first Settled page is loaded automatically to decide between those two texts. README says that Settled loads only when first listed (tested)
+- [x] Empty sections say “No working agents”, “No snoozed agents” and “No settled agents”. Settled says “Loading…” while it loads (tested, screenshot) — Android: after a failed first read Settled says nothing rather than “No settled agents”
+- [x] Settled agents load when Settled is first shown, with `GET /agents?inbox=settled&direction=backward&limit=100`. **Load more** fetches the next page and is disabled while loading (tested, screenshot)
+- [x] A failed Settled load shows “Could not load settled agents.” with **Retry** (tested, screenshot) — Android: inline in Settled, or in Ready while it decides the empty text, instead of a toast
+- [x] Each row shows the agent's title on the first line, with the time beside it. The second line has a state dot and then, in order of priority: “Stalled”, “Waiting until <time>”, “Interrupting…” while an interrupt is pending, or the role's title (screenshot)
+- [x] The time is how long the agent has been in its state (`since`), or how long until it wakes (`until`) when snoozed (tested)
+- [x] Relative times read “now” under a minute, then `Nm`, `Nh` (under 24 h) and `Nd`. Future times read `in Nm`, `in Nh` and `in Nd`, rounded up (tested)
+- [ ] The full local date and time of a row's timestamp is available — Android: in the row's content description or a long-press tooltip — Android status: the time's content description gives it; not yet covered by a semantics test.
+- [x] Relative times and deadline days refresh every 60 s, including the change of day at midnight (tested) — Android: each visible label waits exactly until its wording can change, and a deadline until local midnight, only while the app is started
+- [x] The state dot's color reflects the inbox state (pending, busy, snoozed, settled) or stalled (screenshot) — Android: primary for ready, pulsing tertiary for working, outline for snoozed, secondary for settled and error for stalled
+- [x] The open agent's row is marked as current — Android: selected state in the list pane, and the selected semantics (screenshot of the two-pane layout)
+- [x] Rows are keyed by agent ID, so focus and scroll position survive updates — Android: LazyColumn keys and content types, with animateItem
+- [ ] If a focused row moves to a section that is not showing, focus moves to that section's button — Android status: not done.
+- [x] While any agent is marked stalled, the control that shows the list gets a red dot and reads “Open sidebar, N stalled” — Android: a badge on the navigation affordance when the list pane is hidden, with a content description that gives the count (screenshot) — Android: the back button of a screen over the list reads “Back to agents, N stalled”
+- [ ] The list can be hidden on large screens with Ctrl/⌘ B, and that choice is kept across launches — Android: a hide-list-pane control on expanded layouts, with the shortcut on hardware keyboards — Android status: not done.
+- [ ] Settings and New agent are reachable from the list — Android: from the list pane's top bar or a FAB — Android status: **New agent** is an extended FAB that collapses on scroll and opens an empty new-agent screen for now; Settings waits for its screen, and **Sign out** is in the overflow menu until then.
+- [x] An agent deleted here or elsewhere leaves the list at once and never comes back (tested, and against the sandbox) — Android: an open agent screen closes too
 
 ## New agent
 
@@ -511,8 +511,8 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 
 ### Deadlines
 
-- [ ] `stalled_until` is the deadline when it is a number that forms a valid date. Otherwise the stall needs someone (tested)
-- [ ] Deadlines show in the device's locale and time zone as hours and minutes, with a short month and day when the deadline is not today (tested: “14:05”, “5 Dec, 17:30”) — Android: `DateTimeFormatter` with the device locale and 12/24-hour setting
+- [ ] `stalled_until` is the deadline when it is a number that forms a valid date. Otherwise the stall needs someone (tested) — Android status: a number outside the date range is no deadline (tested); a non-numeric value fails to decode rather than meaning no deadline.
+- [x] Deadlines show in the device's locale and time zone as hours and minutes, with a short month and day when the deadline is not today (tested: “14:05”, “5 Dec, 17:30”) — Android: `DateTimeFormatter` with the device locale and 12/24-hour setting — Android: ICU skeletons through `DateFormat.getBestDateTimePattern`, so en-GB in UTC reads “4 Dec, 04:10” where the web says “4:10”
 - [ ] The agent's own stall with a deadline reads “This agent is waiting until <time>.”, without the red dot. Its reason uses the “until then” wording (tested)
 - [ ] An agent waiting with stalls below it reads “This agent is waiting until <time>, and N subagent(s) can’t continue.”
 - [ ] A lone stalled subagent with a deadline reads “A subagent is waiting until <time>.”
@@ -535,13 +535,13 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 
 ### List marks and counts
 
-- [ ] A root is marked when it is stalled without a deadline, or has `stalled_descendants > 0`. Stalls below always mark their root, because Fleet does not say whether they have deadlines (tested)
-- [ ] A root whose only stall is its own with a deadline is not marked. It keeps its place and dot, shows “Waiting until <time>” in place of its role, and is not counted (tested)
-- [ ] A cleared stall unmarks its root until it stalls again (tested)
-- [ ] The open agent's root stays marked while its notice holds through a retry, so the mark does not flicker (tested)
-- [ ] Marked rows show a red dot and “Stalled” in place of the role, and lead Ready (see Agent list)
+- [x] A root is marked when it is stalled without a deadline, or has `stalled_descendants > 0`. Stalls below always mark their root, because Fleet does not say whether they have deadlines (tested)
+- [x] A root whose only stall is its own with a deadline is not marked. It keeps its place and dot, shows “Waiting until <time>” in place of its role, and is not counted (tested, screenshot)
+- [x] A cleared stall unmarks its root until it stalls again (tested)
+- [ ] The open agent's root stays marked while its notice holds through a retry, so the mark does not flicker (tested) — Android status: `stalledRoots` takes the held root (tested); the conversation's notice will pass it.
+- [x] Marked rows show a red dot and “Stalled” in place of the role, and lead Ready (see Agent list) (tested, screenshot)
 - [ ] Trace's agent links show “Stalled”, “Waiting until <time>” (with “ · N stalled below” when there are stalls below), “Subagent stalled” or “N subagents stalled”, with the reason (tested)
-- [ ] A settled agent that stalled before launch shows once Settled is opened
+- [x] A settled agent that stalled before launch shows once Settled is opened (tested)
 
 ## Status menu
 
@@ -847,7 +847,7 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 - [ ] View load failures show in the status area at once, with **Retry**
 - [ ] Role and provider pages show “Loading…” only after 500 ms, and conversations only after 1 s
 - [ ] Without a connection, drafts, attachment references and the unconfirmed send stay available, but nothing is sent until Fleet is reachable
-- [ ] API responses, credentials, model streams and writes are never cached for offline use — Android: no HTTP cache for API calls
+- [x] API responses, credentials, model streams and writes are never cached for offline use — Android: no HTTP cache for API calls — the OkHttp client has no cache, and the agent list lives in memory for the session
 - [ ] Errors use Fleet's own messages where available, and keep the user's draft wherever a write fails
 - [ ] Toasts and snackbars about an agent go with it when it is deleted
 
