@@ -142,6 +142,32 @@ class FleetApi(
     }
 
     /**
+     * Reads the bytes of the blob [id], such as an image. Fleet limits
+     * images to 10 MiB, so anything larger is refused rather than held.
+     *
+     * @throws ApiError when Fleet answers with an error status.
+     * @throws IOException when there is no answer or the blob is too large.
+     */
+    suspend fun blob(session: Session, id: String): ByteArray = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url(session.server.endpoint("/blobs/$id"))
+            .header("Authorization", "Bearer ${session.token}")
+            .build()
+        val call = requestClient.newCall(request)
+        call.timeout().timeout(BLOB_TIMEOUT.inWholeMilliseconds, TimeUnit.MILLISECONDS)
+        call.await().use { response ->
+            call.cancelWith {
+                if (!response.isSuccessful) throw apiError(session, response.code, response.body.string())
+                val length = response.body.contentLength()
+                if (length > MAX_BLOB_BYTES) throw IOException("The blob is too large")
+                val source = response.body.source()
+                if (source.request(MAX_BLOB_BYTES + 1)) throw IOException("The blob is too large")
+                source.readByteArray()
+            }
+        }
+    }
+
+    /**
      * Sends a prepared write, retrying a failure that may be temporary. Every
      * attempt repeats the operation exactly, so Fleet applies it at most once.
      */
@@ -345,7 +371,9 @@ class FleetApi(
         const val SIGN_IN_REQUIRED = "sign_in_required"
         const val LAST_WRITE_ATTEMPT = 2
         const val CHUNK_BYTES = 8192L
+        const val MAX_BLOB_BYTES = 10L * 1024 * 1024
         val READ_TIMEOUT = 15.seconds
+        val BLOB_TIMEOUT = 30.seconds
         val WRITE_TIMEOUT = 20.seconds
         val WRITE_RETRY_DELAY = 400.milliseconds
         val FIRST_RETRY_DELAY = 500.milliseconds

@@ -1,0 +1,133 @@
+package org.halo.fleet.ui
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
+import kotlinx.coroutines.Dispatchers
+import org.halo.fleet.ui.conversation.BlobImages
+import org.halo.fleet.ui.conversation.ChatItem
+import org.halo.fleet.ui.conversation.ChatState
+import org.halo.fleet.ui.conversation.ChatStatus
+import org.halo.fleet.ui.conversation.Indicator
+import org.halo.fleet.ui.conversation.LoadState
+import org.halo.fleet.ui.conversation.MarkerKind
+import org.halo.fleet.ui.conversation.ReadingPosition
+import org.halo.fleet.ui.conversation.parseMarkdown
+import java.io.ByteArrayOutputStream
+
+/** Conversations with something of everything the chat shows, for screenshots. */
+object SampleConversation {
+
+    const val BROKEN_IMAGE = "999"
+
+    /** Images drawn on the spot: a wide one for “1” and a tall one for anything else. */
+    val images = BlobImages(
+        fetch = { id ->
+            if (id == BROKEN_IMAGE) error("No such blob")
+            image(if (id == "1") 640 else 360, if (id == "1") 400 else 560)
+        },
+        decoding = Dispatchers.Unconfined,
+    )
+
+    private const val REPLY = """## Deploy notes
+
+The release is **ready**, with two changes and one *small* fix:
+
+1. Faster startup on a cold boot
+2. Retries for `fetch` calls
+
+- [x] Migrations checked
+- [ ] Changelog updated
+
+```kotlin
+fun main() = println("Deploying build 2.4.1 to production with the new config")
+```
+
+| Service | Region | Status |
+|---|---|:---:|
+| api | eu-west | ok |
+| web | us-east | `degraded` |
+
+> Deploy after 18:00 to avoid peak traffic.
+
+See [the runbook](https://example.com/runbook) for details. <b>Raw HTML</b> stays text.
+
+---
+
+That's all."""
+
+    private fun reply(cursor: String, text: String) =
+        ChatItem.AgentReply("event:$cursor", parseMarkdown(text), copyText = text)
+
+    private fun user(cursor: String, text: String, vararg images: String) =
+        ChatItem.UserMessage("event:$cursor", text, images.toList())
+
+    /** A finished exchange with Markdown and images, read from its top. */
+    fun markdown() = ChatState(
+        load = LoadState.Ready,
+        history = listOf(
+            user("1", "Can you summarise the deploy notes and check the build?", "1"),
+            reply("2", REPLY),
+            ChatItem.ToolImages("event:4", listOf("2", BROKEN_IMAGE)),
+            user("5", "Thanks!"),
+        ),
+        restore = ReadingPosition(end = false, key = "event:1"),
+    )
+
+    /** A response streaming in after a steering message, at the conversation's end. */
+    fun streaming() = ChatState(
+        load = LoadState.Ready,
+        history = listOf(
+            user("1", "Check the staging logs for errors since this morning."),
+            reply("2", "I'll start with the API service."),
+            ChatItem.Marker("event:3", MarkerKind.Interrupted),
+            user("4", "Look at the worker queue too."),
+        ),
+        preview = ChatItem.AgentReply(
+            ChatItem.PREVIEW,
+            parseMarkdown("Found **3 errors** in the worker queue so far:\n\n- `timeout` after 30 s\n- a missing"),
+            copyText = null,
+        ),
+        pending = listOf(ChatItem.UserMessage("message:9", "And the cron jobs, please.", emptyList())),
+    )
+
+    /** Compaction under way after an earlier one finished. */
+    fun compacting() = ChatState(
+        load = LoadState.Ready,
+        history = listOf(
+            user("1", "Keep going with the migration."),
+            reply("2", "Moved 40 of 120 tables so far."),
+            ChatItem.Marker("event:3", MarkerKind.Compacted),
+            reply("4", "Moved 80 of 120 tables."),
+        ),
+        status = ChatStatus(indicator = Indicator.Compacting),
+    )
+
+    /** Work running on after the turn, with nothing else to say. */
+    fun background() = ChatState(
+        load = LoadState.Ready,
+        history = listOf(
+            user("1", "Start the nightly benchmarks and tell me when they finish."),
+            reply("2", "Started them in the background. I'll report back when they finish."),
+        ),
+        status = ChatStatus(background = true),
+    )
+
+    /** The agent working with no reply yet. */
+    fun working() = ChatState(
+        load = LoadState.Ready,
+        history = listOf(user("1", "Index the design docs.")),
+        status = ChatStatus(indicator = Indicator.Working),
+    )
+
+    private fun image(width: Int, height: Int): ByteArray {
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val paint = Paint().apply {
+            shader = LinearGradient(0f, 0f, width.toFloat(), height.toFloat(), 0xFF5B7DB1.toInt(), 0xFFE7B76B.toInt(), Shader.TileMode.CLAMP)
+        }
+        Canvas(bitmap).drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
+        return ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+    }
+}

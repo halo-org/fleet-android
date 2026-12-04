@@ -1,0 +1,221 @@
+package org.halo.fleet.ui.conversation
+
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
+import org.halo.fleet.sync.Activity
+import org.halo.fleet.sync.ConversationState
+import org.halo.fleet.sync.Event
+import org.halo.fleet.sync.MessageRecord
+import org.halo.fleet.sync.Preview
+import org.halo.fleet.sync.PreviewBlock
+import org.halo.fleet.sync.RecordStatus
+import org.halo.fleet.sync.StallReason
+import org.halo.fleet.sync.ToolCallRecord
+import org.halo.fleet.sync.Turn
+import org.halo.fleet.sync.deleted
+import org.halo.fleet.sync.event
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** What the chat shows of events, previews and activity, as Fleet Web's render.js does. */
+class ChatRendererTest {
+
+    private fun payload(cursor: String, build: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit): Event = Event.from(
+        buildJsonObject {
+            put("status", Event.SETTLED)
+            put("cursor", cursor)
+            putJsonObject("payload", build)
+        },
+    )
+
+    private fun text(text: String) = buildJsonObject {
+        put("type", "text")
+        put("text", text)
+    }
+
+    private fun image(id: String) = buildJsonObject {
+        put("type", "image")
+        put("blob_id", id)
+    }
+
+    private fun input(cursor: String, vararg content: JsonObject) = payload(cursor) {
+        put("type", "input")
+        put("message_id", cursor)
+        putJsonArray("content") { content.forEach { add(it) } }
+    }
+
+    private fun reply(cursor: String, vararg output: JsonObject) = payload(cursor) {
+        put("type", "model_response")
+        putJsonArray("output") { output.forEach { add(it) } }
+    }
+
+    private fun state(
+        events: List<Event> = emptyList(),
+        activity: Activity = Activity(),
+        messages: List<MessageRecord> = emptyList(),
+        tools: List<ToolCallRecord> = emptyList(),
+    ) = ConversationState(null, activity, events, messages, tools)
+
+    private fun streaming(cursor: String, vararg texts: String) = Preview(
+        Preview.STREAMING,
+        cursor,
+        texts.mapIndexed { index, text -> PreviewBlock(index, "text", text = text) }.reversed(),
+    )
+
+    private val reasoning = buildJsonObject {
+        put("type", "reasoning")
+        put("content", "Hidden")
+    }
+
+    private val call = buildJsonObject {
+        put("type", "tool_call")
+        put("id", "c1")
+        put("tool", "read")
+        putJsonObject("input") {}
+    }
+
+    @Test
+    fun `user messages show their text, images and other blocks by type`() {
+        val document = buildJsonObject { put("type", "document") }
+        val item = chatItem(input("1", text("Look"), image("42"), document, image("not-a-blob")))
+        assertEquals(ChatItem.UserMessage("event:1", "Look\n\n[document]", listOf("42")), item)
+    }
+
+    @Test
+    fun `replies show only their text, and nothing without text`() {
+        val item = chatItem(reply("2", reasoning, text("First"), call, text("Second"))) as ChatItem.AgentReply
+        assertEquals("First\n\nSecond", item.copyText)
+        assertEquals(2, item.blocks.size)
+        assertNull(chatItem(reply("3", reasoning, call)))
+    }
+
+    @Test
+    fun `tool results show only their images`() {
+        fun result(vararg content: JsonObject) = payload("4") {
+            put("type", "tool_result")
+            put("call_id", "c1")
+            putJsonObject("output") { putJsonArray("content") { content.forEach { add(it) } } }
+        }
+        assertEquals(ChatItem.ToolImages("event:4", listOf("7")), chatItem(result(text("ok"), image("7"))))
+        assertNull(chatItem(result(text("ok"))))
+    }
+
+    @Test
+    fun `compactions and interruptions are markers, and other turn ends show nothing`() {
+        assertEquals(ChatItem.Marker("event:5", MarkerKind.Compacted), chatItem(event("5", "compaction")))
+        val interrupted = payload("6") {
+            put("type", "turn_end")
+            put("reason", "interrupted")
+        }
+        assertEquals(ChatItem.Marker("event:6", MarkerKind.Interrupted), chatItem(interrupted))
+        val completed = payload("7") {
+            put("type", "turn_end")
+            put("reason", "completed")
+        }
+        assertNull(chatItem(completed))
+        assertNull(chatItem(deleted("8")))
+        assertNull(chatItem(event("9", "something_new")))
+    }
+
+    @Test
+    fun `items of unchanged events are reused`() {
+        val renderer = ChatRenderer()
+        val first = input("1", text("Hi"))
+        val one = renderer.render(state(listOf(first)), null)
+        val two = renderer.render(state(listOf(first, reply("2", text("Hello")))), null)
+        assertSame(one.history[0], two.history[0])
+        // A preview token leaves the history list itself alone.
+        val three = renderer.render(state(listOf(first, reply("2", text("Hello")))), streaming("2", "More"))
+        assertEquals(two.history, three.history)
+    }
+
+    @Test
+    fun `the preview shows its text blocks in order, until an event answers it`() {
+        val renderer = ChatRenderer()
+        val preview = streaming("1", "One", "Two")
+        val shown = renderer.render(state(listOf(input("1"))), preview).preview!!
+        assertEquals(listOf("One", "Two"), shown.blocks.map { (it as MarkdownBlock.Paragraph).text.text })
+        assertTrue(shown.streaming)
+
+        // The reply may arrive on its stream before the preview's stream says so.
+        val answered = renderer.render(state(listOf(input("1"), reply("2", text("One Two")))), preview)
+        assertNull(answered.preview)
+    }
+
+    @Test
+    fun `a preview without text shows the working indicator instead`() {
+        val renderer = ChatRenderer()
+        val thinking = Preview(Preview.STREAMING, "1", listOf(PreviewBlock(0, "reasoning", text = "Hmm")))
+        val chat = renderer.render(state(listOf(input("1"))), thinking)
+        assertNull(chat.preview)
+        assertEquals(Indicator.Working, chat.status.indicator)
+    }
+
+    @Test
+    fun `the indicator says what the agent is doing, unless the preview shows it`() {
+        val renderer = ChatRenderer()
+        val active = Activity(turn = Turn.ACTIVE)
+        assertEquals(Indicator.Working, renderer.render(state(activity = active), null).status.indicator)
+        assertNull(renderer.render(state(activity = active), streaming("0", "Hi")).status.indicator)
+        assertEquals(
+            Indicator.Interrupting,
+            renderer.render(state(activity = active.copy(interruptPending = true)), streaming("0", "Hi")).status.indicator,
+        )
+        assertEquals(Indicator.Compacting, renderer.render(state(), Preview(Preview.COMPACTING, "0")).status.indicator)
+        val sync = ToolCallRecord(RecordStatus.PENDING, "c1", tool = "read")
+        assertEquals(Indicator.Working, renderer.render(state(tools = listOf(sync)), null).status.indicator)
+        // A stall notice takes the indicator's place.
+        val stalled = active.copy(stalled = StallReason("model_error"))
+        assertNull(renderer.render(state(activity = stalled), null).status.indicator)
+    }
+
+    @Test
+    fun `async calls after the turn run in the background until their results load`() {
+        val renderer = ChatRenderer()
+        val async = ToolCallRecord(RecordStatus.PENDING, "c1", tool = "watch", isAsync = true)
+        val running = renderer.render(state(listOf(input("1")), tools = listOf(async)), null).status
+        assertEquals(ChatStatus(background = true), running)
+
+        val busy = renderer.render(state(listOf(input("1")), Activity(turn = Turn.ACTIVE), tools = listOf(async)), null).status
+        assertEquals(ChatStatus(indicator = Indicator.Working), busy)
+
+        val result = payload("2") {
+            put("type", "tool_result")
+            put("call_id", "c1")
+            putJsonObject("output") { putJsonArray("content") {} }
+        }
+        assertEquals(ChatStatus(), renderer.render(state(listOf(input("1"), result), tools = listOf(async)), null).status)
+    }
+
+    @Test
+    fun `an empty conversation says so`() {
+        assertEquals(ChatStatus(empty = true), ChatRenderer().render(state(), null).status)
+        val message = MessageRecord(RecordStatus.PENDING, "m1", position = "1", mode = "queue")
+        assertEquals(ChatStatus(), ChatRenderer().render(state(messages = listOf(message)), null).status)
+    }
+
+    @Test
+    fun `steering messages show at once, and queued ones wait by the composer`() {
+        val steer = MessageRecord(RecordStatus.PENDING, "m1", position = "1", mode = "steer", content = listOf())
+        val queue = MessageRecord(RecordStatus.PENDING, "m2", position = "2", mode = "queue")
+        val chat = ChatRenderer().render(state(messages = listOf(steer, queue)), null)
+        assertEquals(listOf("message:m1"), chat.pending.map { it.key })
+    }
+
+    @Test
+    fun `new messages at the end rise in, but not what replaces a preview or pending message`() {
+        val renderer = ChatRenderer()
+        val first = input("1", text("Hi"))
+        renderer.render(state(listOf(first)), null)
+        assertEquals(setOf("event:2"), renderer.render(state(listOf(first, reply("2", text("Yo")))), null).rising)
+
+        renderer.render(state(listOf(first)), streaming("1", "Yo"))
+        assertEquals(emptySet<String>(), renderer.render(state(listOf(first, reply("2", text("Yo")))), null).rising)
+    }
+}

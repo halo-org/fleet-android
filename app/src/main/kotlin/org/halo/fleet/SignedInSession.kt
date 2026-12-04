@@ -5,6 +5,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -16,6 +21,8 @@ import org.halo.fleet.api.SubscriptionStatus
 import org.halo.fleet.session.Session
 import org.halo.fleet.sync.AgentCollection
 import org.halo.fleet.sync.Roles
+import org.halo.fleet.ui.conversation.BlobImages
+import org.halo.fleet.ui.conversation.ReadingPositions
 
 /**
  * What lives as long as one signed-in session. It follows Fleet between
@@ -23,10 +30,13 @@ import org.halo.fleet.sync.Roles
  * foreground. Use it from the main thread, and [close] it when the session
  * ends.
  */
-class SignedInSession(val session: Session, api: FleetApi, network: DefaultNetwork) {
+class SignedInSession(val session: Session, private val api: FleetApi, network: DefaultNetwork) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var started = false
+    private val mutableRetries = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    private val conversationLive = MutableStateFlow(true)
+    private var conversationOwner: Any? = null
 
     val roles = Roles(read = { api.request(session, it) })
 
@@ -36,6 +46,14 @@ class SignedInSession(val session: Session, api: FleetApi, network: DefaultNetwo
         follow = { path, after -> api.subscribe(session, path, after) },
     )
 
+    val images = BlobImages(fetch = { api.blob(session, it) })
+
+    /** Where each agent was left, for when it opens again this session. */
+    val positions = ReadingPositions()
+
+    /** **Retry now** and a regained network, which reload an open conversation that has not loaded. */
+    val retries: SharedFlow<Unit> = mutableRetries.asSharedFlow()
+
     val connection = ConnectionStatus(
         scope,
         Connectivity(now = SystemClock::elapsedRealtime, online = { network.online.value }),
@@ -44,13 +62,18 @@ class SignedInSession(val session: Session, api: FleetApi, network: DefaultNetwo
 
     init {
         scope.launch {
-            agents.state.map { it.status == SubscriptionStatus.Live }.distinctUntilChanged().collect(connection::set)
+            // Live needs the list's stream and, once a conversation has loaded, its update stream.
+            agents.state.map { it.status == SubscriptionStatus.Live }
+                .combine(conversationLive) { list, conversation -> list && conversation }
+                .distinctUntilChanged()
+                .collect(connection::set)
         }
         scope.launch {
             network.regained.collect {
                 if (!started) return@collect
                 connection.restart()
                 agents.reconnect()
+                mutableRetries.tryEmit(Unit)
             }
         }
     }
@@ -68,8 +91,33 @@ class SignedInSession(val session: Session, api: FleetApi, network: DefaultNetwo
         agents.stop()
     }
 
+    /** Reads [path] from Fleet. */
+    suspend fun read(path: String) = api.request(session, path)
+
+    /** Follows the event stream at [path] after revision [after]. */
+    fun follow(path: String, after: String?) = api.subscribe(session, path, after)
+
     /** Reconnects at once, for **Retry now**. */
-    fun retryNow() = agents.reconnect()
+    fun retryNow() {
+        agents.reconnect()
+        mutableRetries.tryEmit(Unit)
+    }
+
+    /**
+     * Reports the update stream of the conversation [owner] shows, or null
+     * when it stops. Only the latest owner's report counts, since a closing
+     * conversation may report after the next one opens.
+     */
+    fun conversationStatus(owner: Any, status: SubscriptionStatus?) {
+        if (status == null) {
+            if (conversationOwner !== owner) return
+            conversationOwner = null
+            conversationLive.value = true
+        } else {
+            conversationOwner = owner
+            conversationLive.value = status == SubscriptionStatus.Live
+        }
+    }
 
     fun close() = scope.cancel()
 }

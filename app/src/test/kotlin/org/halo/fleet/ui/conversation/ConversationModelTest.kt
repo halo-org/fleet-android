@@ -1,0 +1,414 @@
+package org.halo.fleet.ui.conversation
+
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.yield
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
+import org.halo.fleet.api.ApiError
+import org.halo.fleet.api.ApiResponse
+import org.halo.fleet.api.ServerSentEvent
+import org.halo.fleet.api.SubscriptionStatus
+import org.halo.fleet.api.SubscriptionUpdate
+import org.halo.fleet.sync.AgentCollection
+import org.halo.fleet.sync.Event
+import org.halo.fleet.sync.EventPayload
+import org.halo.fleet.sync.input
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.IOException
+
+/** Opening, following, resetting and paging one agent's conversation against a fake Fleet. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class ConversationModelTest {
+
+    private class FakeFleet {
+        val answers = mutableMapOf<String, () -> ApiResponse>()
+        val reads = mutableListOf<String>()
+        val subscriptions = mutableListOf<Pair<String, String?>>()
+        val streams = mutableMapOf<String, Channel<SubscriptionUpdate>>()
+
+        suspend fun read(path: String): ApiResponse {
+            reads += path
+            // Answers arrive later, as over a network.
+            yield()
+            return checkNotNull(answers[path]) { "Unexpected read of $path" }()
+        }
+
+        fun follow(path: String, after: String?): Flow<SubscriptionUpdate> {
+            subscriptions += path to after
+            return Channel<SubscriptionUpdate>(Channel.UNLIMITED).also { streams[path] = it }.receiveAsFlow()
+        }
+
+        fun answer(path: String, revision: String, data: JsonElement) {
+            answers[path] = { ApiResponse(data, revision) }
+        }
+
+        fun fail(path: String, status: Int? = null) {
+            answers[path] = { throw if (status == null) IOException("unreachable") else ApiError(status, null, "Failed") }
+        }
+
+        /** Answers the five reads of opening agent 7. */
+        fun agent(events: List<Event>, revisions: List<String> = listOf("10", "10", "10", "10", "10")) {
+            answer(BASE, revisions[0], details("7"))
+            answer(FIRST_PAGE, revisions[1], page(events))
+            answer("$BASE/messages", revisions[2], JsonArray(emptyList()))
+            answer("$BASE/activity", revisions[3], buildJsonObject { put("turn", "idle") })
+            answer("$BASE/tool-calls", revisions[4], JsonArray(emptyList()))
+        }
+
+        fun update(id: String, events: List<Event>) {
+            val data = buildJsonObject { put("events", page(events)) }
+            streams.getValue(UPDATES).trySend(ServerSentEvent("update", data.toString(), id))
+        }
+    }
+
+    private val fleet = FakeFleet()
+    private val retries = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    private val statuses = mutableListOf<SubscriptionStatus?>()
+    private val positions = ReadingPositions()
+
+    private fun TestScope.agents() = AgentCollection(backgroundScope, read = { error("unused") }, follow = { _, _ -> emptyFlow() })
+
+    private fun TestScope.model(call: String? = null, agents: AgentCollection = agents()) = ConversationModel(
+        agent = "7",
+        call = call,
+        read = fleet::read,
+        follow = fleet::follow,
+        agents = agents,
+        positions = positions,
+        onStreamStatus = { statuses += it },
+        retries = retries,
+        scope = backgroundScope,
+        decoding = UnconfinedTestDispatcher(testScheduler),
+    )
+
+    private val ConversationModel.keys get() = chat.history.map { it.key }
+
+    @Test
+    fun `reads five resources at once and follows after the smallest revision`() = runTest {
+        fleet.agent(listOf(reply("2", "Hi"), input("1")), revisions = listOf("12", "11", "9", "13", "10"))
+        val model = model()
+
+        model.start()
+        runCurrent()
+
+        assertEquals(listOf(BASE, FIRST_PAGE, "$BASE/messages", "$BASE/activity", "$BASE/tool-calls"), fleet.reads)
+        assertEquals(listOf(UPDATES to "9", PREVIEWS to null), fleet.subscriptions)
+        assertEquals(LoadState.Ready, model.chat.load)
+        assertEquals(listOf("event:1", "event:2"), model.keys)
+        assertEquals(OlderHistory.None, model.chat.older)
+    }
+
+    @Test
+    fun `applies updates and reports the stream's status once loaded`() = runTest {
+        fleet.agent(listOf(input("1")))
+        val model = model()
+        model.start()
+        runCurrent()
+
+        fleet.streams.getValue(UPDATES).trySend(SubscriptionUpdate.Status(SubscriptionStatus.Live))
+        fleet.update("11", listOf(reply("2", "Hello")))
+        runCurrent()
+
+        assertEquals(listOf("event:1", "event:2"), model.keys)
+        assertEquals(listOf<SubscriptionStatus?>(SubscriptionStatus.Live), statuses)
+
+        model.stop()
+        assertEquals(listOf(SubscriptionStatus.Live, null), statuses)
+    }
+
+    @Test
+    fun `starting again resumes the stream after the last revision applied`() = runTest {
+        fleet.agent(listOf(input("1")))
+        val model = model()
+        model.start()
+        runCurrent()
+        fleet.update("14", listOf(reply("2", "Hello")))
+        runCurrent()
+
+        model.stop()
+        model.start()
+        runCurrent()
+
+        assertEquals(5, fleet.reads.size)
+        assertEquals(listOf(UPDATES to "10", PREVIEWS to null, UPDATES to "14", PREVIEWS to null), fleet.subscriptions)
+    }
+
+    @Test
+    fun `streams a preview and clears it when its stream goes offline`() = runTest {
+        fleet.agent(listOf(input("1")))
+        val model = model()
+        model.start()
+        runCurrent()
+        val previews = fleet.streams.getValue(PREVIEWS)
+
+        previews.trySend(ServerSentEvent("preview", """{"status":"streaming","input_cursor":"1","output":[]}""", null))
+        previews.trySend(ServerSentEvent("preview_block", """{"index":0,"type":"text"}""", null))
+        previews.trySend(ServerSentEvent("preview_text", "Thinking aloud", null))
+        runCurrent()
+        assertEquals(ChatItem.PREVIEW, model.chat.preview?.key)
+        assertNull(model.chat.status.indicator)
+
+        previews.trySend(SubscriptionUpdate.Status(SubscriptionStatus.Offline))
+        runCurrent()
+        assertNull(model.chat.preview)
+    }
+
+    @Test
+    fun `a 404 reset means the agent was deleted, with its tree`() = runTest {
+        fleet.agent(listOf(input("1")))
+        val agents = agents()
+        val model = model(agents = agents)
+        model.start()
+        runCurrent()
+
+        fleet.streams.getValue(UPDATES).trySend(SubscriptionUpdate.Reset(404))
+        runCurrent()
+
+        assertEquals(LoadState.Deleted, model.chat.load)
+        assertTrue(agents.isDeleted("7"))
+        assertEquals(5, fleet.reads.size)
+        assertEquals(null, statuses.last())
+    }
+
+    @Test
+    fun `any other reset loads the conversation again`() = runTest {
+        fleet.agent(listOf(input("1")))
+        val model = model()
+        model.start()
+        runCurrent()
+
+        fleet.agent(listOf(reply("2", "Later"), input("1")), revisions = listOf("20", "20", "20", "20", "20"))
+        fleet.streams.getValue(UPDATES).trySend(SubscriptionUpdate.Reset(410))
+        runCurrent()
+
+        assertEquals(10, fleet.reads.size)
+        assertEquals(UPDATES to "20", fleet.subscriptions[2])
+        assertEquals(listOf("event:1", "event:2"), model.keys)
+        assertEquals(LoadState.Ready, model.chat.load)
+    }
+
+    @Test
+    fun `an agent already deleted is not read`() = runTest {
+        val agents = agents()
+        agents.deleteTree("7", null)
+        val model = model(agents = agents)
+
+        model.start()
+        runCurrent()
+
+        assertEquals(LoadState.Deleted, model.chat.load)
+        assertEquals(emptyList<String>(), fleet.reads)
+    }
+
+    @Test
+    fun `a missing agent and other failures offer Retry`() = runTest {
+        fleet.agent(listOf(input("1")))
+        fleet.fail(BASE, 404)
+        val model = model()
+        model.start()
+        runCurrent()
+        assertEquals(LoadState.Failed(notFound = true), model.chat.load)
+
+        fleet.fail(BASE)
+        model.reload()
+        runCurrent()
+        assertEquals(LoadState.Failed(notFound = false), model.chat.load)
+
+        fleet.agent(listOf(input("1")))
+        model.reload()
+        runCurrent()
+        assertEquals(LoadState.Ready, model.chat.load)
+    }
+
+    @Test
+    fun `Retry now reloads a conversation that has not loaded`() = runTest {
+        fleet.agent(listOf(input("1")))
+        fleet.fail(BASE)
+        val model = model()
+        model.start()
+        runCurrent()
+
+        fleet.agent(listOf(input("1")))
+        retries.tryEmit(Unit)
+        runCurrent()
+        assertEquals(LoadState.Ready, model.chat.load)
+
+        // Once loaded, the streams reconnect by themselves.
+        retries.tryEmit(Unit)
+        runCurrent()
+        assertEquals(10, fleet.reads.size)
+    }
+
+    @Test
+    fun `says it is loading only after a second`() = runTest {
+        val model = ConversationModel(
+            agent = "7",
+            call = null,
+            read = { awaitCancellation() },
+            follow = fleet::follow,
+            agents = agents(),
+            positions = positions,
+            onStreamStatus = {},
+            retries = retries,
+            scope = backgroundScope,
+            decoding = UnconfinedTestDispatcher(testScheduler),
+        )
+
+        model.start()
+        advanceTimeBy(999)
+        assertEquals(LoadState.Loading(slow = false), model.chat.load)
+        advanceTimeBy(2)
+        assertEquals(LoadState.Loading(slow = true), model.chat.load)
+    }
+
+    @Test
+    fun `loads earlier pages a page at a time`() = runTest {
+        fleet.agent(page(101, 200))
+        fleet.answer("$FIRST_PAGE&from=101", "12", JsonArray(pageEvents(1, 100)))
+        val model = model()
+        model.start()
+        runCurrent()
+        assertEquals(OlderHistory.Available, model.chat.older)
+        assertEquals(100, model.chat.history.size)
+
+        model.loadOlder()
+        assertEquals(OlderHistory.Loading, model.chat.older)
+        runCurrent()
+
+        assertEquals("$FIRST_PAGE&from=101", fleet.reads.last())
+        assertEquals(200, model.chat.history.size)
+        assertEquals("event:1", model.chat.history.first().key)
+        // A full page might have more before it.
+        assertEquals(OlderHistory.Available, model.chat.older)
+
+        fleet.answer("$FIRST_PAGE&from=1", "12", JsonArray(emptyList()))
+        model.loadOlder()
+        runCurrent()
+        assertEquals(OlderHistory.None, model.chat.older)
+    }
+
+    @Test
+    fun `a failed earlier page can be retried`() = runTest {
+        fleet.agent(page(101, 200))
+        fleet.fail("$FIRST_PAGE&from=101")
+        val model = model()
+        model.start()
+        runCurrent()
+
+        model.loadOlder()
+        runCurrent()
+        assertEquals(OlderHistory.Failed, model.chat.older)
+
+        fleet.answer("$FIRST_PAGE&from=101", "12", JsonArray(pageEvents(51, 100)))
+        model.loadOlder()
+        runCurrent()
+        assertEquals(OlderHistory.None, model.chat.older)
+        assertEquals(150, model.chat.history.size)
+    }
+
+    @Test
+    fun `opened at a tool call, it loads history back to the call`() = runTest {
+        fleet.agent(page(201, 300))
+        fleet.answer("$FIRST_PAGE&from=201", "10", JsonArray(pageEvents(101, 200)))
+        fleet.answer("$FIRST_PAGE&from=101", "10", JsonArray(listOf(toolCall("100", "call-1").raw) + pageEvents(1, 99)))
+        val model = model(call = "call-1")
+
+        model.start()
+        runCurrent()
+
+        assertEquals(listOf(FIRST_PAGE, "$FIRST_PAGE&from=201", "$FIRST_PAGE&from=101"), fleet.reads.filter { it.contains("events") })
+        assertEquals(LoadState.Ready, model.chat.load)
+        assertEquals(OlderHistory.Available, model.chat.older)
+        assertEquals(ReadingPosition(end = false, key = "event:100"), model.chat.restore)
+    }
+
+    @Test
+    fun `reopening loads back as far as the reader had and restores their place`() = runTest {
+        positions["7"] = ReadingPosition(end = false, key = "event:120", offset = 30, oldest = "101")
+        fleet.agent(page(201, 300))
+        fleet.answer("$FIRST_PAGE&from=201", "10", JsonArray(pageEvents(101, 200)))
+        val model = model()
+
+        model.start()
+        runCurrent()
+
+        assertEquals(200, model.chat.history.size)
+        assertEquals("event:120", model.chat.restore?.key)
+
+        model.leave(ReadingPosition(end = true))
+        assertEquals(ReadingPosition(end = true, oldest = "101"), positions["7"])
+    }
+
+    /** Inputs with cursors [from] to [to], newest first, as a backward page lists them. */
+    private fun page(from: Int, to: Int): List<Event> = pageEvents(from, to).map { Event.from(it as JsonObject) }
+
+    private fun pageEvents(from: Int, to: Int): List<JsonElement> = (to downTo from).map { input("$it").raw }
+
+    private companion object {
+        const val BASE = "/agents/7"
+        const val FIRST_PAGE = "/agents/7/events?direction=backward&limit=100"
+        const val UPDATES = "/agents/7/subscription"
+        const val PREVIEWS = "/agents/7/preview/subscription"
+
+        fun details(id: String) = buildJsonObject {
+            put("id", id)
+            put("role", "test")
+            put("metadata_version", "1")
+        }
+
+        fun page(events: List<Event>): JsonArray = JsonArray(events.map { it.raw })
+
+        fun reply(cursor: String, text: String): Event = Event.from(
+            buildJsonObject {
+                put("status", Event.SETTLED)
+                put("cursor", cursor)
+                putJsonObject("payload") {
+                    put("type", EventPayload.MODEL_RESPONSE)
+                    putJsonArray("output") {
+                        add(buildJsonObject {
+                            put("type", "text")
+                            put("text", text)
+                        })
+                    }
+                }
+            },
+        )
+
+        fun toolCall(cursor: String, id: String): Event = Event.from(
+            buildJsonObject {
+                put("status", Event.SETTLED)
+                put("cursor", cursor)
+                putJsonObject("payload") {
+                    put("type", EventPayload.MODEL_RESPONSE)
+                    putJsonArray("output") {
+                        add(buildJsonObject {
+                            put("type", "tool_call")
+                            put("id", id)
+                            put("tool", "read")
+                            putJsonObject("input") {}
+                        })
+                    }
+                }
+            },
+        )
+    }
+}

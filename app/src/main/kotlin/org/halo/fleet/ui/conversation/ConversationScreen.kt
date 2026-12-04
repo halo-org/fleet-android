@@ -1,0 +1,488 @@
+package org.halo.fleet.ui.conversation
+
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SmallFloatingActionButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import org.halo.fleet.R
+import org.halo.fleet.sync.compareDecimal
+
+/**
+ * An agent's conversation as chat: its messages oldest first, the response
+ * in progress, steering messages not yet taken in, and what the agent is
+ * doing. Loading, failure and deletion take its place.
+ *
+ * [connectionDown] says that the connection status already reports Fleet
+ * lost or offline, which “Loading…” gives way to.
+ */
+@Composable
+fun ConversationBody(
+    chat: ChatState,
+    images: BlobImages,
+    connectionDown: Boolean,
+    onRetry: () -> Unit,
+    onLoadOlder: () -> Unit,
+    onLeave: (ReadingPosition) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val links = remember(context) { ExternalLinks(context) }
+    CompositionLocalProvider(LocalUriHandler provides links) {
+        when (val load = chat.load) {
+            is LoadState.Loading -> if (load.slow && !connectionDown) {
+                Notice(stringResource(R.string.loading), modifier, progress = true)
+            }
+            is LoadState.Failed -> Notice(
+                stringResource(if (load.notFound) R.string.conversation_not_found else R.string.conversation_failed),
+                modifier,
+                onRetry = onRetry,
+            )
+            LoadState.Deleted -> Notice(stringResource(R.string.conversation_deleted), modifier)
+            LoadState.Ready -> ChatList(chat, images, onLoadOlder, onLeave, modifier)
+        }
+    }
+}
+
+/** A message in place of the conversation, with **Retry** when there is something to retry. */
+@Composable
+private fun Notice(text: String, modifier: Modifier, progress: Boolean = false, onRetry: (() -> Unit)? = null) {
+    Column(
+        modifier
+            .fillMaxSize()
+            .padding(24.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite },
+        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        if (progress) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+        Text(
+            text,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        if (onRetry != null) Button(onClick = onRetry) { Text(stringResource(R.string.retry)) }
+    }
+}
+
+/**
+ * The chat itself. Each item is keyed, so updates only recompose what
+ * changed, and streamed text only recomposes the preview item.
+ * [itemContent] draws each durable item, and is only replaced by tests.
+ */
+@Composable
+internal fun ChatList(
+    chat: ChatState,
+    images: BlobImages,
+    onLoadOlder: () -> Unit,
+    onLeave: (ReadingPosition) -> Unit,
+    modifier: Modifier = Modifier,
+    itemContent: @Composable LazyItemScope.(item: ChatItem, rise: Boolean, onOpenImage: (String) -> Unit) -> Unit =
+        { item, rise, onOpenImage -> ChatItemView(item, images, onOpenImage, Modifier.riseIn(rise)) },
+) {
+    val list = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val scroll = remember(list) {
+        with(density) {
+            ChatScroll(list, scope, margin = 16.dp.toPx(), latestDistance = 80.dp.toPx()) {
+                if (chat.preview != null) chat.history.size else chat.history.lastIndex.takeIf { it >= 0 && chat.history[it] is ChatItem.AgentReply }
+            }
+        }
+    }
+    var positioned by remember { mutableStateOf(false) }
+    var viewing by remember { mutableStateOf<String?>(null) }
+    val currentLoadOlder by rememberUpdatedState(onLoadOlder)
+    val currentLeave by rememberUpdatedState(onLeave)
+    val showPreview by remember { derivedStateOf { chat.preview != null } }
+    val history = chat.history
+    val pending = chat.pending
+    val status = chat.status
+    val rising = chat.rising
+
+    // The first layout already shows where the reader left off, or the end.
+    val restore = remember { chat.restore?.takeUnless { it.end } }
+    val restoreIndex = remember { restore?.let { history.indexOfPosition(it) } }
+    val itemCount = history.size + (if (showPreview) 1 else 0) + pending.size +
+        (if (status.indicator != null) 1 else 0) + (if (status.background) 1 else 0) + (if (status.empty) 1 else 0)
+    val requested = remember { BooleanArray(1) }
+    SideEffect {
+        if (!requested[0] && itemCount > 0) {
+            requested[0] = true
+            if (restore != null && restoreIndex != null) {
+                list.requestScrollToItem(restoreIndex, restore.offset)
+            } else {
+                list.requestScrollToItem(itemCount - 1)
+            }
+        }
+    }
+    LaunchedEffect(scroll) {
+        snapshotFlow { list.layoutInfo.totalItemsCount }.first { it > 0 }
+        if (restore != null && restoreIndex != null) scroll.place(restoreIndex, restore.offset) else scroll.toLatest(smooth = false)
+        positioned = true
+        scroll.keepFollowing()
+    }
+    LaunchedEffect(scroll) {
+        // Earlier history loads as its top comes into view.
+        snapshotFlow { positioned && chat.older == OlderHistory.Available && list.firstVisibleItemIndex < OLDER_AHEAD }
+            .collect { if (it) currentLoadOlder() }
+    }
+    // Earlier history moves everything below it, so a glide's place is no longer where it was.
+    val oldest = history.firstOrNull()?.key
+    LaunchedEffect(oldest) { scroll.stopGlide() }
+    DisposableEffect(scroll) {
+        onDispose { if (positioned) currentLeave(scroll.readingPosition()) }
+    }
+
+    Box(modifier.fillMaxSize()) {
+        LazyColumn(
+            state = list,
+            modifier = Modifier
+                .fillMaxSize()
+                .nestedScroll(scroll.readerScrolling),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = 8.dp,
+                bottom = 24.dp + WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom).asPaddingValues().calculateBottomPadding(),
+            ),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            items(history, key = { it.key }, contentType = { it.contentType }) { item ->
+                itemContent(item, item.key in rising) { viewing = it }
+            }
+            if (showPreview) {
+                item(key = ChatItem.PREVIEW, contentType = REPLY) {
+                    chat.preview?.let { ChatItemView(it, images, onOpenImage = {}) }
+                }
+            }
+            items(pending, key = { it.key }, contentType = { it.contentType }) { item ->
+                itemContent(item, item.key in rising) { viewing = it }
+            }
+            status.indicator?.let { indicator ->
+                item(key = INDICATOR, contentType = INDICATOR) { WorkingIndicator(indicator) }
+            }
+            if (status.background) {
+                item(key = BACKGROUND, contentType = BACKGROUND) { BackgroundHint() }
+            }
+            if (status.empty) {
+                item(key = EMPTY, contentType = EMPTY) { NoMessages() }
+            }
+        }
+        OlderHistoryStatus(chat.older, onLoadOlder, Modifier.align(Alignment.TopCenter))
+        AnimatedVisibility(
+            visible = positioned && scroll.showLatest,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.End))
+                .padding(16.dp),
+            enter = fadeIn() + scaleIn(),
+            exit = fadeOut() + scaleOut(),
+        ) {
+            SmallFloatingActionButton(onClick = { scope.launch { scroll.toLatest(smooth = true) } }) {
+                Icon(painterResource(R.drawable.ic_arrow_downward), contentDescription = stringResource(R.string.scroll_to_latest))
+            }
+        }
+    }
+    viewing?.let { ImageViewer(it, images, onClose = { viewing = null }) }
+}
+
+/** Where the reader was, or the first item from that point on when it is gone. */
+private fun List<ChatItem>.indexOfPosition(position: ReadingPosition): Int? {
+    val key = position.key ?: return null
+    indexOfFirst { it.key == key }.takeIf { it >= 0 }?.let { return it }
+    val cursor = key.removePrefix(EVENT_PREFIX).takeIf { key.startsWith(EVENT_PREFIX) } ?: return null
+    return indexOfFirst { it.key.startsWith(EVENT_PREFIX) && compareDecimal(it.key.removePrefix(EVENT_PREFIX), cursor) >= 0 }
+        .takeIf { it >= 0 }
+}
+
+/** One message or marker. */
+@Composable
+internal fun ChatItemView(item: ChatItem, images: BlobImages, onOpenImage: (String) -> Unit, modifier: Modifier = Modifier) {
+    when (item) {
+        is ChatItem.UserMessage -> UserMessage(item, images, onOpenImage, modifier)
+        is ChatItem.AgentReply -> AgentReply(item, modifier)
+        is ChatItem.ToolImages -> ToolImages(item, images, onOpenImage, modifier)
+        is ChatItem.Marker -> Marker(item.kind, modifier)
+    }
+}
+
+@Composable
+private fun UserMessage(message: ChatItem.UserMessage, images: BlobImages, onOpenImage: (String) -> Unit, modifier: Modifier) {
+    val label = stringResource(R.string.your_message)
+    Column(
+        modifier
+            .fillMaxWidth()
+            .padding(start = 48.dp)
+            .semantics { contentDescription = label },
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (message.text.isNotEmpty()) {
+            Surface(
+                shape = RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer,
+            ) {
+                SelectionContainer {
+                    Text(
+                        message.text,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                }
+            }
+        }
+        if (message.images.isNotEmpty()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (id in message.images) BlobImage(id, images, onOpenImage)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AgentReply(reply: ChatItem.AgentReply, modifier: Modifier) {
+    val label = stringResource(if (reply.streaming) R.string.agent_response_in_progress else R.string.agent_response)
+    Column(modifier.fillMaxWidth().semantics { contentDescription = label }) {
+        SelectionContainer { MarkdownBlocks(reply.blocks) }
+        reply.copyText?.let { text ->
+            CopyButton(text, stringResource(R.string.copy_response), Modifier.padding(top = 2.dp).offsetStart())
+        }
+    }
+}
+
+/** Lines an icon button's glyph up with the text above it. */
+private fun Modifier.offsetStart(): Modifier = this.then(Modifier.graphicsLayer { translationX = -12.dp.toPx() })
+
+@Composable
+private fun ToolImages(item: ChatItem.ToolImages, images: BlobImages, onOpenImage: (String) -> Unit, modifier: Modifier) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            stringResource(R.string.tool_images),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (id in item.images) BlobImage(id, images, onOpenImage)
+        }
+    }
+}
+
+@Composable
+private fun Marker(kind: MarkerKind, modifier: Modifier) {
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        HorizontalDivider(Modifier.weight(1f))
+        Text(
+            stringResource(if (kind == MarkerKind.Compacted) R.string.context_compacted else R.string.interrupted),
+            modifier = Modifier.padding(horizontal = 12.dp),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        HorizontalDivider(Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun WorkingIndicator(indicator: Indicator) {
+    Row(
+        Modifier
+            .heightIn(min = 32.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+        Text(
+            stringResource(
+                when (indicator) {
+                    Indicator.Working -> R.string.working
+                    Indicator.Compacting -> R.string.compacting
+                    Indicator.Interrupting -> R.string.agent_interrupting
+                },
+            ),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** Says that async tool calls run on after the turn, without saying what they are. */
+@Composable
+private fun BackgroundHint() {
+    Row(
+        Modifier
+            .heightIn(min = 32.dp)
+            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Spacer(Modifier.padding(start = 4.dp).size(8.dp).background(MaterialTheme.colorScheme.tertiary, CircleShape))
+        Text(
+            stringResource(R.string.running_in_background),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun NoMessages() {
+    Text(
+        stringResource(R.string.no_messages),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
+        style = MaterialTheme.typography.bodyLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+    )
+}
+
+/** Earlier history loading, or failing with **Retry**, floating over the top of the chat. */
+@Composable
+private fun OlderHistoryStatus(older: OlderHistory, onRetry: () -> Unit, modifier: Modifier) {
+    AnimatedVisibility(
+        visible = older == OlderHistory.Loading || older == OlderHistory.Failed,
+        modifier = modifier.padding(8.dp),
+        enter = fadeIn(),
+        exit = fadeOut(),
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shadowElevation = 2.dp,
+        ) {
+            if (older == OlderHistory.Failed) {
+                Row(
+                    Modifier.padding(start = 16.dp, end = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(stringResource(R.string.older_failed), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.widthIn(max = 240.dp))
+                    TextButton(onClick = onRetry) { Text(stringResource(R.string.retry)) }
+                }
+            } else {
+                val label = stringResource(R.string.older_loading)
+                Box(Modifier.padding(10.dp).semantics { contentDescription = label }) {
+                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                }
+            }
+        }
+    }
+}
+
+/** Messages that arrive live at the end rise into place. */
+@Composable
+private fun Modifier.riseIn(rise: Boolean): Modifier {
+    if (!rise) return this
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(progress) { progress.animateTo(1f, tween(RISE_MILLIS)) }
+    return graphicsLayer {
+        alpha = progress.value
+        translationY = (1f - progress.value) * RISE_DISTANCE.toPx()
+    }
+}
+
+/** Opens links from model output outside the app, and only web and email links. */
+private class ExternalLinks(private val context: Context) : UriHandler {
+    override fun openUri(uri: String) {
+        if (!isOpenable(uri)) return
+        val intent = Intent(Intent.ACTION_VIEW, uri.toUri()).addCategory(Intent.CATEGORY_BROWSABLE)
+        try {
+            context.startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            // Nothing on the device opens it.
+        }
+    }
+}
+
+private val ChatItem.contentType: String
+    get() = when (this) {
+        is ChatItem.UserMessage -> USER
+        is ChatItem.AgentReply -> REPLY
+        is ChatItem.ToolImages -> TOOL_IMAGES
+        is ChatItem.Marker -> MARKER
+    }
+
+private const val EVENT_PREFIX = "event:"
+private const val USER = "user"
+private const val REPLY = "reply"
+private const val TOOL_IMAGES = "tool-images"
+private const val MARKER = "marker"
+private const val INDICATOR = "indicator"
+private const val BACKGROUND = "background"
+private const val EMPTY = "empty"
+private const val OLDER_AHEAD = 3
+private const val RISE_MILLIS = 140
+private val RISE_DISTANCE = 6.dp

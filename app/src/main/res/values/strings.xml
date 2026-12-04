@@ -79,4 +79,30 @@
 
     <string name="more_options">More options</string>
     <string name="sign_out">Sign out</string>
+
+    <string name="conversation_deleted">This agent was deleted.</string>
+    <string name="conversation_not_found">This agent could not be found.</string>
+    <string name="conversation_failed">Could not load this conversation.</string>
+    <string name="no_messages">No messages yet</string>
+    <string name="older_loading">Loading earlier messages</string>
+    <string name="older_failed">Could not load earlier messages.</string>
+    <string name="your_message">Your message</string>
+    <string name="agent_response">Agent response</string>
+    <string name="agent_response_in_progress">Agent response in progress</string>
+    <string name="tool_images">Tool images</string>
+    <string name="context_compacted">Context compacted</string>
+    <string name="interrupted">Interrupted</string>
+    <string name="working">Working…</string>
+    <string name="compacting">Compacting context…</string>
+    <string name="running_in_background">Running in background</string>
+    <string name="scroll_to_latest">Scroll to latest</string>
+    <string name="copy_response">Copy response</string>
+    <string name="copy_code">Copy code</string>
+    <string name="copied">Copied</string>
+    <string name="copy_unavailable">Copy unavailable. Select the text to copy it.</string>
+    <string name="task_done">Done</string>
+    <string name="task_not_done">Not done</string>
+    <string name="attached_image">Attached image</string>
+    <string name="image_unavailable">Image unavailable</string>
+    <string name="close_image">Close image</string>
 </resources>

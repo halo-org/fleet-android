@@ -1,0 +1,86 @@
+package org.halo.fleet.ui.conversation
+
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import org.halo.fleet.sync.AgentDetails
+
+/** Whether the conversation can be shown. */
+@Immutable
+sealed interface LoadState {
+    /** Loading, and [slow] once it has taken long enough to say so. */
+    data class Loading(val slow: Boolean = false) : LoadState
+
+    data object Ready : LoadState
+
+    data class Failed(val notFound: Boolean) : LoadState
+
+    data object Deleted : LoadState
+}
+
+/** Earlier history, loaded a page at a time. */
+enum class OlderHistory { None, Available, Loading, Failed }
+
+/**
+ * Where the reader was in a conversation: at its end, or at the item with
+ * [key] scrolled [offset] pixels past its top. [oldest] is the oldest cursor
+ * loaded, or `0` when everything was.
+ */
+@Immutable
+data class ReadingPosition(val end: Boolean, val key: String? = null, val offset: Int = 0, val oldest: String? = null)
+
+/**
+ * The chat as the screen draws it. Each part is its own snapshot state, so a
+ * streamed token changes only [preview] and recomposes only what reads it.
+ */
+@Stable
+class ChatState(
+    load: LoadState = LoadState.Loading(),
+    metadata: AgentDetails? = null,
+    history: List<ChatItem> = emptyList(),
+    preview: ChatItem.AgentReply? = null,
+    pending: List<ChatItem> = emptyList(),
+    status: ChatStatus = ChatStatus(),
+    older: OlderHistory = OlderHistory.None,
+    restore: ReadingPosition? = null,
+) {
+    var load: LoadState by mutableStateOf(load)
+        internal set
+    var metadata: AgentDetails? by mutableStateOf(metadata)
+        internal set
+    var history: List<ChatItem> by mutableStateOf(history)
+        internal set
+    var preview: ChatItem.AgentReply? by mutableStateOf(preview)
+        internal set
+    var pending: List<ChatItem> by mutableStateOf(pending)
+        internal set
+    var status: ChatStatus by mutableStateOf(status)
+        internal set
+    var older: OlderHistory by mutableStateOf(older)
+        internal set
+
+    /** Keys that arrived live at the end and rise into place. */
+    var rising: Set<String> by mutableStateOf(emptySet())
+        internal set
+
+    /** Where to open the conversation once it is ready: null for its end. */
+    var restore: ReadingPosition? = restore
+        internal set
+}
+
+/** Where each agent was left, for the rest of the session. */
+class ReadingPositions {
+    private val positions = HashMap<String, ReadingPosition>()
+
+    operator fun get(agent: String): ReadingPosition? = positions[agent]
+
+    operator fun set(agent: String, position: ReadingPosition) {
+        positions[agent] = position
+    }
+
+    fun forget(agents: Collection<String>) {
+        positions.keys.removeAll(agents.toSet())
+    }
+}

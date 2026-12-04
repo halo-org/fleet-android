@@ -1,0 +1,211 @@
+package org.halo.fleet.ui.conversation
+
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.CancellationException
+import org.halo.fleet.R
+
+/** An image in a message, loaded when it is first shown. Tapping it opens [onOpen]. */
+@Composable
+fun BlobImage(id: String, images: BlobImages, onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
+    val density = LocalDensity.current
+    val width = with(density) { MAX_WIDTH.roundToPx() }
+    val height = with(density) { MAX_HEIGHT.roundToPx() }
+    val image = loadedImage(id, images, width, height)
+    val description = stringResource(R.string.attached_image)
+    val shape = RoundedCornerShape(12.dp)
+    when (image) {
+        is Loaded.Image -> Image(
+            image.bitmap,
+            contentDescription = description,
+            modifier = modifier
+                .sizeIn(maxWidth = MAX_WIDTH, maxHeight = MAX_HEIGHT)
+                .clip(shape)
+                .clickable(role = Role.Image) { onOpen(id) },
+            contentScale = ContentScale.Fit,
+        )
+        Loaded.Waiting -> Box(
+            modifier
+                .size(PLACEHOLDER_WIDTH, PLACEHOLDER_HEIGHT)
+                .clip(shape)
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+        )
+        Loaded.Failed -> Box(
+            modifier
+                .size(PLACEHOLDER_WIDTH, PLACEHOLDER_HEIGHT)
+                .clip(shape)
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                stringResource(R.string.image_unavailable),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/**
+ * An image full screen, over everything else. It zooms with a pinch or a
+ * double tap, and back closes it, following the predictive back gesture.
+ */
+@Composable
+fun ImageViewer(id: String, images: BlobImages, onClose: () -> Unit) {
+    Dialog(
+        onDismissRequest = onClose,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        var back by remember { mutableFloatStateOf(0f) }
+        PredictiveBackHandler { progress ->
+            try {
+                progress.collect { back = it.progress }
+                onClose()
+            } catch (e: CancellationException) {
+                back = 0f
+                throw e
+            }
+        }
+        BoxWithConstraints(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val scale = 1f - back * 0.1f
+                    scaleX = scale
+                    scaleY = scale
+                    alpha = 1f - back * 0.4f
+                }
+                .background(Color.Black),
+            contentAlignment = Alignment.Center,
+        ) {
+            // Twice the screen keeps detail when zoomed in, within what one bitmap should hold.
+            val width = (constraints.maxWidth * 2).coerceAtMost(MAX_VIEWER_PIXELS)
+            val height = (constraints.maxHeight * 2).coerceAtMost(MAX_VIEWER_PIXELS)
+            when (val image = loadedImage(id, images, width, height)) {
+                is Loaded.Image -> ZoomableImage(image.bitmap, stringResource(R.string.attached_image))
+                Loaded.Waiting -> CircularProgressIndicator(color = Color.White)
+                Loaded.Failed -> Text(stringResource(R.string.image_unavailable), color = Color.White)
+            }
+            IconButton(
+                onClick = onClose,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(8.dp),
+                colors = IconButtonDefaults.iconButtonColors(contentColor = Color.White),
+            ) {
+                Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.close_image))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ZoomableImage(bitmap: ImageBitmap, description: String) {
+    var scale by remember { mutableFloatStateOf(1f) }
+    var offset by remember { mutableStateOf(Offset.Zero) }
+    Image(
+        bitmap,
+        contentDescription = description,
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onDoubleTap = { tap ->
+                        if (scale > 1f) {
+                            scale = 1f
+                            offset = Offset.Zero
+                        } else {
+                            scale = DOUBLE_TAP_ZOOM
+                            offset = (Offset(size.width / 2f, size.height / 2f) - tap) * (DOUBLE_TAP_ZOOM - 1f)
+                        }
+                    },
+                )
+            }
+            .pointerInput(Unit) {
+                detectTransformGestures { _, pan, zoom, _ ->
+                    scale = (scale * zoom).coerceIn(1f, MAX_ZOOM)
+                    offset = if (scale == 1f) Offset.Zero else offset + pan
+                }
+            }
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                translationX = offset.x
+                translationY = offset.y
+            },
+        contentScale = ContentScale.Fit,
+    )
+}
+
+private sealed interface Loaded {
+    data object Waiting : Loaded
+    data object Failed : Loaded
+    class Image(val bitmap: ImageBitmap) : Loaded
+}
+
+@Composable
+private fun loadedImage(id: String, images: BlobImages, width: Int, height: Int): Loaded {
+    val state by produceState(images.cached(id, width, height)?.let(Loaded::Image) ?: Loaded.Waiting, id, images, width, height) {
+        if (value is Loaded.Image) return@produceState
+        value = try {
+            Loaded.Image(images.load(id, width, height))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            Loaded.Failed
+        }
+    }
+    return state
+}
+
+private val MAX_WIDTH = 240.dp
+private val MAX_HEIGHT = 320.dp
+private val PLACEHOLDER_WIDTH = 160.dp
+private val PLACEHOLDER_HEIGHT = 120.dp
+private const val MAX_VIEWER_PIXELS = 4096
+private const val MAX_ZOOM = 5f
+private const val DOUBLE_TAP_ZOOM = 2.5f

@@ -1,0 +1,244 @@
+package org.halo.fleet.ui.conversation
+
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.unit.Velocity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.withFrameMillis
+import kotlin.coroutines.coroutineContext
+import kotlin.math.max
+import kotlin.math.pow
+
+/** How following moves the view: [by] pixels down, whether it still follows, and whether it glides. */
+data class FollowStep(val by: Float, val follow: Boolean, val smooth: Boolean)
+
+/**
+ * Where a view that follows new content moves, as Fleet Web's `followPosition`
+ * decides. It moves to the end until the newest response would start above
+ * the viewport, then stops there so the response reads from its top. Small
+ * steps are immediate, like text pushing up as it streams. A large step stays
+ * put when the response's start is already comfortably visible, and glides
+ * otherwise. It never scrolls back up.
+ *
+ * [remaining] is how far the end of the content lies below the viewport's
+ * bottom, negative once content shrinks. [responseTop] is how far the newest
+ * response's top, less a margin, lies below the viewport's top, or null.
+ */
+fun followStep(remaining: Float, responseTop: Float?, viewport: Float): FollowStep {
+    var step = max(0f, remaining)
+    var follow = true
+    val below = responseTop != null && responseTop >= 0f
+    if (below && responseTop < remaining) {
+        step = responseTop
+        follow = false
+    }
+    if (step <= viewport / 4) return FollowStep(step, follow, smooth = false)
+    if (below && responseTop <= viewport * 2 / 3) return FollowStep(0f, follow = false, smooth = false)
+    return FollowStep(step, follow, smooth = true)
+}
+
+/** How far a glide has come after [elapsed] of [duration] milliseconds, easing out from 0 to 1. */
+fun glideProgress(elapsed: Float, duration: Float = GLIDE_MILLIS): Float {
+    val progress = (elapsed / duration).coerceIn(0f, 1f)
+    return 1f - (1f - progress).pow(3)
+}
+
+/**
+ * How far to move on a frame of a glide that has come from progress [before]
+ * to [now], with the target [remaining] pixels away. The target may move, as
+ * the end of a streaming reply does, and is still reached when time is up.
+ */
+fun glideStep(remaining: Float, before: Float, now: Float): Float =
+    if (now >= 1f || before >= 1f) remaining else remaining * (now - before) / (1f - before)
+
+/**
+ * Keeps a chat's end in view while new content arrives, as Fleet Web's
+ * scroll rules do, on a [LazyListState] whose items run oldest first.
+ *
+ * [response] gives the index of the newest response, whose top following
+ * stops at. Scrolling up by the reader stops following, and returning to the
+ * end, or [toLatest], resumes it.
+ */
+@Stable
+class ChatScroll(
+    val list: LazyListState,
+    private val scope: CoroutineScope,
+    /** Room left above a response that following stops at, in pixels. */
+    private val margin: Float,
+    /** How far from the end the latest button shows, in pixels. */
+    private val latestDistance: Float,
+    private val response: () -> Int?,
+) {
+    var following: Boolean by mutableStateOf(true)
+        private set
+
+    // After the latest button, following heads for the end and not for a response's top.
+    private var seekingEnd = false
+    private var glide: Job? = null
+    private var glideTarget: (() -> Float?)? = null
+    private var viewport = 0
+
+    val showLatest: Boolean by derivedStateOf { distanceFromEnd() > latestDistance }
+
+    /** Ends a glide and stops following when the reader scrolls. */
+    val readerScrolling = object : NestedScrollConnection {
+        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+            if (glide != null) {
+                stopGlide()
+                following = false
+                seekingEnd = false
+            } else if (available.y > 1f) {
+                following = false
+                seekingEnd = false
+            }
+            return Offset.Zero
+        }
+
+        override suspend fun onPreFling(available: Velocity): Velocity {
+            stopGlide()
+            return Velocity.Zero
+        }
+    }
+
+    /** Follows new content until cancelled. Call once the view is placed. */
+    suspend fun keepFollowing() {
+        snapshotFlow { list.layoutInfo }.collect { info ->
+            val resized = info.viewportSize.height != viewport
+            viewport = info.viewportSize.height
+            val remaining = distanceFromEnd()
+            if (remaining <= END_SLACK) {
+                following = true
+                seekingEnd = false
+            }
+            if (!following || glide != null || list.isScrollInProgress) return@collect
+            // The keyboard and the composer resize the view: stay at the end without motion.
+            if (resized) {
+                if (remaining >= 1f) list.scrollBy(remaining)
+                return@collect
+            }
+            val step = followStep(remaining, if (seekingEnd) null else responseTop(), viewportHeight())
+            following = step.follow
+            when {
+                step.smooth -> glideTo(if (step.follow) ::distanceFromEnd else ::responseTop)
+                step.by >= 1f -> list.scrollBy(step.by)
+            }
+        }
+    }
+
+    /** Goes to the end and follows from there, gliding when [smooth]. */
+    suspend fun toLatest(smooth: Boolean) {
+        following = true
+        seekingEnd = true
+        if (smooth) {
+            glideTo(::distanceFromEnd)
+        } else {
+            stopGlide()
+            val last = list.layoutInfo.totalItemsCount - 1
+            if (last >= 0) list.scrollToItem(last)
+            val remaining = distanceFromEnd()
+            if (remaining > 0f) list.scrollBy(remaining)
+        }
+    }
+
+    /** Places the item at [index] scrolled [offset] pixels past its top, for the reader to go on from. */
+    suspend fun place(index: Int, offset: Int) {
+        stopGlide()
+        following = false
+        seekingEnd = false
+        list.scrollToItem(index, offset)
+    }
+
+    fun stopGlide() {
+        glide?.cancel()
+        glide = null
+        glideTarget = null
+    }
+
+    /** Where the reader is, for opening the conversation there again. */
+    fun readingPosition(): ReadingPosition {
+        if (following) return ReadingPosition(end = true)
+        val first = list.layoutInfo.visibleItemsInfo.firstOrNull() ?: return ReadingPosition(end = true)
+        return ReadingPosition(end = false, key = first.key as? String, offset = list.firstVisibleItemScrollOffset)
+    }
+
+    /**
+     * Glides toward a target [target] pixels away, in a fixed time. A glide
+     * under way takes the new target and keeps its time. The reader
+     * scrolling cancels it.
+     */
+    private fun glideTo(target: () -> Float?) {
+        glideTarget = target
+        if (glide != null) return
+        glide = scope.launch {
+            try {
+                list.scroll {
+                    val scale = coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
+                    val start = withFrameMillis { it }
+                    var before = 0f
+                    while (true) {
+                        val elapsed = withFrameMillis { it } - start
+                        val now = if (scale == 0f) 1f else glideProgress(elapsed / scale)
+                        val remaining = glideTarget?.invoke() ?: break
+                        scrollBy(glideStep(remaining, before, now))
+                        before = now
+                        if (now >= 1f) break
+                    }
+                }
+            } finally {
+                if (glide === coroutineContext[Job]) {
+                    glide = null
+                    glideTarget = null
+                }
+            }
+        }
+    }
+
+    private fun viewportHeight(): Float = list.layoutInfo.let { (it.viewportEndOffset - it.viewportStartOffset).toFloat() }
+
+    /** How far the end of the content is below the viewport, estimated from item sizes when it is not laid out. */
+    fun distanceFromEnd(): Float {
+        val info = list.layoutInfo
+        val last = info.visibleItemsInfo.lastOrNull() ?: return 0f
+        val unseen = info.totalItemsCount - 1 - last.index
+        return (last.offset + last.size + info.afterContentPadding - info.viewportEndOffset).toFloat() + unseen * averageSize()
+    }
+
+    /** How far the newest response's top, less [margin], is below the viewport's top, or null without one. */
+    private fun responseTop(): Float? {
+        val index = response() ?: return null
+        val info = list.layoutInfo
+        val visible = info.visibleItemsInfo
+        val first = visible.firstOrNull() ?: return null
+        val item = visible.find { it.index == index }
+        val top = when {
+            item != null -> item.offset
+            index < first.index -> return -1f
+            else -> visible.last().let { it.offset + it.size } + (index - visible.last().index - 1) * averageSize().toInt()
+        }
+        return top - info.viewportStartOffset - margin
+    }
+
+    private fun averageSize(): Float {
+        val visible = list.layoutInfo.visibleItemsInfo
+        return if (visible.isEmpty()) 0f else visible.sumOf { it.size }.toFloat() / visible.size + list.layoutInfo.mainAxisItemSpacing
+    }
+
+    private companion object {
+        const val END_SLACK = 2f
+    }
+}
+
+/** How long a glide takes, in milliseconds. */
+const val GLIDE_MILLIS = 320f

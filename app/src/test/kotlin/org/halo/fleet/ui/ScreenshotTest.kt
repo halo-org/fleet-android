@@ -9,7 +9,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.navigation3.runtime.NavBackStack
 import androidx.compose.ui.graphics.Color
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
+import com.github.takahirom.roborazzi.RoborazziComposeCaptureOption
+import com.github.takahirom.roborazzi.RoborazziComposeOptions
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.halo.fleet.api.SignInCheck
 import org.halo.fleet.api.ConnectionState
@@ -26,18 +29,27 @@ import org.halo.fleet.ui.signin.SignInProblem
 import org.halo.fleet.ui.signin.SignInScreen
 import org.halo.fleet.ui.signin.SignInStatus
 import org.halo.fleet.ui.theme.FleetTheme
+import org.halo.fleet.ui.conversation.ChatState
+import org.halo.fleet.ui.conversation.ChatStatus
+import org.halo.fleet.ui.conversation.ConversationBody
+import org.halo.fleet.ui.conversation.LoadState
+import org.halo.fleet.ui.conversation.OlderHistory
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowLooper
+import java.util.concurrent.TimeUnit
 
 /**
  * Renders each screen in every appearance. Robolectric has no wallpaper, so
  * the light and dark dynamic schemes come from AOSP's default palette, and a
  * fixed green scheme stands in for a wallpaper-derived one.
  */
+@OptIn(ExperimentalRoborazziApi::class)
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ScreenshotTest(private val appearance: Appearance) {
@@ -148,6 +160,45 @@ class ScreenshotTest(private val appearance: Appearance) {
         connection = ConnectionState(Connectivity.Stage.Slow, Connectivity.Problem.Reconnecting),
     )
 
+    @Test
+    fun conversationStreaming() = captureConversation("conversation_streaming", SampleConversation.streaming())
+
+    @Test
+    fun conversationWorking() = captureConversation("conversation_working", SampleConversation.working())
+
+    @Test
+    fun conversationCompacting() = captureConversation("conversation_compacting", SampleConversation.compacting())
+
+    @Test
+    fun conversationBackground() = captureConversation("conversation_background", SampleConversation.background())
+
+    @Test
+    fun conversationEmpty() = captureConversation(
+        "conversation_empty",
+        ChatState(load = LoadState.Ready, status = ChatStatus(empty = true)),
+    )
+
+    @Test
+    fun conversationOlderFailed() = captureConversation(
+        "conversation_older_failed",
+        SampleConversation.background().apply { older = OlderHistory.Failed },
+    )
+
+    @Test
+    fun conversationLoading() = captureConversation("conversation_loading", ChatState(load = LoadState.Loading(slow = true)))
+
+    @Test
+    fun conversationFailed() = captureConversation("conversation_failed", ChatState(load = LoadState.Failed(notFound = false)))
+
+    @Test
+    fun conversationDeleted() = captureConversation("conversation_deleted", ChatState(load = LoadState.Deleted))
+
+    /** Other states of a conversation, on a light phone only. */
+    private fun captureConversation(screen: String, chat: ChatState) {
+        assumeTrue(appearance == Appearance.PhoneLight)
+        captureAgents(screen, open = Destination.Agent(SampleAgents.READY), chat = chat)
+    }
+
     private fun captureAgents(
         screen: String,
         agents: List<AgentSummary> = SampleAgents.all,
@@ -155,6 +206,7 @@ class ScreenshotTest(private val appearance: Appearance) {
         settled: SettledPages = SettledPages(),
         connection: ConnectionState = ConnectionState(Connectivity.Stage.Live, null),
         open: Destination? = Destination.Agent(SampleAgents.READY).takeIf { appearance.wide && agents.any { it.id == SampleAgents.READY } },
+        chat: ChatState = SampleConversation.markdown(),
     ) = capture(screen) {
         val list = AgentList().apply { page(agents) }
         val state = AgentListState(list.snapshot, complete = true, settled = settled, status = SubscriptionStatus.Offline)
@@ -170,11 +222,26 @@ class ScreenshotTest(private val appearance: Appearance) {
             onLoadSettled = {},
             onRetryConnection = {},
             onSignOut = {},
+            agentScreen = { agent, chrome ->
+                AgentScreenContent(chat, agent.id, state.agents[agent.id], SampleAgents.roleTitles, chrome) {
+                    ConversationBody(
+                        chat = chat,
+                        images = SampleConversation.images,
+                        connectionDown = chrome.connectionDown,
+                        onRetry = {},
+                        onLoadOlder = {},
+                        onLeave = {},
+                    )
+                }
+            },
         )
     }
 
     private fun capture(screen: String, content: @Composable () -> Unit) {
-        captureRoboImage("src/test/screenshots/${screen}_${appearance.fileSuffix}.png") {
+        captureRoboImage(
+            "src/test/screenshots/${screen}_${appearance.fileSuffix}.png",
+            roborazziComposeOptions = RoborazziComposeOptions { addOption(Settle) },
+        ) {
             CompositionLocalProvider(LocalClock provides SampleAgents.clock) {
                 val scheme = appearance.colorScheme
                 if (scheme == null) FleetTheme(content = content) else FleetTheme(scheme, content)
@@ -193,6 +260,14 @@ class ScreenshotTest(private val appearance: Appearance) {
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
         fun appearances() = Appearance.entries.map { arrayOf(it) }
     }
+}
+
+/** Lets effects that wait for a frame run before the capture, such as images loading. */
+@OptIn(ExperimentalRoborazziApi::class)
+private object Settle : RoborazziComposeCaptureOption {
+    override fun beforeCapture() = ShadowLooper.idleMainLooper(500, TimeUnit.MILLISECONDS)
+
+    override fun afterCapture() = Unit
 }
 
 private val greenScheme = lightColorScheme(

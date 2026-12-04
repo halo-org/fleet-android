@@ -18,8 +18,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.entryProvider
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.runtime.serialization.NavBackStackSerializer
 import androidx.navigation3.ui.NavDisplay
 import org.halo.fleet.R
@@ -28,8 +30,6 @@ import org.halo.fleet.api.ConnectionState
 import org.halo.fleet.api.Connectivity
 import org.halo.fleet.api.SubscriptionStatus
 import org.halo.fleet.sync.AgentListState
-import org.halo.fleet.sync.agentTitle
-import org.halo.fleet.sync.roleTitle
 import org.halo.fleet.ui.agents.AgentListPane
 import org.halo.fleet.ui.agents.Section
 import org.halo.fleet.ui.agents.agentListContent
@@ -68,6 +68,9 @@ fun SignedInApp(signedIn: SignedInSession, onSignOut: () -> Unit) {
         onLoadSettled = signedIn.agents::loadSettled,
         onRetryConnection = signedIn::retryNow,
         onSignOut = onSignOut,
+        agentScreen = { agent, chrome ->
+            AgentScreen(signedIn, agent, list.agents[agent.id], roleTitles, chrome)
+        },
     )
 }
 
@@ -88,10 +91,12 @@ fun AgentNavigation(
     onLoadSettled: () -> Unit,
     onRetryConnection: () -> Unit,
     onSignOut: () -> Unit,
+    agentScreen: @Composable (agent: Destination.Agent, chrome: DetailChrome) -> Unit,
 ) {
     val content = remember(list, section, roleTitles) { agentListContent(list, section, roleTitles) }
     val pill = connectionPill(connection, listLive = list.status == SubscriptionStatus.Live)
     val live = connection.stage == Connectivity.Stage.Live
+    val connectionDown = connection.stage == Connectivity.Stage.Lost || connection.stage == Connectivity.Stage.Offline
     val openAgent = (backStack.lastOrNull() as? Destination.Agent)?.id
     // The list stays at the root, with at most one screen over or beside it.
     fun show(destination: Destination) {
@@ -103,6 +108,7 @@ fun AgentNavigation(
         backStack = backStack,
         modifier = Modifier.background(MaterialTheme.colorScheme.surface),
         onBack = { backStack.removeLastOrNull() },
+        entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator(), rememberViewModelStoreNavEntryDecorator()),
         sceneStrategies = listOf(rememberListDetailSceneStrategy()),
         entryProvider = entryProvider {
             entry<Destination.AgentList>(metadata = ListDetailSceneStrategy.listPane()) {
@@ -122,17 +128,16 @@ fun AgentNavigation(
                 )
             }
             entry<Destination.Agent>(metadata = ListDetailSceneStrategy.detailPane()) { key ->
-                val summary = list.agents[key.id]
-                DetailScreen(
-                    title = summary?.let { agentTitle(it, roleTitles.roleTitle(it.role)) }
-                        ?: stringResource(R.string.agent_fallback_title, key.id.takeLast(6)),
+                val chrome = DetailChrome(
                     listShowing = LocalListDetailSceneScope.current != null,
                     stalled = content.stalled,
                     connection = pill,
                     live = live,
+                    connectionDown = connectionDown,
                     onBack = { backStack.removeLastOrNull() },
                     onRetryConnection = onRetryConnection,
                 )
+                agentScreen(key, chrome)
             }
             entry<Destination.NewAgent>(metadata = ListDetailSceneStrategy.detailPane()) {
                 DetailScreen(

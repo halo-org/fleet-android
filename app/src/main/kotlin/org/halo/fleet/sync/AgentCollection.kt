@@ -114,6 +114,23 @@ class AgentCollection(
         if (showing && !settledLoaded) loadSettled()
     }
 
+    /** Whether the agent was deleted during this session. */
+    fun isDeleted(id: String): Boolean = list.isDeleted(id)
+
+    /**
+     * Removes an agent that Fleet no longer has, with its whole tree, as when
+     * its own stream finds it gone. [parent] comes from the agent's metadata.
+     * Returns the newly removed agents, which [removals] reports too.
+     */
+    fun deleteTree(id: String, parent: String?): List<String> {
+        val removed = list.deleteTree(id, parent)
+        if (removed.isNotEmpty()) {
+            publish()
+            mutableRemovals.tryEmit(removed)
+        }
+        return removed
+    }
+
     /** Loads the next settled page, or retries a failed one. */
     fun loadSettled() {
         connection?.launch { readSettled() }

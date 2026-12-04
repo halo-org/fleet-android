@@ -78,35 +78,35 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 - [x] When the list is rebuilt (on reconnect or retry), the deleted IDs are kept and the subscription resumes from the last applied collection revision, so deletions made in the meantime are learned (tested, and against the sandbox)
 - [x] A reset of the collection subscription (400/404/410) reloads the list from scratch without resuming (tested)
 - [x] A failure while loading list pages retries the whole list after 5 s (tested)
-- [ ] Collection updates re-render the open conversation when Trace is open or the agent is stalled, because subagent summaries feed both — Android status: waits for the conversation.
+- [ ] Collection updates re-render the open conversation when Trace is open or the agent is stalled, because subagent summaries feed both — Android status: waits for Trace and the stall notice.
 
 ### Conversation streams
 
-- [ ] Opening an agent reads `GET /agents/{id}`, `/events?direction=backward&limit=100`, `/messages`, `/activity` and `/tool-calls` in parallel
-- [ ] The agent subscription `/agents/{id}/subscription` starts after the smallest of those five read revisions and handles `update` events
-- [ ] The preview subscription `/agents/{id}/preview/subscription` starts without `Last-Event-ID` and handles `preview`, `preview_block` and `preview_text`
-- [ ] When the preview stream goes offline, the preview is cleared
-- [ ] A 404 reset of the agent subscription means the agent was deleted: its tree is removed locally and the view leaves it
-- [ ] Any other reset of the agent subscription reloads the conversation from scratch
-- [ ] At most three subscriptions are open: the collection stream always, plus the open agent's state and preview streams. Navigating away cancels the agent's two streams
+- [x] Opening an agent reads `GET /agents/{id}`, `/events?direction=backward&limit=100`, `/messages`, `/activity` and `/tool-calls` in parallel (tested, and against the sandbox)
+- [x] The agent subscription `/agents/{id}/subscription` starts after the smallest of those five read revisions and handles `update` events (tested)
+- [x] The preview subscription `/agents/{id}/preview/subscription` starts without `Last-Event-ID` and handles `preview`, `preview_block` and `preview_text` (tested, and against the sandbox)
+- [x] When the preview stream goes offline, the preview is cleared (tested)
+- [x] A 404 reset of the agent subscription means the agent was deleted: its tree is removed locally and the view leaves it (tested, and against the sandbox) — Android: the tree leaves the collection, whose removals close the agent screen
+- [x] Any other reset of the agent subscription reloads the conversation from scratch (tested) — Android: the old conversation stays in view until the new one has loaded
+- [ ] At most three subscriptions are open: the collection stream always, plus the open agent's state and preview streams. Navigating away cancels the agent's two streams — Android status: the agent's two streams live in a ViewModel scoped to its destination, run between ON_START and ON_STOP, and end with it; cancelling on navigation is not under test.
 - [ ] Subagent child pages (`GET /agents?parent={id}&limit=100&from=…`) merge into the same collection by summary version
 
 ### Connection status
 
-- [ ] The connection counts as live only when the collection stream is live and, once a conversation has loaded, its state stream is live too — Android status: the collection stream counts; the conversation's state stream joins when the conversation exists.
+- [ ] The connection counts as live only when the collection stream is live and, once a conversation has loaded, its state stream is live too — Android status: once loaded, the conversation reports its update stream's status (tested) and SignedInSession combines it with the list's; the combination is not under test.
 - [x] A device that reports no network counts as down even while streams look open (tested)
 - [x] An interruption shorter than 4 s shows nothing (tested)
 - [x] From 4 s the status reads “Reconnecting…”, or “Connecting…” if the app has never connected (tested, screenshot)
 - [x] From 15 s it reads “Can’t reach Fleet. Retrying…” (tested). README disagrees: it says “Can’t reach Fleet” with Retry (screenshot)
-- [ ] At 15 s and beyond, a **Retry now** button appears only while the collection stream is not live. It reconnects the list and reloads the open conversation if that has not loaded — Android status: shown for the list and reconnects it (screenshot); reloading an unloaded conversation comes with the conversation.
+- [x] At 15 s and beyond, a **Retry now** button appears only while the collection stream is not live. It reconnects the list and reloads the open conversation if that has not loaded (tested) — Android: shown for the list and reconnects it (screenshot). It and a regained network reload a conversation that has not loaded (tested)
 - [x] Without network, once the 4 s grace period ends the status reads “You’re offline. Waiting for network…” (tested). README calls it “You’re offline” (screenshot)
 - [x] Repeated reconnect attempts do not restart the timing of an outage that is still going on (tested)
 - [x] Returning to the foreground, or regaining network, starts a new 4 s grace period (tested) — Android: ConnectionStatus restarts it on ON_START and on a new default network
 - [x] The status is a small pill below the header. Quiet stages show a spinner and alert stages show a dot (screenshot) — Android: under the top app bar, with **Retry now** as a text button
 - [ ] When the status clears after a problem was shown, screen readers hear “Reconnected” once — Android: an accessibility announcement or polite live region — Android status: a polite live region says it once the connection is live again; needs a TalkBack check on a device.
 - [x] On a phone, while the drawer is open the pill moves into the drawer below its header — Android: on phone layouts, show it on whichever screen is visible, including the agent list (screenshot) — Android: the list pane shows it, and a screen over the list shows it while the list is hidden
-- [ ] Errors that need the user, such as a conversation failing to load, show at once in the same place and replace connection messages
-- [ ] A conversation that is still loading after 1 s shows “Loading…”. This gives way to the lost and offline messages
+- [ ] Errors that need the user, such as a conversation failing to load, show at once in the same place and replace connection messages — Android status: a conversation that fails to load says so at once in place of the conversation, with **Retry** (screenshot); the pill keeps its connection messages.
+- [x] A conversation that is still loading after 1 s shows “Loading…”. This gives way to the lost and offline messages (tested, screenshot) — Android: in place of the conversation, hidden while the pill reports Fleet lost or offline
 - [ ] If the status's button had focus and disappears, focus moves to a nearby control
 
 ## Writes
@@ -214,100 +214,100 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 
 ### Loading and errors
 
-- [ ] Opening an agent already known to be deleted shows “This agent was deleted.”
-- [ ] A 404 while loading shows “This agent could not be found.”, or “This agent was deleted.” if it is among the deleted IDs. Other failures show “Could not load this conversation.”. Both have **Retry**, except the deleted case
+- [x] Opening an agent already known to be deleted shows “This agent was deleted.” (tested, screenshot)
+- [x] A 404 while loading shows “This agent could not be found.”, or “This agent was deleted.” if it is among the deleted IDs. Other failures show “Could not load this conversation.”. Both have **Retry**, except the deleted case (tested, screenshot) — Android: in place of the conversation
 - [ ] The composer stays in place while a conversation loads and cannot be used until Fleet says whether the agent takes messages
-- [ ] The header shows the agent's title as soon as it is known, falling back to “Agent · <last 6 digits of ID>” — Android: the window or task title is “<title> · Fleet” where that applies
+- [ ] The header shows the agent's title as soon as it is known, falling back to “Agent · <last 6 digits of ID>” — Android: the window or task title is “<title> · Fleet” where that applies — Android status: the title is the newer of the collection summary and the agent's own metadata; the window title is not set.
 - [ ] **Trace** in the header appears once the agent's metadata is known and shows whether it is on
-- [ ] A conversation with nothing to show (no events, pending messages, work, background calls or stall) says “No messages yet”
+- [x] A conversation with nothing to show (no events, pending messages, work, background calls or stall) says “No messages yet” (tested, screenshot) — Android: a stall counts while the agent's activity reports one, until the stall notice exists
 
 ### Chat rendering
 
-- [ ] Chat shows `input` events as the user's messages, with their text and images
-- [ ] In a user message, non-text blocks other than images are shown as `[type]`
-- [ ] Chat shows `model_response` events as agent replies, rendering only their text blocks as Markdown. A reply with no text shows nothing
-- [ ] A finished reply has **Copy response**, which copies its text blocks joined by blank lines
-- [ ] Chat shows a `tool_result` only when it has images, as an agent message labeled “Tool images”
-- [ ] A `compaction` event shows a small “Context compacted” marker
-- [ ] A `turn_end` with reason `interrupted` shows a small “Interrupted” marker. Other turn ends show nothing
-- [ ] Tool calls, reasoning, models and subagents are never shown in chat
-- [ ] Messages that arrive live at the end rise into place (140 ms, 6 px). History, earlier pages and replacements appear without animation
-- [ ] A message that replaces its preview or pending bubble does not animate as new
-- [ ] Rendered messages are keyed by cursor and re-rendered only when their content changes — Android: LazyColumn keys and content types, with stable item models
+- [x] Chat shows `input` events as the user's messages, with their text and images (tested, screenshot)
+- [x] In a user message, non-text blocks other than images are shown as `[type]` (tested)
+- [x] Chat shows `model_response` events as agent replies, rendering only their text blocks as Markdown. A reply with no text shows nothing (tested, screenshot)
+- [x] A finished reply has **Copy response**, which copies its text blocks joined by blank lines (tested, screenshot)
+- [x] Chat shows a `tool_result` only when it has images, as an agent message labeled “Tool images” (tested, screenshot)
+- [x] A `compaction` event shows a small “Context compacted” marker (tested, screenshot)
+- [x] A `turn_end` with reason `interrupted` shows a small “Interrupted” marker. Other turn ends show nothing (tested, screenshot)
+- [x] Tool calls, reasoning, models and subagents are never shown in chat (tested, and against the sandbox)
+- [x] Messages that arrive live at the end rise into place (140 ms, 6 px). History, earlier pages and replacements appear without animation (tested: which messages rise) — Android: the motion follows the system animator scale; needs a look on a phone
+- [x] A message that replaces its preview or pending bubble does not animate as new (tested)
+- [x] Rendered messages are keyed by cursor and re-rendered only when their content changes — Android: LazyColumn keys and content types, with stable item models (tested: items of unchanged events are reused, and streamed text recomposes no other item)
 
 ### Markdown
 
-- [ ] Agent text renders as Markdown without line-break conversion (`breaks: false`)
-- [ ] Rendered Markdown is sanitized: no raw HTML, images, inputs, forms, buttons, video, audio or styles, and no `style`, `id` or `name` attributes — Android: render Markdown natively, never as HTML in a WebView. Model output is untrusted
-- [ ] Links open outside the app, without a referrer — Android: only `http`, `https` and `mailto` open, in the browser or a Custom Tab, never inside the app's process
-- [ ] Each code block has **Copy code**
-- [ ] Copy buttons show a check and “Copied” for 1.5 s. When copying is unavailable they say “Copy unavailable. Select the text to copy it.” — Android: the system clipboard, keeping the in-app confirmation (Android 13+ also shows its own)
-- [ ] Code blocks and tables scroll sideways without blocking vertical scrolling of the conversation
-- [ ] Text in messages can be selected — Android: SelectionContainer
+- [x] Agent text renders as Markdown without line-break conversion (`breaks: false`) (tested) — Android: commonmark-java with GitHub tables, strikethrough, autolinks and task lists, drawn natively
+- [x] Rendered Markdown is sanitized: no raw HTML, images, inputs, forms, buttons, video, audio or styles, and no `style`, `id` or `name` attributes — Android: render Markdown natively, never as HTML in a WebView. Model output is untrusted (tested) — Android: raw HTML is shown as literal text in place of DOMPurify, and Markdown images are dropped as DOMPurify drops them
+- [x] Links open outside the app, without a referrer — Android: only `http`, `https` and `mailto` open, in the browser or a Custom Tab, never inside the app's process (tested: which links become links) — Android: an ACTION_VIEW intent in the browsable category; opening needs a check on a phone
+- [x] Each code block has **Copy code** (screenshot)
+- [ ] Copy buttons show a check and “Copied” for 1.5 s. When copying is unavailable they say “Copy unavailable. Select the text to copy it.” — Android: the system clipboard, keeping the in-app confirmation (Android 13+ also shows its own) — Android status: done with the Compose clipboard; not under test and needs a check on a phone.
+- [ ] Code blocks and tables scroll sideways without blocking vertical scrolling of the conversation — Android status: each scrolls on its own horizontal scroll state inside the list; needs a check on a phone.
+- [ ] Text in messages can be selected — Android: SelectionContainer — Android status: one SelectionContainer per message; needs a check on a phone.
 
 ### Images
 
-- [ ] Image blocks (`{type: "image", blob_id}`) in user messages, tool results and Trace load from `/blobs/{id}`. Only IDs of 1 to 39 digits are accepted, and others are skipped (tested) — Android: authenticated with the Bearer header, decoded off the main thread and downsampled
-- [ ] Images load lazily, are described as “Attached image”, and show “Image unavailable” when they fail
-- [ ] Tapping an image opens it full size — Android: an in-app viewer rather than a browser tab
-- [ ] An image finishing loading while following keeps the view at the end
+- [ ] Image blocks (`{type: "image", blob_id}`) in user messages, tool results and Trace load from `/blobs/{id}`. Only IDs of 1 to 39 digits are accepted, and others are skipped (tested) — Android: authenticated with the Bearer header, decoded off the main thread and downsampled — Android status: user messages and tool results (tested: blob IDs); Trace waits. Animated images show their first frame.
+- [x] Images load lazily, are described as “Attached image”, and show “Image unavailable” when they fail (screenshot) — Android: fetched as their item is composed, decoded with ImageDecoder off the main thread, downsampled, and kept in a 32 MB memory cache
+- [ ] Tapping an image opens it full size — Android: an in-app viewer rather than a browser tab — Android status: a full-screen dialog with pinch and double-tap zoom that follows predictive back; needs a check on a phone.
+- [ ] An image finishing loading while following keeps the view at the end — Android status: following reacts to any layout change, images included; not under test.
 
 ### Older history
 
-- [ ] When the first page has 100 events, **Load earlier** appears at the top of the conversation
-- [ ] **Load earlier** fetches `/events?direction=backward&limit=100&from=<oldest cursor>` and is disabled while loading
-- [ ] Loading earlier history keeps the reader's place: it keeps the same Trace row in view, or keeps the distance from the bottom in chat
-- [ ] Loading earlier history stops any glide in progress
-- [ ] Earlier results can finish background calls but never start them, and the chat hint hides if none remain
-- [ ] A failure shows “Could not load earlier messages.” with **Retry**
+- [x] When the first page has 100 events, **Load earlier** appears at the top of the conversation (tested) — Android: earlier history loads by itself as the top comes into view, with a progress pill
+- [x] **Load earlier** fetches `/events?direction=backward&limit=100&from=<oldest cursor>` and is disabled while loading (tested)
+- [x] Loading earlier history keeps the reader's place: it keeps the same Trace row in view, or keeps the distance from the bottom in chat (tested: the list keeps the item in view, even at the very top) — Android: chat only until Trace exists
+- [ ] Loading earlier history stops any glide in progress — Android status: done when the oldest item changes; not under test.
+- [x] Earlier results can finish background calls but never start them, and the chat hint hides if none remain (tested)
+- [x] A failure shows “Could not load earlier messages.” with **Retry** (tested, screenshot) — Android: in the pill over the top of the chat, not a toast
 - [ ] Pages merge into a sparse history by cursor. Calls and results outside the loaded history stay visible and join up when earlier history loads (tested)
 
 ### Previews and streaming
 
-- [ ] A `preview` event replaces the preview when its status is `streaming` or `compacting`, and clears it otherwise. It also clears the current block
-- [ ] A `preview_block` event (only while streaming) selects the block at `index`. With a `type`, it starts that block fresh (empty `text`, `input` and `content`), replacing any block with the same index (tested)
-- [ ] A `preview_text` event appends raw text to the selected block: to `input` for `tool_call` blocks (partial JSON), to `content` for `provider_tool_call` blocks, and to `text` otherwise (tested)
-- [ ] `preview_block` and `preview_text` are ignored while compacting (tested)
-- [ ] A preview is discarded once a loaded event has a cursor after the preview's `input_cursor` and is a `model_response`, `compaction` or `turn_end`, or is of any type while compacting. This holds whether the event comes from a page or an update, and whichever stream arrives first (tested)
-- [ ] A compacting preview survives a stale interrupt update and ends only with a later `preview` that clears it (tested)
-- [ ] Chat shows the streaming preview's text blocks, sorted by index, as an agent reply in progress (“Agent response in progress”), without a copy button
-- [ ] Streaming appends text without recomposing the whole conversation — Android: only the preview item recomposes for each token
+- [x] A `preview` event replaces the preview when its status is `streaming` or `compacting`, and clears it otherwise. It also clears the current block
+- [x] A `preview_block` event (only while streaming) selects the block at `index`. With a `type`, it starts that block fresh (empty `text`, `input` and `content`), replacing any block with the same index (tested)
+- [x] A `preview_text` event appends raw text to the selected block: to `input` for `tool_call` blocks (partial JSON), to `content` for `provider_tool_call` blocks, and to `text` otherwise (tested)
+- [x] `preview_block` and `preview_text` are ignored while compacting (tested)
+- [x] A preview is discarded once a loaded event has a cursor after the preview's `input_cursor` and is a `model_response`, `compaction` or `turn_end`, or is of any type while compacting. This holds whether the event comes from a page or an update, and whichever stream arrives first (tested)
+- [x] A compacting preview survives a stale interrupt update and ends only with a later `preview` that clears it (tested)
+- [x] Chat shows the streaming preview's text blocks, sorted by index, as an agent reply in progress (“Agent response in progress”), without a copy button (tested, screenshot)
+- [x] Streaming appends text without recomposing the whole conversation — Android: only the preview item recomposes for each token (tested: composition counts while 20 tokens arrive)
 - [ ] Trace never shows a preview that a committed event has made obsolete (tested)
 
 ### Working indicator and compaction
 
-- [ ] The agent counts as working when its turn is `active`, a synchronous tool call is pending, a preview exists, or an interrupt is pending. Async calls alone do not count
-- [ ] The indicator reads “Interrupting…” while an interrupt is pending, “Compacting context…” while compacting, and otherwise “Working…”
+- [x] The agent counts as working when its turn is `active`, a synchronous tool call is pending, a preview exists, or an interrupt is pending. Async calls alone do not count (tested)
+- [x] The indicator reads “Interrupting…” while an interrupt is pending, “Compacting context…” while compacting, and otherwise “Working…” (tested, screenshot)
 - [ ] In Trace, the indicator names running synchronous tools: “Running <tool>…” for one and “Running N tools…” for several
-- [ ] The indicator hides while the activity is already visible (a preview in chat, or a streaming, generating or running synchronous row in Trace), unless an interrupt is pending or the agent is compacting
-- [ ] “Compacting context…” shows in both chat and Trace, including while the next message is still pending
-- [ ] A stall notice takes the indicator's place
+- [ ] The indicator hides while the activity is already visible (a preview in chat, or a streaming, generating or running synchronous row in Trace), unless an interrupt is pending or the agent is compacting — Android status: chat done (tested); Trace waits.
+- [ ] “Compacting context…” shows in both chat and Trace, including while the next message is still pending — Android status: chat done (tested, screenshot); Trace waits.
+- [ ] A stall notice takes the indicator's place — Android status: the indicator hides while the activity reports a stall (tested); the notice comes later.
 
 ### Pending messages
 
-- [ ] Steering messages that are not consumed yet appear at once at the end of the chat as the user's messages, with images, keyed by message ID so they stay in place (live ones rise in)
+- [x] Steering messages that are not consumed yet appear at once at the end of the chat as the user's messages, with images, keyed by message ID so they stay in place (live ones rise in) (tested, screenshot)
 - [ ] In Trace, pending steering messages show as “Pending” lines with up to 400 characters of text
 
 ### Scrolling and following
 
-- [ ] A conversation opens following its end
-- [ ] While following, new content keeps the end in view until the newest response would start above the viewport. The view then stops at the top of that response (16 px above it) and stops following (tested)
-- [ ] A step of up to a quarter of the viewport height is applied at once. A larger step glides, or stays put when the response's start is already within two thirds of the viewport (tested)
-- [ ] Following never scrolls back up when content shrinks (tested)
-- [ ] A glide eases out (cubic) and reaches its target, even a moving one such as a streaming reply, in 320 ms (tested)
-- [ ] Scrolling by the reader, or focus moving the view, ends a glide and leaves the view where they put it
-- [ ] Scrolling up by more than 1 px stops following. Coming within 2 px of the end resumes it
+- [x] A conversation opens following its end (tested)
+- [x] While following, new content keeps the end in view until the newest response would start above the viewport. The view then stops at the top of that response (16 px above it) and stops following (tested)
+- [x] A step of up to a quarter of the viewport height is applied at once. A larger step glides, or stays put when the response's start is already within two thirds of the viewport (tested)
+- [x] Following never scrolls back up when content shrinks (tested)
+- [x] A glide eases out (cubic) and reaches its target, even a moving one such as a streaming reply, in 320 ms (tested)
+- [ ] Scrolling by the reader, or focus moving the view, ends a glide and leaves the view where they put it — Android status: the reader's scrolling and flinging end a glide; focus moving the view does not yet.
+- [ ] Scrolling up by more than 1 px stops following. Coming within 2 px of the end resumes it — Android status: done through nested scrolling; needs a check on a phone.
 - [ ] Opening a Trace row stops following and any glide
-- [ ] The latest button (“Scroll to latest”) shows when the view is more than 80 px from the end, and glides to the end and resumes following
+- [ ] The latest button (“Scroll to latest”) shows when the view is more than 80 px from the end, and glides to the end and resumes following — Android status: a small floating button 80 dp from the end (screenshot); the glide needs a check on a phone.
 - [ ] Sending a message glides to the end and resumes following
-- [ ] When the keyboard or composer resizes the view, a following view stays pinned to the end without animation — Android: IME insets with `imePadding`, and no jump while the keyboard animates
-- [ ] With reduced motion, glides become instant jumps
+- [ ] When the keyboard or composer resizes the view, a following view stays pinned to the end without animation — Android: IME insets with `imePadding`, and no jump while the keyboard animates — Android status: a resized following view jumps to its end; waits for the composer to be checked.
+- [ ] With reduced motion, glides become instant jumps — Android status: glides follow the animator duration scale, and a scale of 0 jumps; needs a check on a phone.
 
 ### Reading position
 
-- [ ] Leaving an agent remembers, for the session, its mode (chat or Trace), its open Trace rows, how much history was loaded, whether it was at the end, its scroll offset, the anchor element at the top, and any focused subagent link
-- [ ] Returning to the agent reloads its data, loads history back to the remembered oldest cursor, reopens the same rows and restores the position
-- [ ] A conversation left at its end reopens at its end, including anything new
+- [ ] Leaving an agent remembers, for the session, its mode (chat or Trace), its open Trace rows, how much history was loaded, whether it was at the end, its scroll offset, the anchor element at the top, and any focused subagent link — Android status: how much history was loaded, whether it was at the end, and the item at the top with its offset (tested); mode, Trace rows and focus wait for Trace.
+- [ ] Returning to the agent reloads its data, loads history back to the remembered oldest cursor, reopens the same rows and restores the position — Android status: chat done (tested); Trace rows wait.
+- [x] A conversation left at its end reopens at its end, including anything new (tested)
 - [ ] Focus returns to the subagent link it was on, in history or in the running list
 - [ ] After a restore, focus goes to the header title if it is nowhere else — Android: accessibility focus
 
@@ -511,7 +511,7 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 
 ### Deadlines
 
-- [ ] `stalled_until` is the deadline when it is a number that forms a valid date. Otherwise the stall needs someone (tested) — Android status: a number outside the date range is no deadline (tested); a non-numeric value fails to decode rather than meaning no deadline.
+- [x] `stalled_until` is the deadline when it is a number that forms a valid date. Otherwise the stall needs someone (tested) — Android: a number outside the date range or a value that is not a number is no deadline
 - [x] Deadlines show in the device's locale and time zone as hours and minutes, with a short month and day when the deadline is not today (tested: “14:05”, “5 Dec, 17:30”) — Android: `DateTimeFormatter` with the device locale and 12/24-hour setting — Android: ICU skeletons through `DateFormat.getBestDateTimePattern`, so en-GB in UTC reads “4 Dec, 04:10” where the web says “4:10”
 - [ ] The agent's own stall with a deadline reads “This agent is waiting until <time>.”, without the red dot. Its reason uses the “until then” wording (tested)
 - [ ] An agent waiting with stalls below it reads “This agent is waiting until <time>, and N subagent(s) can’t continue.”
@@ -844,8 +844,8 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 ## Errors, offline and loading states
 
 - [ ] Write failures show their message briefly (toasts or snackbars) and never block the view
-- [ ] View load failures show in the status area at once, with **Retry**
-- [ ] Role and provider pages show “Loading…” only after 500 ms, and conversations only after 1 s
+- [ ] View load failures show in the status area at once, with **Retry** — Android status: done for conversations, in their place (screenshot); role and provider pages wait.
+- [ ] Role and provider pages show “Loading…” only after 500 ms, and conversations only after 1 s — Android status: conversations after 1 s (tested); role and provider pages wait.
 - [ ] Without a connection, drafts, attachment references and the unconfirmed send stay available, but nothing is sent until Fleet is reachable
 - [x] API responses, credentials, model streams and writes are never cached for offline use — Android: no HTTP cache for API calls — the OkHttp client has no cache, and the agent list lives in memory for the session
 - [ ] Errors use Fleet's own messages where available, and keep the user's draft wherever a write fails
