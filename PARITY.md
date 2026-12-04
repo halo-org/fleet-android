@@ -4,16 +4,16 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 
 ## Sign-in and session
 
-- [ ] A sign-in screen titled “Sign in to Fleet” asks for the admin token in a password field and has a **Sign in** button — Android: it also asks for the Fleet API base URL. The token is sent as `Authorization: Bearer` on every request, with no cookie session and no `POST /session`
-- [ ] A rejected token (401) shows “That token is not valid.” — Android: check it with an authenticated read such as `GET /roles` before saving
-- [ ] Any other sign-in failure, including a network error, shows “Could not sign in. Try again.”
-- [ ] A successful sign-in opens the app at its start (the new-agent page)
-- [ ] The server address must be HTTPS. Cleartext HTTP is allowed only after an explicit choice and only for a local address — Android: this is required by the Android brief, not by Fleet Web
-- [ ] The token and server address survive restarts — Android: the token is encrypted with an Android Keystore key and never logged or put in backups
-- [ ] Any response with HTTP 401 and error code `sign_in_required` returns to the sign-in screen
-- [ ] A 401 with any other code, such as `authorization_required` from a provider connection, is shown as an ordinary error and does not sign out (tested in `api.test.mjs`)
-- [ ] A 401 on a subscription goes to sign-in and ends that subscription without retrying
-- [ ] **Sign out** under Settings first turns off notifications for this device (unsubscribe, then `DELETE /notifications/devices/{id}`) and continues even if that fails — Android: it then forgets the stored token and returns to sign-in. There is no `DELETE /session`
+- [x] A sign-in screen titled “Sign in to Fleet” asks for the admin token in a password field and has a **Sign in** button — Android: it also asks for the Fleet API base URL. The token is sent as `Authorization: Bearer` on every request, with no cookie session and no `POST /session` (tested, screenshot)
+- [x] A rejected token (401) shows “That token is not valid.” — Android: check it with an authenticated read such as `GET /roles` before saving (tested, screenshot)
+- [x] Any other sign-in failure, including a network error, shows “Could not sign in. Try again.” — Android: since the app connects directly, it says what went wrong instead: an unknown host, a refused or timed-out connection, an untrusted certificate, an address that is not a Fleet API or that redirects, or Fleet's own error message (tested)
+- [ ] A successful sign-in opens the app at its start (the new-agent page) — Android status: it opens the agent list, the app's home, with **New agent** at hand; not under test.
+- [x] The server address must be HTTPS. Cleartext HTTP is allowed only after an explicit choice and only for a local address — Android: this is required by the Android brief, not by Fleet Web. HTTPS is assumed, typing `http://` is the choice, and it is refused outside this device and local networks (private, shared and link-local addresses, names without dots, and `.local`, `.lan`, `.home.arpa`, `.internal` and `.ts.net`). Off this device the form warns that the token is not encrypted (tested, screenshot)
+- [ ] The token and server address survive restarts — Android: the token is encrypted with an Android Keystore key and never logged or put in backups — Android status: done (backups are off and `Session` prints no token); Keystore cannot run off a device, so this needs a check on a phone.
+- [x] Any response with HTTP 401 and error code `sign_in_required` returns to the sign-in screen (tested) — Android: the sign-in form keeps the address and says “Fleet no longer accepts the saved token. Enter a new one.”
+- [x] A 401 with any other code, such as `authorization_required` from a provider connection, is shown as an ordinary error and does not sign out (tested in `api.test.mjs`) (tested)
+- [x] A 401 on a subscription goes to sign-in and ends that subscription without retrying (tested)
+- [x] **Sign out** under Settings first turns off notifications for this device (unsubscribe, then `DELETE /notifications/devices/{id}`) and continues even if that fails — Android: it then forgets the stored token and returns to sign-in. There is no `DELETE /session`. It asks “Sign out?” first, and waits at most 10 s for Fleet (tested: the removal, and going on when Fleet fails)
 - [ ] Signing out leaves local drafts, draft image references and the unconfirmed send in place (Fleet Web does not clear them) — Android: keep them scoped to the server address they belong to — Android status: drafts, image references and the unconfirmed send are kept in a file named for the server address and are not touched by signing out; not under test.
 
 ## Connection, sync and reconnection
@@ -156,8 +156,8 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 - [x] Rows are keyed by agent ID, so focus and scroll position survive updates — Android: LazyColumn keys and content types, with animateItem
 - [ ] If a focused row moves to a section that is not showing, focus moves to that section's button — Android status: not done.
 - [x] While any agent is marked stalled, the control that shows the list gets a red dot and reads “Open sidebar, N stalled” — Android: a badge on the navigation affordance when the list pane is hidden, with a content description that gives the count (screenshot) — Android: the back button of a screen over the list reads “Back to agents, N stalled”
-- [ ] The list can be hidden on large screens with Ctrl/⌘ B, and that choice is kept across launches — Android: a hide-list-pane control on expanded layouts, with the shortcut on hardware keyboards — Android status: not done.
-- [ ] Settings and New agent are reachable from the list — Android: from the list pane's top bar or a FAB — Android status: **New agent** is an extended FAB that collapses on scroll and opens an empty new-agent screen for now; Settings waits for its screen, and **Sign out** is in the overflow menu until then.
+- [ ] The list can be hidden on large screens with Ctrl/⌘ B, and that choice is kept across launches — Android: a hide-list-pane control on expanded layouts, with the shortcut on hardware keyboards — Android status: Ctrl+B hides and shows the list pane, kept in app-private preferences; there is no on-screen control yet, and it needs a check with a keyboard.
+- [x] Settings and New agent are reachable from the list — Android: from the list pane's top bar or a FAB — Android: **New agent** is an extended FAB that collapses on scroll, and Settings is the gear in the top app bar (screenshot)
 - [x] An agent deleted here or elsewhere leaves the list at once and never comes back (tested, and against the sandbox) — Android: an open agent screen closes too
 
 ## New agent
@@ -812,34 +812,34 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 
 ## Notifications
 
-- [ ] Settings has a **Notify when agents finish** switch, with the hint “In this browser” — Android: “On this device”. Shown only when a push transport is available
-- [ ] Turning the switch on asks for notification permission only then — Android: `POST_NOTIFICATIONS`
-- [ ] Denied permission hides the switch and says “Notifications are blocked. Allow them for this site in your browser settings.” — Android: “Notifications are blocked. Allow them for Fleet in system settings.”, with a link to the app's notification settings
-- [ ] Turning on reads `GET /notifications` for the VAPID public key (base64url), subscribes with it, then registers the device — Android: UnifiedPush behind a `PushTransport` interface. Register for Web Push with that VAPID key and generate P-256 `p256dh` and `auth` keys. Decrypt `aes128gcm` messages (RFC 8291) in the app. Without a distributor, explain that one is needed
-- [ ] Registration sends `PUT /notifications/devices/{id}` with `{transport: "web_push", label, endpoint, keys: {p256dh, auth}}`. The ID is a random 128-bit decimal, created once per device and reused
-- [ ] The label names the browser and platform, such as “Chrome on Android” (tested) — Android: “Fleet on <device model>” or “Fleet on Android”
-- [ ] A subscription whose server key differs from the one Fleet now reports is dropped and replaced (tested) — Android: compare the stored VAPID key and re-register with the distributor when it changes
-- [ ] A failure to turn on shows “Notifications could not be turned on. <message>” and leaves the device unsubscribed. A server without the endpoints reports this error
-- [ ] Turning off unsubscribes, sends `DELETE /notifications/devices/{id}` and forgets the device ID
-- [ ] On each return to the foreground, the state is resynced. Without a subscription or permission, the app unsubscribes and removes the device. With both, it re-registers at most once an hour
-- [ ] Switch changes are serialized, and the switch shows busy until the queue drains
-- [ ] Payloads use Declarative Web Push (`web_push: 8030`) with `notification.title`, `body`, `navigate` and `tag`. A message that cannot be read shows a general notification, “Fleet” with “An agent finished”
-- [ ] Each agent has at most one notification, tagged `agent-<id>`. A later one replaces it — Android: use the tag as the notification tag or ID
-- [ ] No notification is shown while that agent is open and visible
-- [ ] Selecting a notification opens that agent in the existing app, or starts the app — Android: a PendingIntent to the agent destination. Read the agent from `tag` or from the `#agent/<id>` in `navigate`, and never follow other URLs
-- [ ] Opening an agent, or returning to the app with it open, closes its notification
-- [ ] Deleting an agent closes its notification — Android: do it in `SignedInSession.agentsRemoved`, which hears every removal
-- [ ] Delivery is at least once, so a repeat after a server restart is replaced by tag rather than doubled
-- [ ] Interrupted turns do not notify, and turns that complete with queued messages do not either (server behavior)
-- [ ] Sign-out removes this device from Fleet. Other devices keep their subscriptions
+- [x] Settings has a **Notify when agents finish** switch, with the hint “In this browser” — Android: “On this device”. Shown only when a push transport is available — Android: UnifiedPush is always built in, so the switch always shows, and without a distributor it explains what is missing (screenshot)
+- [ ] Turning the switch on asks for notification permission only then — Android: `POST_NOTIFICATIONS` — Android status: done; the permission prompt needs a check on a phone.
+- [x] Denied permission hides the switch and says “Notifications are blocked. Allow them for this site in your browser settings.” — Android: “Notifications are blocked. Allow them for Fleet in system settings.”, with a link to the app's notification settings — Android: the switch stays in place, disabled, and the state is read again on each resume (tested, screenshot)
+- [ ] Turning on reads `GET /notifications` for the VAPID public key (base64url), subscribes with it, then registers the device — Android: UnifiedPush behind a `PushTransport` interface. Register for Web Push with that VAPID key and generate P-256 `p256dh` and `auth` keys. Decrypt `aes128gcm` messages (RFC 8291) in the app. Without a distributor, explain that one is needed — Android status: done, with UnifiedPush AND_3 broadcasts implemented in the app and the private key kept in Android Keystore. The order of requests and the decryption are tested (RFC 8291's example), and the no-distributor note is in a screenshot; the broadcasts with a real distributor need a check on a phone.
+- [x] Registration sends `PUT /notifications/devices/{id}` with `{transport: "web_push", label, endpoint, keys: {p256dh, auth}}`. The ID is a random 128-bit decimal, created once per device and reused — Android: it sends `Origin` as the server's own origin, which Fleet uses to name itself to the push service and to link to agents (tested, also against a local server)
+- [x] The label names the browser and platform, such as “Chrome on Android” (tested) — Android: “Fleet on <device model>” or “Fleet on Android” (tested)
+- [ ] A subscription whose server key differs from the one Fleet now reports is dropped and replaced (tested) — Android: compare the stored VAPID key and re-register with the distributor when it changes — Android status: each hourly resync passes Fleet's current key to the transport (tested), and UnifiedPush unregisters and registers anew with new keys when it differs from the one it holds; that needs a check on a phone.
+- [x] A failure to turn on shows “Notifications could not be turned on. <message>” and leaves the device unsubscribed. A server without the endpoints reports this error (tested, screenshot)
+- [x] Turning off unsubscribes, sends `DELETE /notifications/devices/{id}` and forgets the device ID (tested)
+- [x] On each return to the foreground, the state is resynced. Without a subscription or permission, the app unsubscribes and removes the device. With both, it re-registers at most once an hour (tested) — Android: also when the distributor ends the subscription or gives a new endpoint
+- [x] Switch changes are serialized, and the switch shows busy until the queue drains (tested, screenshot) — Android: the switch is disabled and reads “Updating”
+- [x] Payloads use Declarative Web Push (`web_push: 8030`) with `notification.title`, `body`, `navigate` and `tag`. A message that cannot be read shows a general notification, “Fleet” with “An agent finished” (tested)
+- [x] Each agent has at most one notification, tagged `agent-<id>`. A later one replaces it — Android: use the tag as the notification tag or ID (tested) — Android: in a “Finished agents” channel
+- [x] No notification is shown while that agent is open and visible (tested) — Android: the agent on top of the back stack while the app is started
+- [ ] Selecting a notification opens that agent in the existing app, or starts the app — Android: a PendingIntent to the agent destination. Read the agent from `tag` or from the `#agent/<id>` in `navigate`, and never follow other URLs — Android status: done; reading the agent and the PendingIntent are tested, and the single-top activity opening it over the list, with back returning there, needs a check on a phone.
+- [x] Opening an agent, or returning to the app with it open, closes its notification (tested)
+- [x] Deleting an agent closes its notification — Android: do it in `SignedInSession.agentsRemoved`, which hears every removal (tested) — Android: so does settling it, here or elsewhere
+- [x] Delivery is at least once, so a repeat after a server restart is replaced by tag rather than doubled (tested)
+- [x] Interrupted turns do not notify, and turns that complete with queued messages do not either (server behavior) — Android: nothing to do in the app
+- [x] Sign-out removes this device from Fleet. Other devices keep their subscriptions (tested)
 
 ## Settings
 
-- [ ] Settings is reached from the gear at the foot of the agent list — Android: a settings destination from the list pane
-- [ ] Settings has rows for **Roles**, **Providers**, **Notify when agents finish**, the keyboard shortcuts and **Sign out**
-- [ ] During a connection problem other than being offline, Settings explains that Fleet is unreachable — Android: name the configured server address and suggest checking it, rather than the web's port 1337 and FLEET_API_URL wording
-- [ ] Choosing Roles or Providers closes Settings and opens that page
-- [ ] The server address and token can be changed — Android: an addition required by direct connection. Changing the server signs out first
+- [x] Settings is reached from the gear at the foot of the agent list — Android: a settings destination from the list pane — Android: the gear in the list pane's top app bar; Settings opens beside the list on wide screens (screenshot)
+- [x] Settings has rows for **Roles**, **Providers**, **Notify when agents finish**, the keyboard shortcuts and **Sign out** (screenshot) — Android: grouped rows with icons and short hints, and the server's address
+- [x] During a connection problem other than being offline, Settings explains that Fleet is unreachable — Android: name the configured server address and suggest checking it, rather than the web's port 1337 and FLEET_API_URL wording (screenshot)
+- [ ] Choosing Roles or Providers closes Settings and opens that page — Android status: they open over Settings, so back returns to it; Providers shows an empty placeholder until the provider screens land; not under test.
+- [ ] The server address and token can be changed — Android: an addition required by direct connection. Changing the server signs out first — Android status: the Server row asks “Change server?” and signs out, and the sign-in form keeps the address to edit; not under test.
 
 ## Errors, offline and loading states
 
@@ -853,14 +853,14 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 
 ## Keyboard shortcuts
 
-- [ ] Ctrl/⌘ Shift O starts a new agent — Android: Ctrl+Shift+O on hardware keyboards
-- [ ] Ctrl/⌘ B shows or hides the list — Android: Ctrl+B on expanded layouts. On compact layouts it goes back to or forward from the list
+- [x] Ctrl/⌘ Shift O starts a new agent — Android: Ctrl+Shift+O on hardware keyboards, and Android's usual Ctrl+N (tested: the keys; the activity hears Ctrl shortcuts no control handled)
+- [ ] Ctrl/⌘ B shows or hides the list — Android: Ctrl+B on expanded layouts. On compact layouts it goes back to or forward from the list — Android status: done as described, and the keys are tested; the layouts need a check with a keyboard.
 - [x] Ctrl/⌘ Enter sends a message (tested) — Android: Ctrl+Enter, or plain Enter, on a hardware keyboard
 - [x] Alt Enter queues for the next turn (tested)
-- [ ] Escape closes the open dialog or menu first, then the drawer — Android: Escape and the back key follow the same order
-- [ ] Settings lists these shortcuts: “New agent”, “Show or hide the sidebar”, “Send a message” and “Queue for the next turn” — Android: also register them with the Keyboard Shortcuts Helper (Meta+/)
-- [ ] Tab stays within the open drawer on phones — Android: Compose focus handling, so focus does not leave the visible pane
-- [ ] Shortcuts are ignored while a dialog or menu is open
+- [ ] Escape closes the open dialog or menu first, then the drawer — Android: Escape and the back key follow the same order — Android status: Android turns an unhandled Escape into Back, which closes dialogs and menus first; needs a check with a keyboard.
+- [x] Settings lists these shortcuts: “New agent”, “Show or hide the sidebar”, “Send a message” and “Queue for the next turn” — Android: also register them with the Keyboard Shortcuts Helper (Meta+/) — Android: “Show or hide the agent list”, in a dialog with each shortcut's keys (screenshot); the system helper's list needs a check with a keyboard
+- [ ] Tab stays within the open drawer on phones — Android: Compose focus handling, so focus does not leave the visible pane — Android status: phones show one screen at a time, so there is nothing else to tab to; needs a check with a keyboard.
+- [ ] Shortcuts are ignored while a dialog or menu is open — Android status: dialogs, sheets and menus are windows of their own, whose keys do not reach the activity's shortcuts; needs a check with a keyboard.
 
 ## Accessibility and motion
 
