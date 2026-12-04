@@ -1,0 +1,62 @@
+[
+  {
+    "type": "preview",
+    "data": "{\"status\":\"idle\"}"
+  },
+  {
+    "type": "preview",
+    "data": "{\"status\":\"streaming\",\"input_cursor\":\"0\",\"output\":[{\"index\":0,\"type\":\"reasoning\",\"text\":\"\"}]}"
+  },
+  {
+    "type": "preview_block",
+    "data": "{\"index\":0}"
+  },
+  {
+    "type": "preview_text",
+    "data": "Let "
+  },
+  {
+    "type": "preview_text",
+    "data": "me "
+  },
+  {
+    "type": "preview_text",
+    "data": "think."
+  },
+  {
+    "type": "preview_block",
+    "data": "{\"index\":1,\"type\":\"text\"}"
+  },
+  {
+    "type": "preview_text",
+    "data": "Two "
+  },
+  {
+    "type": "preview_text",
+    "data": "words."
+  },
+  {
+    "type": "preview_block",
+    "data": "{\"index\":2,\"type\":\"tool_call\",\"id\":\"call_815785990be752a2\",\"tool\":\"read\"}"
+  },
+  {
+    "type": "preview",
+    "data": "{\"status\":\"idle\"}"
+  },
+  {
+    "type": "preview",
+    "data": "{\"status\":\"streaming\",\"input_cursor\":\"2\",\"output\":[{\"index\":0,\"type\":\"text\",\"text\":\"\"}]}"
+  },
+  {
+    "type": "preview_block",
+    "data": "{\"index\":0}"
+  },
+  {
+    "type": "preview_text",
+    "data": "End."
+  },
+  {
+    "type": "preview",
+    "data": "{\"status\":\"idle\"}"
+  }
+]

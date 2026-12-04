@@ -1,0 +1,104 @@
+[
+  {
+    "status": "settled",
+    "cursor": "4",
+    "payload": {
+      "type": "turn_end",
+      "reason": "completed"
+    }
+  },
+  {
+    "status": "settled",
+    "cursor": "3",
+    "payload": {
+      "type": "model_response",
+      "output": [
+        {
+          "type": "text",
+          "text": "End."
+        }
+      ],
+      "usage": {
+        "input": 280,
+        "output": 4,
+        "cache_read": 0,
+        "cache_write": 0
+      },
+      "provenance": {
+        "provider_id": "sandbox",
+        "model_id": "scripted"
+      },
+      "continuation_token": null
+    }
+  },
+  {
+    "status": "settled",
+    "cursor": "2",
+    "payload": {
+      "type": "tool_result",
+      "call_id": "call_815785990be752a2",
+      "output": {
+        "content": [
+          {
+            "type": "text",
+            "text": "could not read workspace file: /workspace/x.txt does not exist"
+          }
+        ],
+        "is_error": true
+      }
+    }
+  },
+  {
+    "status": "settled",
+    "cursor": "1",
+    "payload": {
+      "type": "model_response",
+      "output": [
+        {
+          "type": "reasoning",
+          "content": "Let me think.",
+          "redacted_content": null,
+          "attestation": null
+        },
+        {
+          "type": "text",
+          "text": "Two words."
+        },
+        {
+          "type": "tool_call",
+          "id": "call_815785990be752a2",
+          "tool": "read",
+          "is_async": false,
+          "input": {
+            "path": "x.txt"
+          }
+        }
+      ],
+      "usage": {
+        "input": 179,
+        "output": 39,
+        "cache_read": 0,
+        "cache_write": 0
+      },
+      "provenance": {
+        "provider_id": "sandbox",
+        "model_id": "scripted"
+      },
+      "continuation_token": null
+    }
+  },
+  {
+    "status": "settled",
+    "cursor": "0",
+    "payload": {
+      "type": "input",
+      "message_id": "3",
+      "content": [
+        {
+          "type": "text",
+          "text": "{\"steps\": [{\"reasoning\": \"Let me think.\", \"text\": \"Two words.\", \"tool_calls\": [{\"tool\": \"read\", \"input\": {\"path\": \"x.txt\"}}], \"delay_ms\": 100}, {\"text\": \"End.\", \"delay_ms\": 100}]}"
+        }
+      ]
+    }
+  }
+]

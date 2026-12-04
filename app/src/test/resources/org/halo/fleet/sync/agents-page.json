@@ -1,0 +1,39 @@
+{
+  "agents": [
+    {
+      "id": "22222222222222222222222222222222222",
+      "role": "assistant",
+      "title": null,
+      "pinned": null,
+      "metadata_version": "1",
+      "version": "21",
+      "inbox": "snoozed",
+      "since": 1796379911337,
+      "until": 1796383511000,
+      "interrupt_pending": false,
+      "stalled": null,
+      "stalled_until": null,
+      "stalled_descendants": 0,
+      "position": "snoozed:1796383511000:22222222222222222222222222222222222"
+    },
+    {
+      "id": "33333333333333333333333333333333333",
+      "role": "assistant",
+      "title": "Staller",
+      "pinned": null,
+      "metadata_version": "1",
+      "version": "18",
+      "inbox": "busy",
+      "since": 1796379900772,
+      "interrupt_pending": false,
+      "stalled": {
+        "kind": "model_error",
+        "model": "sandbox:scripted"
+      },
+      "stalled_until": null,
+      "stalled_descendants": 0,
+      "position": "busy:1796379900772:33333333333333333333333333333333333"
+    }
+  ],
+  "next": null
+}

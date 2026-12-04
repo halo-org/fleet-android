@@ -1,0 +1,155 @@
+[
+  {
+    "revision": "4",
+    "update": {
+      "activity": {
+        "turn": "idle",
+        "interrupt_pending": false,
+        "interrupt_includes_async_tool_calls": false,
+        "stalled": null,
+        "stalled_until": null,
+        "stalled_descendants": 0
+      },
+      "tool_calls": [
+        {
+          "status": "pending",
+          "id": "call_c846ef9303cac5ca",
+          "tool": "delegate_async",
+          "is_async": true,
+          "interrupt_pending": false
+        }
+      ],
+      "events": [
+        {
+          "status": "settled",
+          "cursor": "1",
+          "payload": {
+            "type": "model_response",
+            "output": [
+              {
+                "type": "tool_call",
+                "id": "call_c846ef9303cac5ca",
+                "tool": "delegate_async",
+                "is_async": true,
+                "input": {
+                  "prompt": "{\"steps\": [{\"text\": \"Async sub done slowly.\", \"delay_ms\": 400}]}",
+                  "role": "helper",
+                  "title": "bg"
+                }
+              }
+            ],
+            "usage": {
+              "input": 281,
+              "output": 114,
+              "cache_read": 0,
+              "cache_write": 0
+            },
+            "provenance": {
+              "provider_id": "sandbox",
+              "model_id": "scripted"
+            },
+            "continuation_token": null
+          }
+        },
+        {
+          "status": "settled",
+          "cursor": "2",
+          "payload": {
+            "type": "turn_end",
+            "reason": "completed"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "revision": "7",
+    "update": {
+      "messages": [
+        {
+          "status": "pending",
+          "position": "1",
+          "id": "10",
+          "mode": "queue",
+          "content": [
+            {
+              "type": "text",
+              "text": "Second queued"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "revision": "8",
+    "update": {
+      "messages": [
+        {
+          "status": "consumed",
+          "id": "10"
+        }
+      ],
+      "activity": {
+        "turn": "active",
+        "interrupt_pending": false,
+        "interrupt_includes_async_tool_calls": false,
+        "stalled": null,
+        "stalled_until": null,
+        "stalled_descendants": 0
+      },
+      "events": [
+        {
+          "status": "settled",
+          "cursor": "3",
+          "payload": {
+            "type": "input",
+            "message_id": "10",
+            "content": [
+              {
+                "type": "text",
+                "text": "Second queued"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "revision": "16",
+    "update": {
+      "activity": {
+        "turn": "idle",
+        "interrupt_pending": true,
+        "interrupt_includes_async_tool_calls": false,
+        "stalled": null,
+        "stalled_until": null,
+        "stalled_descendants": 0
+      }
+    }
+  },
+  {
+    "revision": "17",
+    "update": {
+      "activity": {
+        "turn": "idle",
+        "interrupt_pending": false,
+        "interrupt_includes_async_tool_calls": false,
+        "stalled": null,
+        "stalled_until": null,
+        "stalled_descendants": 0
+      },
+      "events": [
+        {
+          "status": "settled",
+          "cursor": "9",
+          "payload": {
+            "type": "turn_end",
+            "reason": "interrupted"
+          }
+        }
+      ]
+    }
+  }
+]

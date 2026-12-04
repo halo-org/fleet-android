@@ -1,0 +1,58 @@
+[
+  {
+    "revision": "18",
+    "update": {
+      "agents": [
+        {
+          "id": "33333333333333333333333333333333333",
+          "role": "assistant",
+          "title": "Staller",
+          "pinned": null,
+          "metadata_version": "1",
+          "version": "18",
+          "inbox": "busy",
+          "since": 1796379900772,
+          "interrupt_pending": false,
+          "stalled": {
+            "kind": "model_error",
+            "model": "sandbox:scripted"
+          },
+          "stalled_until": null,
+          "stalled_descendants": 0,
+          "position": "busy:1796379900772:33333333333333333333333333333333333"
+        }
+      ]
+    }
+  },
+  {
+    "revision": "19",
+    "update": {
+      "agents": [
+        {
+          "id": "11111111111111111111111111111111111",
+          "role": "assistant",
+          "title": "Capture",
+          "pinned": 1796379902815,
+          "metadata_version": "14",
+          "version": "19",
+          "inbox": "pending",
+          "since": 1796379847509,
+          "interrupt_pending": false,
+          "stalled": null,
+          "stalled_until": null,
+          "stalled_descendants": 0,
+          "position": "pending:1796379847509:11111111111111111111111111111111111"
+        }
+      ]
+    }
+  },
+  {
+    "revision": "20",
+    "update": {
+      "removed": [
+        "11111111111111111111111111111111111",
+        "315401260178419108466479718129730669725"
+      ]
+    }
+  }
+]

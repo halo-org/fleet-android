@@ -1,0 +1,71 @@
+[
+  {
+    "status": "settled",
+    "cursor": "7",
+    "shard": "a",
+    "payload": {
+      "type": "model_response",
+      "output": [
+        {
+          "type": "text",
+          "text": "Hello",
+          "citations": []
+        },
+        {
+          "type": "image_output",
+          "blob_id": "9"
+        }
+      ],
+      "usage": {
+        "input": 10,
+        "output": 2,
+        "cache_read": 0,
+        "cache_write": 0
+      },
+      "provenance": {
+        "provider_id": "sandbox",
+        "model_id": "scripted"
+      },
+      "continuation_token": null,
+      "latency_ms": 12
+    }
+  },
+  {
+    "status": "settled",
+    "cursor": "8",
+    "payload": {
+      "type": "handoff",
+      "target": "reviewer"
+    }
+  },
+  {
+    "status": "settled",
+    "cursor": "9",
+    "payload": {
+      "type": "input",
+      "message_id": "3",
+      "content": [
+        {
+          "type": "text",
+          "text": "Listen"
+        },
+        {
+          "type": "audio",
+          "blob_id": "4"
+        }
+      ]
+    }
+  },
+  {
+    "status": "settled",
+    "cursor": "10",
+    "payload": {
+      "type": "turn_end",
+      "reason": 5
+    }
+  },
+  {
+    "status": "deleted",
+    "cursor": "6"
+  }
+]
