@@ -1,6 +1,11 @@
 package org.halo.fleet.api
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.produceIn
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
@@ -15,7 +20,11 @@ import kotlinx.serialization.json.putJsonObject
 import okhttp3.OkHttpClient
 import org.halo.fleet.session.ServerAddress
 import org.halo.fleet.session.Session
+import org.halo.fleet.sync.AgentCollection
+import org.halo.fleet.sync.agentTitle
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -78,5 +87,55 @@ class SandboxTest {
         val agents = Json.parseToJsonElement(update.data).jsonObject["agents"]!!.jsonArray
         assertTrue(agents.any { it.jsonObject["id"]?.jsonPrimitive?.content == id })
         println("Sandbox: roles=${roles.size}, list revision=$revision, created $id, update id=${update.id}")
+    }
+
+    @Test
+    fun `the agent list follows an agent created and deleted, and keeps it deleted after resuming`() = runBlocking {
+        assumeTrue("FLEET_SANDBOX_URL is not set", url != null)
+        val server = (ServerAddress.parse(url!!) as ServerAddress.Parsed.Valid).address
+        val session = Session(server, System.getenv("FLEET_SANDBOX_TOKEN").orEmpty())
+        val api = FleetApi(lazyOf(OkHttpClient()))
+        // The list is used from one thread, as on the main thread in the app.
+        val scope = CoroutineScope(coroutineContext + Job())
+        val list = AgentCollection(
+            scope,
+            read = { api.request(session, it) },
+            follow = { path, after -> api.subscribe(session, path, after) },
+        )
+        val removals = mutableListOf<String>()
+        scope.launch { list.removals.collect { removals += it } }
+        suspend fun connected() = withTimeout(20.seconds) {
+            list.state.first { it.complete && it.status == SubscriptionStatus.Live }
+        }
+
+        list.start()
+        connected()
+        val role = api.request(session, "/roles").data!!.jsonArray.first().jsonObject["name"]!!.jsonPrimitive.content
+        val id = newId()
+        api.write(
+            session,
+            prepareWrite(
+                "/agents",
+                buildJsonObject {
+                    put("id", id)
+                    put("role", role)
+                    putJsonObject("parameters") {}
+                    put("title", "Android list test")
+                },
+            ),
+        )
+        val created = withTimeout(20.seconds) { list.state.first { it.agents[id] != null } }.agents[id]!!
+        assertEquals("Android list test", agentTitle(created))
+
+        api.request(session, "/agents/$id", method = "DELETE")
+        withTimeout(20.seconds) { list.state.first { id in it.agents.deleted } }
+        assertEquals(listOf(id), removals)
+
+        list.stop()
+        list.start()
+        connected()
+        assertNull(list.state.value.agents[id])
+        scope.cancel()
+        println("Sandbox: listed ${list.state.value.agents.all.size} agents, created and deleted $id")
     }
 }
