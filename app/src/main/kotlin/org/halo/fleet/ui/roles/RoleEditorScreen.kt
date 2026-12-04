@@ -43,11 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -67,6 +63,7 @@ import org.halo.fleet.roles.RoleFields
 import org.halo.fleet.roles.RoleSettings
 import org.halo.fleet.sync.MAX_TITLE_LENGTH
 import org.halo.fleet.ui.form.FieldList
+import org.halo.fleet.ui.form.locked
 import org.halo.fleet.ui.trace.monospace
 
 /** What the editor screen does, for its owner to carry out. */
@@ -362,19 +359,6 @@ private fun SettingsEditor(settings: RoleSettings, enabled: Boolean, actions: Ro
 @Composable
 private fun SectionTitle(text: String, modifier: Modifier = Modifier) {
     Text(text, style = MaterialTheme.typography.titleMedium, modifier = modifier)
-}
-
-/** Keeps touches and focus out of fields that must stay as they are, and shows them dimmed. */
-private fun Modifier.locked(locked: Boolean): Modifier = if (!locked) {
-    this
-} else {
-    alpha(0.6f)
-        .focusProperties { onEnter = { cancelFocusChange() } }
-        .pointerInput(Unit) {
-            awaitPointerEventScope {
-                while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
-            }
-        }
 }
 
 @Composable

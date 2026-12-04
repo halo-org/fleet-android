@@ -39,7 +39,8 @@ import org.halo.fleet.ui.trace.monospace
 
 /**
  * A page of the role screens: a large top app bar that collapses as the
- * content scrolls, with the way back and the page's [actions].
+ * content scrolls, with the way back and the page's [actions]. The
+ * [subtitle] is a name in code unless [subtitleCode] is false.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -48,6 +49,7 @@ fun RoleScaffold(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
+    subtitleCode: Boolean = true,
     actions: @Composable RowScope.() -> Unit = {},
     floatingActionButton: @Composable () -> Unit = {},
     content: @Composable (PaddingValues) -> Unit,
@@ -62,7 +64,10 @@ fun RoleScaffold(
             LargeFlexibleTopAppBar(
                 title = { Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
                 subtitle = subtitle?.let {
-                    { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall.monospace()) }
+                    {
+                        val style = MaterialTheme.typography.titleSmall
+                        Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis, style = if (subtitleCode) style.monospace() else style)
+                    }
                 },
                 navigationIcon = { BackButton(onBack) },
                 actions = actions,

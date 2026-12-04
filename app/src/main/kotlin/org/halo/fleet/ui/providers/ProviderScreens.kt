@@ -1,0 +1,155 @@
+package org.halo.fleet.ui.providers
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation3.runtime.NavBackStack
+import org.halo.fleet.R
+import org.halo.fleet.providers.ProviderRegistry
+import org.halo.fleet.ui.Destination
+
+/**
+ * The screen of a provider or plugin destination. Each loads the lists
+ * again whenever it is shown, drawing from the last lists meanwhile. Pages
+ * open over the page they were opened from, so back returns there.
+ */
+@Composable
+fun ProviderDestination(destination: Destination, registry: ProviderRegistry, backStack: NavBackStack<Destination>) {
+    val lists = registry.lists
+    val back: () -> Unit = { backStack.removeLastOrNull() }
+    when (destination) {
+        Destination.Providers -> {
+            val model = viewModel { RegistryPageModel(registry) }
+            var from by rememberSaveable { mutableStateOf<String?>(null) }
+            Opened(model.load)
+            ProviderListScreen(
+                lists = lists,
+                load = model.load,
+                from = from,
+                onBack = back,
+                onOpen = { next ->
+                    from = (next as? Destination.Provider)?.name ?: (next as? Destination.Plugin)?.let { "plugin:${it.name}" }
+                    model.load.leaving()
+                    backStack.add(next)
+                },
+                onRetry = model.load::refresh,
+            )
+        }
+        is Destination.Provider -> {
+            val model = viewModel { RegistryPageModel(registry, provider = destination.name) }
+            Opened(model.load)
+            Exits(model.exit, backStack, registry, model::exited)
+            ProviderPageScreen(
+                name = destination.name,
+                lists = lists,
+                load = model.load,
+                removal = model.removal,
+                onBack = back,
+                onOpen = {
+                    model.load.leaving()
+                    backStack.add(it)
+                },
+                onDelete = model::confirmDelete,
+                onConfirm = model::remove,
+                onDismiss = model::dismiss,
+                onRetry = model.load::refresh,
+            )
+        }
+        is Destination.Plugin -> {
+            val model = viewModel { RegistryPageModel(registry) }
+            Opened(model.load)
+            Exits(model.exit, backStack, registry, model::exited)
+            PluginPageScreen(
+                name = destination.name,
+                lists = lists,
+                load = model.load,
+                removal = model.removal,
+                onBack = back,
+                onOpen = {
+                    model.load.leaving()
+                    backStack.add(it)
+                },
+                onRemove = model::confirmRemove,
+                onConfirm = model::remove,
+                onDismiss = model::dismiss,
+                onRetry = model.load::refresh,
+            )
+        }
+        is Destination.EditProvider, is Destination.NewProvider -> {
+            val name = (destination as? Destination.EditProvider)?.name
+            val plugin = (destination as? Destination.NewProvider)?.plugin
+            val model = viewModel { ProviderFormModel(registry, name, plugin) }
+            Opened(model.load)
+            if (lists != null) LaunchedEffect(lists, model.load.loaded) { model.draw(lists) }
+            Exits(model.exit, backStack, registry, model::exited)
+            ProviderFormScreen(
+                title = formTitle(destination),
+                form = model.form,
+                missing = model.missing,
+                load = model.load,
+                onSubmit = model::submit,
+                onClose = { backStack.leave(model.opener) },
+                onRetry = model.load::refresh,
+            )
+        }
+        is Destination.UpgradePlugin, Destination.AddPlugin -> {
+            val name = (destination as? Destination.UpgradePlugin)?.name
+            val model = viewModel { PluginFormModel(registry, name) }
+            Opened(model.load)
+            if (lists != null) LaunchedEffect(lists, model.load.loaded) { model.draw(lists) }
+            Exits(model.exit, backStack, registry, model::exited)
+            PluginFormScreen(
+                title = formTitle(destination),
+                form = model.form,
+                missing = model.missing,
+                load = model.load,
+                onSubmit = model::submit,
+                onClose = { backStack.leave(model.opener) },
+                onRetry = model.load::refresh,
+            )
+        }
+        else -> Unit
+    }
+}
+
+@Composable
+private fun formTitle(destination: Destination): String = when (destination) {
+    is Destination.EditProvider -> stringResource(R.string.edit_provider_named, destination.name)
+    is Destination.NewProvider -> stringResource(R.string.add_provider)
+    is Destination.UpgradePlugin -> stringResource(R.string.upgrade_plugin_named, destination.name)
+    else -> stringResource(R.string.add_plugin)
+}
+
+/** Shows the page's alert and loads the lists each time the page comes into view. */
+@Composable
+private fun Opened(load: ListsLoad) {
+    LaunchedEffect(load) { load.open() }
+}
+
+@Composable
+private fun Exits(exit: ProviderExit?, backStack: NavBackStack<Destination>, registry: ProviderRegistry, onExited: () -> Unit) {
+    LaunchedEffect(exit) {
+        when (exit) {
+            null -> return@LaunchedEffect
+            is ProviderExit.Leave -> {
+                registry.leaveNotice(exit.notice)
+                backStack.leave(exit.destination)
+            }
+            is ProviderExit.Open -> backStack[backStack.lastIndex] = exit.destination
+        }
+        onExited()
+    }
+}
+
+/**
+ * Leaves the page on top for [destination]. Going back when the page came
+ * from there keeps the history as if the page had not been opened.
+ */
+fun NavBackStack<Destination>.leave(destination: Destination) {
+    if (getOrNull(lastIndex - 1) == destination) removeLastOrNull() else set(lastIndex, destination)
+}

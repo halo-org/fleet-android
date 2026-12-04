@@ -22,6 +22,7 @@ import org.halo.fleet.api.FleetApi
 import org.halo.fleet.api.SubscriptionStatus
 import org.halo.fleet.api.WriteOperation
 import org.halo.fleet.api.discardUpload
+import org.halo.fleet.providers.ProviderRegistry
 import org.halo.fleet.api.upload
 import org.halo.fleet.roles.RoleDrafts
 import org.halo.fleet.session.Session
@@ -49,6 +50,11 @@ class SignedInSession(val session: Session, private val api: FleetApi, network: 
     private var conversationOwner: Any? = null
 
     val roles = Roles(read = { api.request(session, it) })
+
+    /** The providers and plugins the provider pages show, and their writes, which outlive the pages. */
+    val providers = ProviderRegistry(scope) { request ->
+        with(request) { api.request(session, path, method, body, key = null, version = version, create = create, timeout = timeout) }
+    }
 
     /** Unsaved role edits, kept beside the drafts for this server. */
     val roleDrafts = RoleDrafts(File(drafts.parentFile, "${drafts.nameWithoutExtension}-roles.json"), scope)

@@ -48,6 +48,7 @@ import org.halo.fleet.ui.connection.connectionPill
 import org.halo.fleet.ui.newagent.LastRole
 import org.halo.fleet.ui.newagent.NewAgentPane
 import org.halo.fleet.ui.newagent.NewAgentViewModel
+import org.halo.fleet.ui.providers.ProviderDestination
 import org.halo.fleet.ui.roles.RoleDestination
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -143,6 +144,7 @@ fun SignedInApp(signedIn: SignedInSession, sharedImages: MutableStateFlow<List<U
             AgentScreen(signedIn, agent, list.agents, roleTitles, chrome)
         },
         roleScreen = { destination -> RoleDestination(destination, signedIn, newAgent, backStack) },
+        providerScreen = { destination -> ProviderDestination(destination, signedIn.providers, backStack) },
         newAgent = {
             NewAgentPane(newAgent, roleFocus) {
                 val list by newAgent.roleList.collectAsStateWithLifecycle()
@@ -209,6 +211,7 @@ fun AgentNavigation(
     heldStall: String? = null,
     onAgentActions: ((String) -> Unit)? = null,
     roleScreen: @Composable (Destination) -> Unit = {},
+    providerScreen: @Composable (Destination) -> Unit = {},
 ) {
     val content = remember(list, section, roleTitles, heldStall) { agentListContent(list, section, roleTitles, heldStall) }
     val pill = connectionPill(connection, listLive = list.status == SubscriptionStatus.Live)
@@ -289,6 +292,9 @@ fun AgentNavigation(
                         IconButton(onClick = { backStack.add(Destination.Roles) }) {
                             Icon(painterResource(R.drawable.ic_badge), contentDescription = stringResource(R.string.open_roles))
                         }
+                        IconButton(onClick = { backStack.add(Destination.Providers) }) {
+                            Icon(painterResource(R.drawable.ic_extension), contentDescription = stringResource(R.string.open_providers))
+                        }
                     },
                     content = newAgent,
                 )
@@ -297,6 +303,14 @@ fun AgentNavigation(
             entry<Destination.Roles>(metadata = ListDetailSceneStrategy.detailPane()) { roleScreen(it) }
             entry<Destination.Role>(metadata = ListDetailSceneStrategy.detailPane()) { roleScreen(it) }
             entry<Destination.EditRole>(metadata = ListDetailSceneStrategy.detailPane()) { roleScreen(it) }
+            // Provider and plugin pages open the same way.
+            entry<Destination.Providers>(metadata = ListDetailSceneStrategy.detailPane()) { providerScreen(it) }
+            entry<Destination.Provider>(metadata = ListDetailSceneStrategy.detailPane()) { providerScreen(it) }
+            entry<Destination.EditProvider>(metadata = ListDetailSceneStrategy.detailPane()) { providerScreen(it) }
+            entry<Destination.NewProvider>(metadata = ListDetailSceneStrategy.detailPane()) { providerScreen(it) }
+            entry<Destination.Plugin>(metadata = ListDetailSceneStrategy.detailPane()) { providerScreen(it) }
+            entry<Destination.UpgradePlugin>(metadata = ListDetailSceneStrategy.detailPane()) { providerScreen(it) }
+            entry<Destination.AddPlugin>(metadata = ListDetailSceneStrategy.detailPane()) { providerScreen(it) }
         },
     )
 }

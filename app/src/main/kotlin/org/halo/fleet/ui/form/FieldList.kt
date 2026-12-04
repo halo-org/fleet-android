@@ -31,7 +31,11 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -58,10 +62,16 @@ import org.halo.fleet.form.ToggleControl
 /**
  * A form's fields as a list of settings: what each is, with its control
  * beside it where there is room and below it otherwise. Shows nothing when
- * the form has no fields.
+ * the form has no fields. A top-level field is [locked] while it must stay
+ * as it is, and [below] adds what follows its control, such as an option.
  */
 @Composable
-fun FieldList(form: FieldForm, modifier: Modifier = Modifier) {
+fun FieldList(
+    form: FieldForm,
+    modifier: Modifier = Modifier,
+    locked: (Field) -> Boolean = { false },
+    below: @Composable (Field) -> Unit = {},
+) {
     if (form.fields.isEmpty()) return
     LaunchedEffect(form.focusRequest) {
         val request = form.focusRequest ?: return@LaunchedEffect
@@ -75,28 +85,51 @@ fun FieldList(form: FieldForm, modifier: Modifier = Modifier) {
             color = MaterialTheme.colorScheme.surfaceContainerLow,
             shape = MaterialTheme.shapes.large,
         ) {
-            FieldRows(form.fields, beside)
+            FieldRows(form.fields, beside, locked, below)
         }
     }
+}
+
+/** Keeps touches and focus out of fields that must stay as they are, and shows them dimmed. */
+fun Modifier.locked(locked: Boolean): Modifier = if (!locked) {
+    this
+} else {
+    alpha(0.6f)
+        .focusProperties { onEnter = { cancelFocusChange() } }
+        .pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+            }
+        }
 }
 
 private val BesideMinWidth = 480.dp
 private val BesideControlWidth = 220.dp
 
 @Composable
-private fun FieldRows(fields: List<Field>, beside: Boolean) {
+private fun FieldRows(
+    fields: List<Field>,
+    beside: Boolean,
+    locked: (Field) -> Boolean = { false },
+    below: @Composable (Field) -> Unit = {},
+) {
     Column {
         fields.forEachIndexed { index, field ->
             if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            key(field) { FieldRow(field, beside) }
+            key(field) {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    FieldRow(field, beside, Modifier.locked(locked(field)))
+                    below(field)
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun FieldRow(field: Field, beside: Boolean) {
+private fun FieldRow(field: Field, beside: Boolean, modifier: Modifier) {
     val control = field.control
-    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+    Column(modifier) {
         when {
             control is ToggleControl -> ToggleRow(field, control)
             beside && (control is ChoiceControl || (control is TextControl && !control.multiline)) -> Row {

@@ -3,10 +3,7 @@ package org.halo.fleet.ui
 import androidx.navigation3.runtime.NavKey
 import kotlinx.serialization.Serializable
 
-/**
- * The places the signed-in app can show. [Settings], [Providers],
- * [Provider] and [Plugin] have no screens yet.
- */
+/** The places the signed-in app can show. [Settings] has no screen yet. */
 @Serializable
 sealed interface Destination : NavKey {
     @Serializable
@@ -38,6 +35,20 @@ sealed interface Destination : NavKey {
     @Serializable
     data class Provider(val name: String) : Destination
 
+    /** The provider editor for [name]. */
+    @Serializable
+    data class EditProvider(val name: String) : Destination
+
+    /** The form that adds a provider, of the [plugin] when one is given. */
+    @Serializable
+    data class NewProvider(val plugin: String? = null) : Destination
+
     @Serializable
     data class Plugin(val name: String) : Destination
+
+    @Serializable
+    data class UpgradePlugin(val name: String) : Destination
+
+    @Serializable
+    data object AddPlugin : Destination
 }
