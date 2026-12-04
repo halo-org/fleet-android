@@ -66,12 +66,12 @@ data class AgentSummary(
     /** When a snoozed agent wakes, in Unix milliseconds. */
     val until: Long? = null,
     @SerialName("interrupt_pending") val interruptPending: Boolean = false,
-    val stalled: StallReason? = null,
-    @SerialName("stalled_until") val stalledUntil: Long? = null,
-    @SerialName("stalled_descendants") val stalledDescendants: Long = 0,
+    override val stalled: StallReason? = null,
+    @SerialName("stalled_until") override val stalledUntil: Long? = null,
+    @SerialName("stalled_descendants") override val stalledDescendants: Long = 0,
     /** `<inbox>:<order>:<id>`, the agent's place in the collection. */
     val position: String = "",
-) : AgentMetadata
+) : AgentMetadata, StallReport
 
 /** A page of the collection. A non-null [next] position means more agents follow. */
 @Serializable
@@ -111,10 +111,10 @@ data class Activity(
     val turn: String = Turn.IDLE,
     @SerialName("interrupt_pending") val interruptPending: Boolean = false,
     @SerialName("interrupt_includes_async_tool_calls") val interruptIncludesAsyncToolCalls: Boolean = false,
-    val stalled: StallReason? = null,
-    @SerialName("stalled_until") val stalledUntil: Long? = null,
-    @SerialName("stalled_descendants") val stalledDescendants: Long = 0,
-)
+    override val stalled: StallReason? = null,
+    @SerialName("stalled_until") override val stalledUntil: Long? = null,
+    @SerialName("stalled_descendants") override val stalledDescendants: Long = 0,
+) : StallReport
 
 /**
  * Why an agent is stalled. Fleet sends a kind and the names it involves, never
