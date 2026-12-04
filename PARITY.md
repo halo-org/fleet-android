@@ -162,53 +162,53 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 
 ## New agent
 
-- [ ] The new-agent page shows the selected role's title and description, the role's parameter fields, and the composer below them
-- [ ] Roles come from `GET /roles`. Roles that are hidden or have an `error` are not offered. Role titles are taken from every listed role, hidden ones included
-- [ ] While roles load, the page shows “Loading roles…”. A failure shows “Could not load roles.” with **Retry**, and an empty list shows “No roles available.”
-- [ ] The initially selected role is the last role used to create an agent, if it is still offered, or else the first role
-- [ ] The role button reads “Change role: <title>” for assistive technology and opens a role chooser titled “Choose a role” — Android: a modal bottom sheet on phones and a dialog on larger screens
-- [ ] The chooser sorts roles by title (or by name when there is no title), using locale order
-- [ ] Each option shows its title, its name too when the title differs from the name ignoring case, and its description. The selected role is marked with a check
-- [ ] The search field (“Search roles…”) matches every whitespace-separated term, ignoring case, against name, title and description
-- [ ] With no match, the chooser says “No matching roles”
-- [ ] The chooser supports arrow keys, Home, End and Enter (which picks the first or selected match), and typing a character returns to search — Android: with a hardware keyboard
-- [ ] The search field is focused on open only with a fine pointer — Android: do not open the IME automatically on touch devices
-- [ ] Choosing a role closes the chooser, shows that role's parameters and returns focus to the role button
-- [ ] Each role keeps its own parameter form during the session, so switching roles and back keeps the values entered
-- [ ] Saving or deleting a role refreshes the role list and discards that role's form
-- [ ] **New agent with this role** on a role page selects the role and opens the new-agent page
-- [ ] Sending without a selected role focuses the role picker instead of sending
-- [ ] Parameter values that fail to read block the send and report the first field with a problem
-- [ ] On a successful create, the app remembers the role and opens the new agent at `#agent/<id>` — Android: navigates to it, replacing the new-agent destination in the back stack
+- [ ] The new-agent page shows the selected role's title and description, the role's parameter fields, and the composer below them — Android: the role title, description and parameter fields are done (screenshot); `NewAgentContent` has a `composer` slot below them that is still empty until the composer is built
+- [x] Roles come from `GET /roles`. Roles that are hidden or have an `error` are not offered. Role titles are taken from every listed role, hidden ones included — Android: `Roles.list` and `RoleList.Loaded.offered` (tested)
+- [x] While roles load, the page shows “Loading roles…”. A failure shows “Could not load roles.” with **Retry**, and an empty list shows “No roles available.” — Android: Retry reads the roles again (tested); all three states (screenshot)
+- [x] The initially selected role is the last role used to create an agent, if it is still offered, or else the first role — Android: kept per server address in app-private preferences (tested). Remembering it after a create is the composer's: it calls `NewAgentViewModel.created(role)`
+- [x] The role button reads “Change role: <title>” for assistive technology and opens a role chooser titled “Choose a role” — Android: a modal bottom sheet on phones and a dialog on larger screens (screenshot of both). TalkBack's reading needs a check on a phone
+- [x] The chooser sorts roles by title (or by name when there is no title), using locale order — Android: `java.text.Collator` for the default locale (tested)
+- [x] Each option shows its title, its name too when the title differs from the name ignoring case, and its description. The selected role is marked with a check — Android: the selected option is also tinted (tested, screenshot)
+- [x] The search field (“Search roles…”) matches every whitespace-separated term, ignoring case, against name, title and description (tested)
+- [x] With no match, the chooser says “No matching roles” (screenshot)
+- [ ] The chooser supports arrow keys, Home, End and Enter (which picks the first or selected match), and typing a character returns to search — Android: with a hardware keyboard; partly. The IME's search action picks the selected match or the first, and arrow keys move between options by Compose's default focus search. Home, End and typing a character to return to search are not done
+- [ ] The search field is focused on open only with a fine pointer — Android: do not open the IME automatically on touch devices; implemented as focusing it only when a hardware keyboard is attached; needs a check on a phone
+- [ ] Choosing a role closes the chooser, shows that role's parameters and returns focus to the role button — Android: it closes and shows the role's parameters (the sheet animates away first). Returning focus to the role button is left to the platform and needs a check with a keyboard
+- [x] Each role keeps its own parameter form during the session, so switching roles and back keeps the values entered — Android: forms live in `NewAgentViewModel`, which survives configuration changes, for as long as the session (tested)
+- [ ] Saving or deleting a role refreshes the role list and discards that role's form — Android: no role editor yet. A role's form is already rebuilt when its listed parameters change
+- [ ] **New agent with this role** on a role page selects the role and opens the new-agent page — Android: no role pages yet
+- [ ] Sending without a selected role focuses the role picker instead of sending — Android: needs the composer. `NewAgentViewModel.newAgent()` returns `NoRole` for it
+- [ ] Parameter values that fail to read block the send and report the first field with a problem — Android: needs the composer. `newAgent()` returns `Invalid` with the message, and the field shows the problem and takes focus (tested)
+- [ ] On a successful create, the app remembers the role and opens the new agent at `#agent/<id>` — Android: navigates to it, replacing the new-agent destination in the back stack; needs the composer
 
 ### Parameter controls from schema
 
-- [ ] A field's label is the definition's `title`, else the schema's `title`, else its name. Its description is the definition's or the schema's `description`
-- [ ] The type is the single type other than `null`. A type that also allows null keeps the control of its type (tested)
-- [ ] A schema with `enum`, or with `oneOf` whose entries all have `const`, is a choice. It uses option titles, or the const as text
-- [ ] A choice has a first option “Default”, or “Default: <title>” when the definition has a default. Picking it leaves the value unset
-- [ ] A saved choice that is no longer among the options is added, shown as JSON
-- [ ] A boolean is a switch. Left unset it shows the default, which is off when the schema gives none, and it always sends what it shows
-- [ ] An array with `uniqueItems` whose items are a choice uses a checkbox for each option, unless the saved value cannot be shown in option order, in which case it uses JSON
-- [ ] An array of strings, integers or numbers (not nullable and not choices) uses a multi-line field with one item per line (“One to a line”). Blank lines are skipped and items are trimmed. A saved list that would not read back unchanged uses JSON
-- [ ] A number line that does not parse fails with “Line N is not a whole number.” or “Line N is not a number.”
-- [ ] An object whose schema names properties and sets `additionalProperties: false` is a group with a field for each property. Required properties come first, and saved keys the schema does not name keep their own fields
-- [ ] An array whose items are such objects is a list of entries, each with its fields, a remove button (“Remove <title> N”), and **Add** (“Add to <title>”)
-- [ ] An object with no `properties` whose `additionalProperties` is such an object is a set of named entries, each with a “Name” field. Missing names fail with “Enter a name.” and repeated names with “This name is used twice.”
-- [ ] Removing an entry renumbers the rest and moves focus to the next entry's remove button, or to **Add** after the last one
-- [ ] A string, integer or number uses a single field. Numbers get a numeric keyboard and honor `minimum`, `maximum` and `multipleOf` (integer step 1). Strings honor `minLength`, `maxLength` and `pattern`
-- [ ] A `writeOnly` string is a password field. The formats `email`, `uri`, `date` and `time` get matching inputs — Android: keyboard types and date and time pickers
-- [ ] A string with a `text/*` `contentMediaType`, or whose saved value or default contains line breaks, uses a multi-line field
-- [ ] An empty field's placeholder is the schema's default when that is a string or number, else “Not set”, or nothing when the field is required
-- [ ] An emptied nullable field sends `null`
-- [ ] Anything else, or a value the control could not show faithfully, uses a JSON field with the placeholder “JSON list”, “JSON object” or “JSON”, and errors “Enter valid JSON.”, “Enter a JSON object.” or “Enter a JSON array.”
-- [ ] When the definition's default would need a different control from the saved value, the field uses JSON
-- [ ] **Reset** (“Reset <title>”) appears only after a change and never on required fields. It returns the field to the default and leaves the value out
-- [ ] Required fields show “Required” while they are missing and fail with “Enter a value.”. A required list may be emptied on purpose
-- [ ] Under each field, a hint says what an empty field stands for: “Role default”, “Default”, “Not set”, “Empty list” or “Empty”
-- [ ] Only fields that were given a value are sent. A saved value that was not edited is sent exactly as it was
-- [ ] A field error is reported once on the field at fault and focuses it. Fields around it only add their names (“<title>: <message>”, and “<list title> N: …” inside entries)
-- [ ] A number field that is not finite fails with “Enter a number.”
+- [x] A field's label is the definition's `title`, else the schema's `title`, else its name. Its description is the definition's or the schema's `description` (tested)
+- [x] The type is the single type other than `null`. A type that also allows null keeps the control of its type (tested, also here)
+- [x] A schema with `enum`, or with `oneOf` whose entries all have `const`, is a choice. It uses option titles, or the const as text — Android: an exposed dropdown menu (tested)
+- [x] A choice has a first option “Default”, or “Default: <title>” when the definition has a default. Picking it leaves the value unset (tested)
+- [x] A saved choice that is no longer among the options is added, shown as JSON (tested)
+- [x] A boolean is a switch. Left unset it shows the default, which is off when the schema gives none, and it always sends what it shows — Android: the whole row toggles it (tested)
+- [x] An array with `uniqueItems` whose items are a choice uses a checkbox for each option, unless the saved value cannot be shown in option order, in which case it uses JSON — Android: filter chips, Material's multiple choice, instead of checkboxes (tested, screenshot)
+- [x] An array of strings, integers or numbers (not nullable and not choices) uses a multi-line field with one item per line (“One to a line”). Blank lines are skipped and items are trimmed. A saved list that would not read back unchanged uses JSON (tested)
+- [x] A number line that does not parse fails with “Line N is not a whole number.” or “Line N is not a number.” (tested)
+- [x] An object whose schema names properties and sets `additionalProperties: false` is a group with a field for each property. Required properties come first, and saved keys the schema does not name keep their own fields (tested, screenshot)
+- [x] An array whose items are such objects is a list of entries, each with its fields, a remove button (“Remove <title> N”), and **Add** (“Add to <title>”) (tested, screenshot)
+- [x] An object with no `properties` whose `additionalProperties` is such an object is a set of named entries, each with a “Name” field. Missing names fail with “Enter a name.” and repeated names with “This name is used twice.” (tested, screenshot)
+- [x] Removing an entry renumbers the rest and moves focus to the next entry's remove button, or to **Add** after the last one — Android: the form asks for focus on the next remove button or on Add (tested); the focus move itself needs a check with TalkBack or a keyboard
+- [x] A string, integer or number uses a single field. Numbers get a numeric keyboard and honor `minimum`, `maximum` and `multipleOf` (integer step 1). Strings honor `minLength`, `maxLength` and `pattern` — Android: the messages are the app's, since Fleet Web uses the browser's, such as “Enter 500 or less.” and “Match the requested format.” (tested). Integers get the number keyboard and numbers the decimal one; whether it offers a minus sign depends on the keyboard
+- [ ] A `writeOnly` string is a password field. The formats `email`, `uri`, `date` and `time` get matching inputs — Android: keyboard types and date and time pickers; done, with a show/hide button, email and URI keyboards, and Material date and time pickers. Input kinds and checks are tested; the pickers have not been seen yet
+- [x] A string with a `text/*` `contentMediaType`, or whose saved value or default contains line breaks, uses a multi-line field (tested, screenshot)
+- [x] An empty field's placeholder is the schema's default when that is a string or number, else “Not set”, or nothing when the field is required (tested)
+- [x] An emptied nullable field sends `null` — Android: an emptied string field that cannot be null sends `""`, and an emptied number that cannot be null fails with “Enter a number.”, as in Fleet Web (tested)
+- [x] Anything else, or a value the control could not show faithfully, uses a JSON field with the placeholder “JSON list”, “JSON object” or “JSON”, and errors “Enter valid JSON.”, “Enter a JSON object.” or “Enter a JSON array.” (tested)
+- [x] When the definition's default would need a different control from the saved value, the field uses JSON (tested)
+- [x] **Reset** (“Reset <title>”) appears only after a change and never on required fields. It returns the field to the default and leaves the value out (tested)
+- [x] Required fields show “Required” while they are missing and fail with “Enter a value.”. A required list may be emptied on purpose (tested, screenshot)
+- [x] Under each field, a hint says what an empty field stands for: “Role default”, “Default”, “Not set”, “Empty list” or “Empty” (tested)
+- [x] Only fields that were given a value are sent. A saved value that was not edited is sent exactly as it was (tested; also against the sandbox, which accepted an agent with every kind of parameter)
+- [x] A field error is reported once on the field at fault and focuses it. Fields around it only add their names (“<title>: <message>”, and “<list title> N: …” inside entries) (tested, screenshot)
+- [x] A number field that is not finite fails with “Enter a number.” (tested)
 
 ## Conversation
 

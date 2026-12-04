@@ -15,10 +15,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSerializable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
@@ -34,6 +36,9 @@ import org.halo.fleet.ui.agents.AgentListPane
 import org.halo.fleet.ui.agents.Section
 import org.halo.fleet.ui.agents.agentListContent
 import org.halo.fleet.ui.connection.connectionPill
+import org.halo.fleet.ui.newagent.LastRole
+import org.halo.fleet.ui.newagent.NewAgentPane
+import org.halo.fleet.ui.newagent.NewAgentViewModel
 
 /** The signed-in app. It follows Fleet while it is in the foreground. */
 @Composable
@@ -54,6 +59,11 @@ fun SignedInApp(signedIn: SignedInSession, onSignOut: () -> Unit) {
     val list by signedIn.agents.state.collectAsStateWithLifecycle()
     val roleTitles by signedIn.roles.titles.collectAsStateWithLifecycle()
     val connection by signedIn.connection.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current.applicationContext
+    // The new-agent form lasts as long as the session, through configuration changes.
+    val newAgent = viewModel(key = "new-agent-${System.identityHashCode(signedIn)}") {
+        NewAgentViewModel(signedIn.roles, LastRole(context, signedIn.session.server.toString()))
+    }
     // Each launch starts with Ready.
     var section by rememberSaveable { mutableStateOf(Section.Ready) }
     LaunchedEffect(section) { signedIn.agents.showSettled(section == Section.Settled) }
@@ -71,6 +81,7 @@ fun SignedInApp(signedIn: SignedInSession, onSignOut: () -> Unit) {
         agentScreen = { agent, chrome ->
             AgentScreen(signedIn, agent, list.agents[agent.id], roleTitles, chrome)
         },
+        newAgent = { NewAgentPane(newAgent) },
     )
 }
 
@@ -92,6 +103,7 @@ fun AgentNavigation(
     onRetryConnection: () -> Unit,
     onSignOut: () -> Unit,
     agentScreen: @Composable (agent: Destination.Agent, chrome: DetailChrome) -> Unit,
+    newAgent: @Composable () -> Unit = {},
 ) {
     val content = remember(list, section, roleTitles) { agentListContent(list, section, roleTitles) }
     val pill = connectionPill(connection, listLive = list.status == SubscriptionStatus.Live)
@@ -148,6 +160,7 @@ fun AgentNavigation(
                     live = live,
                     onBack = { backStack.removeLastOrNull() },
                     onRetryConnection = onRetryConnection,
+                    content = newAgent,
                 )
             }
         },

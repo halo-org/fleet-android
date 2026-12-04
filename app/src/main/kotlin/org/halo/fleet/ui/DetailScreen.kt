@@ -1,6 +1,7 @@
 package org.halo.fleet.ui
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -41,7 +42,7 @@ fun DetailScreen(
             )
         },
     ) { padding ->
-        Column(Modifier.padding(padding)) {
+        Column(Modifier.padding(padding).consumeWindowInsets(padding)) {
             if (!listShowing) ConnectionPill(connection, live, onRetryConnection)
             content()
         }
