@@ -187,6 +187,9 @@ class Field internal constructor(
         get() = required && !kept && kind != FieldKind.Group && kind != FieldKind.Toggle &&
             control.blank && !(listed && changed)
 
+    /** Whether nothing has been put in the field, so a saved secret is to be kept. */
+    val empty: Boolean get() = if (kind == FieldKind.Group) !edited else control.blank
+
     /** Reset leaves a value out, which a required one cannot be. */
     val resettable: Boolean get() = changed && !required
 
