@@ -3,6 +3,7 @@ package org.halo.fleet.api
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.launch
@@ -102,8 +103,8 @@ class SandboxTest {
             read = { api.request(session, it) },
             follow = { path, after -> api.subscribe(session, path, after) },
         )
-        val removals = mutableListOf<String>()
-        scope.launch { list.removals.collect { removals += it } }
+        val removals = Channel<List<String>>(Channel.UNLIMITED)
+        scope.launch { list.removals.collect { removals.send(it) } }
         suspend fun connected() = withTimeout(20.seconds) {
             list.state.first { it.complete && it.status == SubscriptionStatus.Live }
         }
@@ -129,7 +130,13 @@ class SandboxTest {
 
         api.request(session, "/agents/$id", method = "DELETE")
         withTimeout(20.seconds) { list.state.first { id in it.agents.deleted } }
-        assertEquals(listOf(id), removals)
+        // The list state and the removals arrive separately, and other clients may delete agents too.
+        val removed = withTimeout(20.seconds) {
+            var batch: List<String>
+            do batch = removals.receive() while (id !in batch)
+            batch
+        }
+        assertEquals(listOf(id), removed)
 
         list.stop()
         list.start()
