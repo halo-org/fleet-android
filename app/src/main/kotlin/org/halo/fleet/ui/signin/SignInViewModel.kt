@@ -1,0 +1,61 @@
+package org.halo.fleet.ui.signin
+
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
+import org.halo.fleet.api.FleetApi
+import org.halo.fleet.api.SignInCheck
+import org.halo.fleet.session.ServerAddress
+import org.halo.fleet.session.Session
+import org.halo.fleet.session.SessionStore
+import org.halo.fleet.session.tokenProblem
+
+class SignInViewModel(private val api: FleetApi, private val sessions: SessionStore) : ViewModel() {
+
+    val server = TextFieldState()
+    val token = TextFieldState()
+
+    var status: SignInStatus by mutableStateOf(SignInStatus.Editing)
+        private set
+
+    init {
+        viewModelScope.launch {
+            snapshotFlow { server.text.toString() to token.text.toString() }
+                .drop(1)
+                .collect { if (status is SignInStatus.Failed) status = SignInStatus.Editing }
+        }
+    }
+
+    fun signIn() {
+        if (status == SignInStatus.Checking) return
+        val address = when (val parsed = ServerAddress.parse(server.text.toString())) {
+            is ServerAddress.Parsed.Valid -> parsed.address
+            is ServerAddress.Parsed.Invalid -> return fail(SignInProblem.InvalidAddress(parsed))
+        }
+        val token = token.text.trim().toString()
+        tokenProblem(token)?.let { return fail(SignInProblem.InvalidToken(it)) }
+
+        status = SignInStatus.Checking
+        viewModelScope.launch {
+            when (val check = api.checkSignIn(address, token)) {
+                SignInCheck.Accepted -> {
+                    sessions.save(Session(address, token))
+                    this@SignInViewModel.token.clearText()
+                    status = SignInStatus.Editing
+                }
+                is SignInCheck.Failure -> fail(SignInProblem.Refused(address.label, check))
+            }
+        }
+    }
+
+    private fun fail(problem: SignInProblem) {
+        status = SignInStatus.Failed(problem)
+    }
+}

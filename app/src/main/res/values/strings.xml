@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Fleet</string>
+
+    <string name="sign_in_title">Sign in to Fleet</string>
+    <string name="sign_in_intro">Enter your Fleet server’s address and admin token.</string>
+    <string name="server_label">Server address</string>
+    <string name="server_placeholder">https://fleet.example.com</string>
+    <string name="server_hint">Add /api if Fleet is behind Fleet Web.</string>
+    <string name="server_cleartext_warning">Not encrypted. Others on the network could read your token.</string>
+    <string name="token_label">Admin token</string>
+    <string name="token_show">Show token</string>
+    <string name="token_hide">Hide token</string>
+    <string name="sign_in">Sign in</string>
+    <string name="signing_in">Checking…</string>
+
+    <string name="server_missing">Enter the server address.</string>
+    <string name="server_unsupported_scheme">Use an address that starts with https:// or http://.</string>
+    <string name="server_malformed">This isn’t a valid web address.</string>
+    <string name="server_has_extras">Remove the user name, query or # part from the address.</string>
+    <string name="server_unknown_host">Couldn’t find %1$s. Check the address and your connection.</string>
+    <string name="server_refused">Couldn’t connect to %1$s.</string>
+    <string name="server_timed_out">%1$s didn’t answer in time.</string>
+    <string name="server_untrusted_certificate">%1$s has a certificate this phone doesn’t trust.</string>
+    <string name="server_insecure">Couldn’t make a secure connection to %1$s. If it only serves HTTP, use http://.</string>
+    <string name="server_unreachable">Couldn’t reach %1$s.</string>
+    <string name="server_not_fleet">%1$s answered, but not as a Fleet API. If Fleet is behind Fleet Web, add /api.</string>
+    <string name="server_redirected">%1$s redirects to %2$s. Enter that address instead.</string>
+    <string name="server_redirected_nowhere">%1$s redirects elsewhere. Check the address.</string>
+    <string name="server_error">Fleet couldn’t check the token (HTTP %1$d).</string>
+    <string name="server_error_message">Fleet couldn’t check the token: %1$s</string>
+    <string name="token_missing">Enter the admin token.</string>
+    <string name="token_too_short">Admin tokens are at least 32 characters.</string>
+    <string name="token_unsupported_characters">Admin tokens use only letters, digits and - . _ ~ + / =</string>
+    <string name="token_rejected">Fleet didn’t accept this token.</string>
+
+    <string name="more_options">More options</string>
+    <string name="sign_out">Sign out</string>
+</resources>
