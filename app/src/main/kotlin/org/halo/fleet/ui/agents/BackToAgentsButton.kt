@@ -21,9 +21,25 @@ fun BackToAgentsButton(stalled: Int, onClick: () -> Unit) {
     } else {
         stringResource(R.string.back_to_agents)
     }
+    ListButton(R.drawable.ic_arrow_back, label, stalled, onClick)
+}
+
+/** Shows the agent list beside the screen again on a wide window, with the same stalled mark. */
+@Composable
+fun ShowAgentListButton(stalled: Int, onClick: () -> Unit) {
+    val label = if (stalled > 0) {
+        pluralStringResource(R.plurals.show_agent_list_stalled, stalled, stalled)
+    } else {
+        stringResource(R.string.show_agent_list)
+    }
+    ListButton(R.drawable.ic_left_panel_open, label, stalled, onClick)
+}
+
+@Composable
+private fun ListButton(icon: Int, label: String, stalled: Int, onClick: () -> Unit) {
     IconButton(onClick = onClick) {
         BadgedBox(badge = { if (stalled > 0) Badge() }) {
-            Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = label)
+            Icon(painterResource(icon), contentDescription = label)
         }
     }
 }

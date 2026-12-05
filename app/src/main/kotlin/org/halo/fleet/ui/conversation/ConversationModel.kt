@@ -148,7 +148,7 @@ class ConversationModel(
         if (call != null && !(saved?.trace == true && "tool:$call" in saved.expanded)) {
             trace.showing = true
             trace.expanded += "tool:$call"
-            trace.restore = ReadingPosition(end = false, key = "tool:$call")
+            trace.restore = ReadingPosition(end = false, key = "tool:$call", focusRow = true)
         }
         viewModelScope.launch {
             retries.collect { if (started && revision == null && chat.load != LoadState.Deleted) reload() }

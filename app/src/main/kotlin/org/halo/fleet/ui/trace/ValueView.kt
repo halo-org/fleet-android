@@ -12,7 +12,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.focusable
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -71,15 +78,18 @@ private fun ValueNodeView(node: ValueNode, onMore: (String) -> Unit) {
 @Composable
 private fun Rows(node: ValueNode.Rows, onMore: (String) -> Unit) {
     val rule = MaterialTheme.colorScheme.outlineVariant
+    // The button moves or goes, so keyboard focus continues at the first row it revealed.
+    val moreFocus = remember { RevealFocus() }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        for (row in node.rows) {
+        node.rows.forEachIndexed { index, row ->
             val name = row.name
+            val rowModifier = Modifier.revealTarget(moreFocus, index)
             when {
-                name != null && !row.block -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                name != null && !row.block -> Row(rowModifier, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Name(name, Modifier.widthIn(max = 160.dp).padding(top = 1.dp))
                     Column(Modifier.weight(1f)) { ValueNodeView(row.value, onMore) }
                 }
-                else -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                else -> Column(rowModifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (name != null) Name(name)
                     // Nested lists and records hang from a rule. Text has a frame of its own.
                     val nested = row.value is ValueNode.Rows
@@ -103,7 +113,7 @@ private fun Rows(node: ValueNode.Rows, onMore: (String) -> Unit) {
             }
         }
         if (node.left > 0) {
-            TextButton(onClick = { onMore(node.path) }) {
+            TextButton(onClick = { moreFocus.revealed(node.rows.size); onMore(node.path) }, modifier = moreFocus.button) {
                 Text(stringResource(R.string.trace_show_more, NumberFormat.getIntegerInstance().format(node.left)))
             }
         }
@@ -130,20 +140,56 @@ fun ExcerptText(text: String, code: Boolean, modifier: Modifier = Modifier, fram
     var full by rememberSaveable(text.length) { mutableStateOf(false) }
     val shown = if (full || text.length <= EXCERPT_LENGTH) text else text.take(EXCERPT_LENGTH)
     val style = if (code) MaterialTheme.typography.bodySmall.monospace() else MaterialTheme.typography.bodyMedium
+    // The button goes, so keyboard focus moves on to the full text.
+    val fullFocus = remember { RevealFocus() }
+    val textModifier = Modifier.revealTarget(fullFocus, 0)
     Column(modifier.fillMaxWidth()) {
         if (framed) {
-            Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = Modifier.fillMaxWidth()) {
+            Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = textModifier.fillMaxWidth()) {
                 Text(shown, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), style = style)
             }
         } else {
-            Text(shown, style = style)
+            Text(shown, textModifier, style = style)
         }
         if (shown.length < text.length) {
-            TextButton(onClick = { full = true }) {
+            TextButton(onClick = { fullFocus.revealed(0); full = true }, modifier = fullFocus.button) {
                 Text(stringResource(R.string.trace_show_all_characters, NumberFormat.getIntegerInstance().format(text.length)))
             }
         }
     }
+}
+
+/**
+ * Moves keyboard focus from a button that reveals more to what it revealed,
+ * only when the button had focus, so a tap changes nothing.
+ */
+@Stable
+private class RevealFocus {
+    private var buttonFocused = false
+
+    /** The revealed row that takes focus, while it is to have it. */
+    var index: Int? by mutableStateOf(null)
+
+    val button: Modifier = Modifier.onFocusChanged { buttonFocused = it.isFocused }
+
+    fun revealed(first: Int) {
+        if (buttonFocused) index = first
+    }
+}
+
+/** Lets row [at] take the focus [reveal] passes once it is revealed, and keep it until focus moves on. */
+@Composable
+private fun Modifier.revealTarget(reveal: RevealFocus, at: Int): Modifier {
+    if (reveal.index != at) return this
+    val requester = remember { FocusRequester() }
+    var took by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        withFrameNanos {}
+        if (!runCatching { requester.requestFocus() }.getOrDefault(false)) reveal.index = null
+    }
+    return focusRequester(requester)
+        .onFocusChanged { if (it.isFocused) took = true else if (took) reveal.index = null }
+        .focusable()
 }
 
 /** The style in the code face, without the letter spacing meant for proportional text. */

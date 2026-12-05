@@ -19,6 +19,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -79,6 +81,15 @@ fun NewAgentContent(
 ) {
     var picking by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
+    // Closing the chooser returns keyboard focus to the role button, once the chooser's window has gone.
+    var refocus by remember { mutableStateOf(false) }
+    if (refocus) {
+        LaunchedEffect(Unit) {
+            withFrameNanos {}
+            runCatching { roleFocus.requestFocus() }
+            refocus = false
+        }
+    }
     BoxWithConstraints(modifier.fillMaxSize().imePadding()) {
         val wide = maxWidth >= WideMinWidth
         Column(
@@ -114,6 +125,7 @@ fun NewAgentContent(
                 onDismiss = {
                     picking = false
                     query = ""
+                    refocus = true
                 },
             )
         }

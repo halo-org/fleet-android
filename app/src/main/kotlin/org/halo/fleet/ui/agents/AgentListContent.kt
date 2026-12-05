@@ -14,7 +14,11 @@ enum class Section(val inbox: String) {
     Ready(Inbox.PENDING),
     Working(Inbox.BUSY),
     Snoozed(Inbox.SNOOZED),
-    Settled(Inbox.SETTLED),
+    Settled(Inbox.SETTLED);
+
+    companion object {
+        fun of(inbox: String): Section = entries.find { it.inbox == inbox } ?: Ready
+    }
 }
 
 /** One agent's row. [time] is when it entered its state, or when it wakes if snoozed. */
@@ -49,6 +53,8 @@ data class AgentListContent(
     val loadingMore: Boolean,
     /** Whether to say that settled agents could not be loaded. */
     val settledFailed: Boolean,
+    /** The section that lists each root agent: Ready for pins and agents marked stalled. */
+    val sections: Map<String, Section> = emptyMap(),
 )
 
 /**
@@ -105,5 +111,10 @@ fun agentListContent(
         loadMore = section == Section.Settled && state.settled.more,
         loadingMore = state.settled.loading,
         settledFailed = settledWanted && state.settled.failed && !state.settled.loading,
+        sections = pinned.mapTo(HashSet()) { it.id }.let { pins ->
+            agents.all.filter { it.parent == null }.associate { agent ->
+                agent.id to if (agent.id in pins || agent.id in stalled) Section.Ready else Section.of(agent.inbox)
+            }
+        },
     )
 }

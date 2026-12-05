@@ -36,6 +36,9 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -44,6 +47,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
@@ -116,6 +129,23 @@ fun StatusMenuButton(menu: StatusMenu, title: String, enabled: Boolean, onAction
         menu.inbox != null -> stringResource(R.string.change_status)
         else -> stringResource(R.string.agent_actions)
     }
+    // Closing the menu, however it closes, returns keyboard focus to its button.
+    val buttonFocus = remember { FocusRequester() }
+    var refocus by remember { mutableStateOf(false) }
+    if (refocus) {
+        LaunchedEffect(Unit) {
+            withFrameNanos {}
+            runCatching { buttonFocus.requestFocus() }
+            refocus = false
+        }
+    }
+    val close = {
+        open = false
+        refocus = true
+    }
+    // Opened from a keyboard, the menu starts on its first item.
+    val inputMode = LocalInputModeManager.current
+    var byKeyboard by remember { mutableStateOf(false) }
     Box {
         TooltipBox(
             positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
@@ -123,20 +153,27 @@ fun StatusMenuButton(menu: StatusMenu, title: String, enabled: Boolean, onAction
             state = rememberTooltipState(),
         ) {
             val state = stringResource(if (open) R.string.row_expanded else R.string.row_collapsed)
-            IconButton(onClick = { open = true }, enabled = enabled, modifier = Modifier.semantics { stateDescription = state }) {
+            IconButton(
+                onClick = {
+                    byKeyboard = inputMode.inputMode == InputMode.Keyboard
+                    open = true
+                },
+                enabled = enabled,
+                modifier = Modifier.focusRequester(buttonFocus).semantics { stateDescription = state },
+            ) {
                 Icon(painterResource(R.drawable.ic_more_vert), contentDescription = stringResource(R.string.agent_actions))
             }
         }
         val width = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
         if (width >= WIDE) {
-            DropdownMenuPopup(expanded = open && enabled, onDismissRequest = { open = false }) {
-                MenuGroups(menu, inSheet = false) { action ->
-                    open = false
+            DropdownMenuPopup(expanded = open && enabled, onDismissRequest = close) {
+                MenuGroups(menu, inSheet = false, focusFirst = byKeyboard, onClose = close) { action ->
+                    close()
                     onAction(action)
                 }
             }
         } else if (open && enabled) {
-            StatusMenuSheet(menu, title, onDismiss = { open = false }, onAction = onAction)
+            StatusMenuSheet(menu, title, onDismiss = close, onAction = onAction, focusFirst = byKeyboard)
         }
     }
 }
@@ -144,7 +181,7 @@ fun StatusMenuButton(menu: StatusMenu, title: String, enabled: Boolean, onAction
 /** The status menu as a sheet, for a phone's top app bar or a long-press in the agent list. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StatusMenuSheet(menu: StatusMenu, title: String, onDismiss: () -> Unit, onAction: (MenuAction) -> Unit) {
+fun StatusMenuSheet(menu: StatusMenu, title: String, onDismiss: () -> Unit, onAction: (MenuAction) -> Unit, focusFirst: Boolean = false) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet) {
@@ -155,7 +192,7 @@ fun StatusMenuSheet(menu: StatusMenu, title: String, onDismiss: () -> Unit, onAc
                 .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
         ) {
             SheetHeading(menu, title)
-            MenuGroups(menu, inSheet = true) { action ->
+            MenuGroups(menu, inSheet = true, focusFirst = focusFirst, onClose = { scope.launch { sheet.hide() }.invokeOnCompletion { onDismiss() } }) { action ->
                 // The sheet slides away first, so a dialog the action opens does not overlap it.
                 scope.launch { sheet.hide() }.invokeOnCompletion {
                     onDismiss()
@@ -187,10 +224,14 @@ private fun SheetHeading(menu: StatusMenu, title: String) {
  * The menu's items in groups: renaming and pinning, the inbox moves, the
  * snooze choices, stopping background work, and deleting. Groups that have
  * nothing to show are left out, so no separator stands alone.
+ *
+ * Opened from a keyboard, [focusFirst] gives the first item focus. Arrow keys move
+ * between items, Home and End go to the first and last, and Tab closes the
+ * menu through [onClose], as does the focused item going away.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ColumnScope.MenuGroups(menu: StatusMenu, inSheet: Boolean, onChoose: (MenuAction) -> Unit) {
+internal fun MenuGroups(menu: StatusMenu, inSheet: Boolean, focusFirst: Boolean, onClose: () -> Unit, onChoose: (MenuAction) -> Unit) {
     val snoozedNote = menu.until?.let { stringResource(R.string.inbox_until, snoozeTime(it)) }
     val groups = buildList {
         add(
@@ -223,33 +264,73 @@ private fun ColumnScope.MenuGroups(menu: StatusMenu, inSheet: Boolean, onChoose:
         add(listOfNotNull(Item(MenuAction.StopBackground, R.string.action_stop_background, R.drawable.ic_stop).takeIf { menu.stopBackground }))
         add(listOfNotNull(Item(MenuAction.Delete, R.string.action_delete, R.drawable.ic_delete, danger = true).takeIf { menu.delete }))
     }.filter { it.isNotEmpty() }
-    if (!inSheet && snoozedNote != null) {
-        Text(
-            snoozedNote,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-        )
+    val actions = groups.flatten().map { it.action }
+    val focus = remember { MenuAction.entries.associateWith { FocusRequester() } }
+    // The focused item stays known when it goes, which closes the menu.
+    var focused by remember { mutableStateOf<MenuAction?>(null) }
+    val shown by rememberUpdatedState(actions)
+    LaunchedEffect(Unit) {
+        if (!focusFirst) return@LaunchedEffect
+        // The menu's window takes focus as it opens, then gives it to the first item.
+        withFrameNanos {}
+        actions.firstOrNull()?.let { runCatching { focus.getValue(it).requestFocus() } }
     }
-    groups.forEachIndexed { index, items ->
-        if (index > 0) Spacer(Modifier.height(MenuDefaults.GroupSpacing))
-        DropdownMenuGroup(
-            shapes = MenuDefaults.groupShape(index, groups.size),
-            containerColor = if (inSheet) MaterialTheme.colorScheme.surfaceContainerHigh else MenuDefaults.groupStandardContainerColor,
-            shadowElevation = if (inSheet) 0.dp else MenuDefaults.ShadowElevation,
-        ) {
-            if (items.first().action == MenuAction.SnoozeHour) {
-                MenuDefaults.DropdownMenuGroupLabel { Text(stringResource(R.string.action_snooze)) }
+    LaunchedEffect(actions) {
+        if (focused != null && focused !in actions) onClose()
+    }
+    Column(
+        Modifier.onPreviewKeyEvent { event ->
+            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            val target = when (event.key) {
+                Key.MoveHome -> actions.firstOrNull()
+                Key.MoveEnd -> actions.lastOrNull()
+                Key.Tab -> {
+                    onClose()
+                    return@onPreviewKeyEvent true
+                }
+                else -> return@onPreviewKeyEvent false
             }
-            items.forEachIndexed { position, item ->
-                val color = if (item.danger) MaterialTheme.colorScheme.error else Color.Unspecified
-                DropdownMenuItem(
-                    onClick = { onChoose(item.action) },
-                    text = { Text(stringResource(item.label)) },
-                    shape = MenuDefaults.itemShape(position, items.size).shape,
-                    leadingIcon = { Icon(painterResource(item.icon), contentDescription = null) },
-                    colors = MenuDefaults.itemColors(textColor = color, leadingIconColor = color),
-                )
+            target?.let { runCatching { focus.getValue(it).requestFocus() } }
+            true
+        },
+    ) {
+        if (!inSheet && snoozedNote != null) {
+            Text(
+                snoozedNote,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+        }
+        groups.forEachIndexed { index, items ->
+            if (index > 0) Spacer(Modifier.height(MenuDefaults.GroupSpacing))
+            DropdownMenuGroup(
+                shapes = MenuDefaults.groupShape(index, groups.size),
+                containerColor = if (inSheet) MaterialTheme.colorScheme.surfaceContainerHigh else MenuDefaults.groupStandardContainerColor,
+                shadowElevation = if (inSheet) 0.dp else MenuDefaults.ShadowElevation,
+            ) {
+                if (items.first().action == MenuAction.SnoozeHour) {
+                    MenuDefaults.DropdownMenuGroupLabel { Text(stringResource(R.string.action_snooze)) }
+                }
+                items.forEachIndexed { position, item ->
+                    val color = if (item.danger) MaterialTheme.colorScheme.error else Color.Unspecified
+                    DropdownMenuItem(
+                        onClick = { onChoose(item.action) },
+                        text = { Text(stringResource(item.label)) },
+                        shape = MenuDefaults.itemShape(position, items.size).shape,
+                        leadingIcon = { Icon(painterResource(item.icon), contentDescription = null) },
+                        colors = MenuDefaults.itemColors(textColor = color, leadingIconColor = color),
+                        modifier = Modifier
+                            .focusRequester(focus.getValue(item.action))
+                            .onFocusChanged {
+                                if (it.isFocused) {
+                                    focused = item.action
+                                } else if (focused == item.action && item.action in shown) {
+                                    focused = null
+                                }
+                            },
+                    )
+                }
             }
         }
     }

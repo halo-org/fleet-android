@@ -32,7 +32,9 @@ import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -43,8 +45,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -76,6 +80,8 @@ import org.halo.fleet.ui.conversation.ImageViewer
 import org.halo.fleet.ui.conversation.OlderHistory
 import org.halo.fleet.ui.conversation.OlderHistoryStatus
 import org.halo.fleet.ui.conversation.ReadingPosition
+import org.halo.fleet.ui.conversation.reporting
+import org.halo.fleet.ui.LocalHeaderFocus
 
 /**
  * An agent's conversation as Trace: a compact timeline of its events, the
@@ -109,6 +115,8 @@ fun TraceList(
     var positioned by remember { mutableStateOf(false) }
     var viewing by remember { mutableStateOf<String?>(null) }
     var raw by remember { mutableStateOf<TraceRow?>(null) }
+    val focus = remember { TraceFocus(scope) }
+    val header = LocalHeaderFocus.current
     val currentLoadOlder by rememberUpdatedState(onLoadOlder)
     val currentLeave by rememberUpdatedState(onLeave)
     val currentRevealed by rememberUpdatedState(onRevealed)
@@ -142,6 +150,14 @@ fun TraceList(
         snapshotFlow { list.layoutInfo.totalItemsCount }.first { it > 0 }
         if (restore != null && restoreIndex != null) scroll.place(restoreIndex, restore.offset) else scroll.toLatest(smooth = false)
         positioned = true
+        // Focus goes back to the agent link it was on, or to a call opened from its subagent.
+        val saved = trace.restore
+        val key = saved?.key
+        when {
+            saved?.focusAgent != null -> focus.target = TraceTarget.Link(saved.focusAgent, saved.focusRunning)
+            saved?.focusRow == true && key != null && restoreIndex != null -> focus.target = TraceTarget.Row(key)
+            else -> header?.requestIfNowhere()
+        }
         scroll.keepFollowing()
     }
     LaunchedEffect(scroll) {
@@ -155,6 +171,7 @@ fun TraceList(
                 val (key, index) = found ?: return@collect
                 if (index >= 0 && positioned) {
                     scroll.place(index, 0)
+                    focus.target = TraceTarget.Row(key)
                     currentRevealed(key)
                 }
             }
@@ -169,51 +186,83 @@ fun TraceList(
         trace.position = { scroll.eventPosition { key -> trace.rows.find { it.key == key }?.cursor } }
         onDispose {
             trace.position = null
-            if (positioned) currentLeave(scroll.readingPosition())
+            val link = focus.link
+            if (positioned) currentLeave(scroll.readingPosition().copy(focusAgent = link?.agent, focusRunning = link?.running == true))
         }
+    }
+    LaunchedEffect(focus.target) {
+        // A target that is not laid out soon, such as a link in a closed row, does not take focus later.
+        if (focus.target == null) return@LaunchedEffect
+        repeat(TARGET_FRAMES) { withFrameNanos {} }
+        focus.target = null
+    }
+    LaunchedEffect(running) {
+        // A finished call takes its links with it. Focus goes to the first call still running, or to the header.
+        val call = focus.runningCall ?: return@LaunchedEffect
+        if (running.any { it.id == call }) return@LaunchedEffect
+        focus.runningCall = null
+        val next = running.firstOrNull()
+        if (next != null) focus.target = TraceTarget.Call(next.id) else header?.request()
     }
 
     val insets = remember { ListInsets() }
+    // Focus that moves the view, as keys do, is the reader moving.
+    val bringIntoView = LocalBringIntoViewSpec.current
+    val focusScrolling = remember(bringIntoView, scroll) { bringIntoView.reporting(scroll::stopFollowing) }
     Box(modifier.fillMaxSize().then(insets.modifier)) {
-        LazyColumn(
-            state = list,
-            modifier = Modifier.fillMaxSize().nestedScroll(scroll.readerScrolling),
-            contentPadding = PaddingValues(
-                start = 8.dp,
-                end = 8.dp,
-                top = 8.dp,
-                bottom = 24.dp + insets.bottom(),
-            ),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            items(rows, key = { it.key }, contentType = { it.kind }) { row ->
-                TraceRowView(row, row.key in expanded, images, roleTitles, toggle, onOpenAgent, { viewing = it }, { raw = it })
-            }
-            items(live, key = { it.key }, contentType = { it.kind }) { row ->
-                TraceRowView(row, row.key in expanded, images, roleTitles, toggle, onOpenAgent, { viewing = it }, { raw = it })
-            }
-            items(pending, key = { it.key }, contentType = { PENDING }) { line -> PendingLineView(line) }
-            if (indicator != null) {
-                item(key = INDICATOR, contentType = INDICATOR) { IndicatorLine(indicator) }
-            }
-            if (trace.childrenFailed) {
-                item(key = CHILDREN_FAILED, contentType = CHILDREN_FAILED) { ChildrenFailed(onRetryChildren) }
-            }
-            if (running.isNotEmpty()) {
-                item(key = RUNNING, contentType = RUNNING) { RunningHeading() }
-                items(running, key = { "running:${it.id}" }, contentType = { RUNNING_CALL }) { call ->
-                    RunningCall(call, roleTitles, onShowCall, onOpenAgent)
+        CompositionLocalProvider(LocalBringIntoViewSpec provides focusScrolling, LocalTraceFocus provides focus) {
+            LazyColumn(
+                state = list,
+                modifier = Modifier.fillMaxSize().nestedScroll(scroll.readerScrolling),
+                contentPadding = PaddingValues(
+                    start = 8.dp,
+                    end = 8.dp,
+                    top = 8.dp,
+                    bottom = 24.dp + insets.bottom(),
+                ),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                items(rows, key = { it.key }, contentType = { it.kind }) { row ->
+                    TraceRowView(row, row.key in expanded, images, roleTitles, toggle, onOpenAgent, { viewing = it }, { raw = it })
                 }
-            }
-            if (trace.empty) {
-                item(key = EMPTY, contentType = EMPTY) {
-                    Text(
-                        stringResource(R.string.no_messages),
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                    )
+                items(live, key = { it.key }, contentType = { it.kind }) { row ->
+                    TraceRowView(row, row.key in expanded, images, roleTitles, toggle, onOpenAgent, { viewing = it }, { raw = it })
+                }
+                items(pending, key = { it.key }, contentType = { PENDING }) { line -> PendingLineView(line) }
+                if (indicator != null) {
+                    item(key = INDICATOR, contentType = INDICATOR) { IndicatorLine(indicator) }
+                }
+                if (trace.childrenFailed) {
+                    item(key = CHILDREN_FAILED, contentType = CHILDREN_FAILED) { ChildrenFailed(onRetryChildren) }
+                }
+                if (running.isNotEmpty()) {
+                    item(key = RUNNING, contentType = RUNNING) { RunningHeading() }
+                    items(running, key = { "running:${it.id}" }, contentType = { RUNNING_CALL }) { call ->
+                        RunningCall(
+                            call,
+                            roleTitles,
+                            onShowCall,
+                            onOpenAgent,
+                            Modifier.onFocusChanged {
+                                if (it.hasFocus) {
+                                    focus.runningCall = call.id
+                                } else if (focus.runningCall == call.id && trace.running.any { running -> running.id == call.id }) {
+                                    focus.runningCall = null
+                                }
+                            },
+                        )
+                    }
+                }
+                if (trace.empty) {
+                    item(key = EMPTY, contentType = EMPTY) {
+                        Text(
+                            stringResource(R.string.no_messages),
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
                 }
             }
         }
@@ -316,7 +365,13 @@ private fun RunningHeading() {
 
 /** A running async call: its name and arguments linking to the call, and the agents it created. */
 @Composable
-private fun RunningCall(call: BackgroundCall, roleTitles: Map<String, String>, onShowCall: (String) -> Unit, onOpenAgent: (String) -> Unit) {
+private fun RunningCall(
+    call: BackgroundCall,
+    roleTitles: Map<String, String>,
+    onShowCall: (String) -> Unit,
+    onOpenAgent: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     // Agents' titles often repeat the arguments. Their links say enough on their own.
     val repeated = call.children.isNotEmpty() && call.children.all { agentTitle(it, roleTitles.roleTitle(it.role)) == call.summary }
     val summary = when {
@@ -327,12 +382,13 @@ private fun RunningCall(call: BackgroundCall, roleTitles: Map<String, String>, o
     }
     val show = stringResource(R.string.trace_show_call)
     val description = listOf(call.name, summary, show).filter { it.isNotEmpty() }.joinToString(" · ")
-    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = modifier.fillMaxWidth()) {
         Column(Modifier.padding(bottom = if (call.children.isEmpty()) 0.dp else 4.dp)) {
             Row(
                 Modifier
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
+                    .traceFocus(TraceTarget.Call(call.id))
                     .clickable(onClickLabel = show, role = Role.Button) { onShowCall(call.id) }
                     .clearAndSetSemantics {
                         contentDescription = description
@@ -360,7 +416,7 @@ private fun RunningCall(call: BackgroundCall, roleTitles: Map<String, String>, o
                 Icon(painterResource(R.drawable.ic_arrow_upward), contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (call.children.isNotEmpty()) {
-                AgentLinks(call.children, roleTitles, onOpenAgent, Modifier.padding(horizontal = 4.dp))
+                AgentLinks(call.children, roleTitles, onOpenAgent, Modifier.padding(horizontal = 4.dp), running = true)
             }
         }
     }
@@ -373,3 +429,4 @@ private const val RUNNING = "running"
 private const val RUNNING_CALL = "running-call"
 private const val EMPTY = "empty"
 private const val OLDER_AHEAD = 3
+private const val TARGET_FRAMES = 3

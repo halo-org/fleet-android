@@ -17,6 +17,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -82,14 +83,22 @@ fun agentDot(agent: AgentSummary): AgentDot = when {
 
 /** Links to agents a call created, each with its state, how long it has been in it, and any stall reason. */
 @Composable
-fun AgentLinks(agents: List<AgentSummary>, roleTitles: Map<String, String>, onOpenAgent: (String) -> Unit, modifier: Modifier = Modifier) {
+fun AgentLinks(
+    agents: List<AgentSummary>,
+    roleTitles: Map<String, String>,
+    onOpenAgent: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    running: Boolean = false,
+) {
     Column(modifier.fillMaxWidth()) {
-        for (agent in agents) AgentLink(agent, roleTitles, onOpenAgent)
+        for (agent in agents) key(agent.id) { AgentLink(agent, roleTitles, onOpenAgent, running) }
     }
 }
 
 @Composable
-private fun AgentLink(agent: AgentSummary, roleTitles: Map<String, String>, onOpenAgent: (String) -> Unit) {
+private fun AgentLink(agent: AgentSummary, roleTitles: Map<String, String>, onOpenAgent: (String) -> Unit, running: Boolean) {
+    val focus = LocalTraceFocus.current
+    val link = TraceTarget.Link(agent.id, running)
     val name = agentTitle(agent, roleTitles.roleTitle(agent.role))
     val linkStatus = agentLinkStatus(agent)
     val state = when (linkStatus) {
@@ -122,6 +131,7 @@ private fun AgentLink(agent: AgentSummary, roleTitles: Map<String, String>, onOp
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(12.dp))
+            .traceFocus(link) { focus?.linkFocused(link, it) }
             .clickable(onClickLabel = open, role = Role.Button) { onOpenAgent(agent.id) }
             .clearAndSetSemantics {
                 contentDescription = description

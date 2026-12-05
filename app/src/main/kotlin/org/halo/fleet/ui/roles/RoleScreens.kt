@@ -53,10 +53,7 @@ fun RoleDestination(
                 lookups = model.lookups,
                 onBack = back,
                 onEdit = { backStack.add(Destination.EditRole(destination.name)) },
-                onNewAgent = {
-                    newAgent.choose(destination.name)
-                    backStack.show(Destination.NewAgent)
-                },
+                onNewAgent = { backStack.newAgentWithRole(destination.name, newAgent) },
                 onToggle = model::toggle,
                 onRetry = model::load,
             )
@@ -95,11 +92,17 @@ fun RoleDestination(
     }
 }
 
+/** Opens the new-agent page with role [name] chosen, in place of the screens over the list. */
+internal fun NavBackStack<Destination>.newAgentWithRole(name: String, newAgent: NewAgentViewModel) {
+    newAgent.choose(name)
+    show(Destination.NewAgent)
+}
+
 /**
  * Leaves the editor for [next]: back to it where it is below, or in the
  * editor's place. A [deleted] role's page goes with the editor.
  */
-private fun NavBackStack<Destination>.closeEditor(next: Destination, deleted: String? = null) {
+internal fun NavBackStack<Destination>.closeEditor(next: Destination, deleted: String? = null) {
     removeLastOrNull()
     if (deleted != null && lastOrNull() == Destination.Role(deleted)) removeLastOrNull()
     if (lastOrNull() != next) add(next)

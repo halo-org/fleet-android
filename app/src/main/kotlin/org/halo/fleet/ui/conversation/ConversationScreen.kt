@@ -45,6 +45,7 @@ import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -79,6 +80,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.halo.fleet.R
+import org.halo.fleet.ui.LocalHeaderFocus
 import org.halo.fleet.sync.compareDecimal
 
 /**
@@ -170,6 +172,7 @@ internal fun ChatList(
     var viewing by remember { mutableStateOf<String?>(null) }
     val currentLoadOlder by rememberUpdatedState(onLoadOlder)
     val currentLeave by rememberUpdatedState(onLeave)
+    val header = LocalHeaderFocus.current
     val showPreview by remember { derivedStateOf { chat.preview != null } }
     val history = chat.history
     val pending = chat.pending
@@ -196,6 +199,7 @@ internal fun ChatList(
         snapshotFlow { list.layoutInfo.totalItemsCount }.first { it > 0 }
         if (restore != null && restoreIndex != null) scroll.place(restoreIndex, restore.offset) else scroll.toLatest(smooth = false)
         positioned = true
+        header?.requestIfNowhere()
         scroll.keepFollowing()
     }
     LaunchedEffect(scroll) {
@@ -219,39 +223,44 @@ internal fun ChatList(
     }
 
     val insets = remember { ListInsets() }
+    // Focus that moves the view, as keys do, is the reader moving.
+    val bringIntoView = LocalBringIntoViewSpec.current
+    val focusScrolling = remember(bringIntoView, scroll) { bringIntoView.reporting(scroll::stopFollowing) }
     Box(modifier.fillMaxSize().then(insets.modifier)) {
-        LazyColumn(
-            state = list,
-            modifier = Modifier
-                .fillMaxSize()
-                .nestedScroll(scroll.readerScrolling),
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = 8.dp,
-                bottom = 24.dp + insets.bottom(),
-            ),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            items(history, key = { it.key }, contentType = { it.contentType }) { item ->
-                itemContent(item, item.key in rising) { viewing = it }
-            }
-            if (showPreview) {
-                item(key = ChatItem.PREVIEW, contentType = REPLY) {
-                    chat.preview?.let { ChatItemView(it, images, onOpenImage = {}) }
+        CompositionLocalProvider(LocalBringIntoViewSpec provides focusScrolling) {
+            LazyColumn(
+                state = list,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .nestedScroll(scroll.readerScrolling),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 8.dp,
+                    bottom = 24.dp + insets.bottom(),
+                ),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                items(history, key = { it.key }, contentType = { it.contentType }) { item ->
+                    itemContent(item, item.key in rising) { viewing = it }
                 }
-            }
-            items(pending, key = { it.key }, contentType = { it.contentType }) { item ->
-                itemContent(item, item.key in rising) { viewing = it }
-            }
-            status.indicator?.let { indicator ->
-                item(key = INDICATOR, contentType = INDICATOR) { WorkingIndicator(indicator) }
-            }
-            if (status.background) {
-                item(key = BACKGROUND, contentType = BACKGROUND) { BackgroundHint() }
-            }
-            if (status.empty) {
-                item(key = EMPTY, contentType = EMPTY) { NoMessages() }
+                if (showPreview) {
+                    item(key = ChatItem.PREVIEW, contentType = REPLY) {
+                        chat.preview?.let { ChatItemView(it, images, onOpenImage = {}) }
+                    }
+                }
+                items(pending, key = { it.key }, contentType = { it.contentType }) { item ->
+                    itemContent(item, item.key in rising) { viewing = it }
+                }
+                status.indicator?.let { indicator ->
+                    item(key = INDICATOR, contentType = INDICATOR) { WorkingIndicator(indicator) }
+                }
+                if (status.background) {
+                    item(key = BACKGROUND, contentType = BACKGROUND) { BackgroundHint() }
+                }
+                if (status.empty) {
+                    item(key = EMPTY, contentType = EMPTY) { NoMessages() }
+                }
             }
         }
         OlderHistoryStatus(chat.older, onLoadOlder, Modifier.align(Alignment.TopCenter))

@@ -1,5 +1,6 @@
 package org.halo.fleet.ui.conversation
 
+import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Stable
@@ -258,6 +259,18 @@ class ChatScroll(
 
     private companion object {
         const val END_SLACK = 2f
+    }
+}
+
+/**
+ * This spec, telling [onMove] whenever it moves the view, as it does when
+ * keyboard focus goes to an item out of view. Such moves are the reader's.
+ */
+fun BringIntoViewSpec.reporting(onMove: () -> Unit): BringIntoViewSpec {
+    val spec = this
+    return object : BringIntoViewSpec {
+        override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
+            spec.calculateScrollDistance(offset, size, containerSize).also { if (it != 0f) onMove() }
     }
 }
 

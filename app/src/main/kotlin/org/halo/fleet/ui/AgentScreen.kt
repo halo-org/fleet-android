@@ -1,5 +1,6 @@
 package org.halo.fleet.ui
 
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -15,6 +16,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
@@ -23,6 +27,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -57,6 +63,7 @@ import org.halo.fleet.ui.conversation.ChatState
 import org.halo.fleet.ui.conversation.ConversationBody
 import org.halo.fleet.ui.conversation.ConversationModel
 import org.halo.fleet.ui.conversation.LoadState
+import org.halo.fleet.ui.conversation.reporting
 import org.halo.fleet.ui.trace.TraceList
 import org.halo.fleet.ui.trace.TraceState
 import org.halo.fleet.ui.trace.ViewSwitch
@@ -80,6 +87,8 @@ class DetailChrome(
     val onLeftInbox: (id: String) -> Unit = {},
     /** Opens a role's page over the agent. */
     val onOpenRole: (name: String) -> Unit = {},
+    /** Shows the agent list again where it was hidden on a wide window, or null. */
+    val onShowList: (() -> Unit)? = null,
 )
 
 /**
@@ -168,10 +177,13 @@ fun AgentScreen(
             working = chat.working,
             onSnooze = { until -> agents[agent.id]?.let { actions.snoozeUntil(it, until, clock.millis()) } },
         )
+        val stallFocus = rememberStallFocus(chat)
         // Subagents take no messages, and a deleted agent none at all. The composer stays in Trace.
         WithComposer(
             showComposer = !isSubagent(agents, chat, agent.id) && chat.load != LoadState.Deleted,
-            notice = chat.stall?.let { stall -> { StallNoticeBar(stall, model::retryStall) } },
+            notice = chat.stall?.let { stall ->
+                { StallNoticeBar(stall, model::retryStall, stallFocus.modifier, stallFocus.retry) }
+            },
             composer = {
                 AgentComposer(
                     composer = signedIn.composer,
@@ -184,37 +196,77 @@ fun AgentScreen(
                 )
             },
         ) {
-            ConversationBody(
-                chat = chat,
-                images = signedIn.images,
-                connectionDown = chrome.connectionDown,
-                onRetry = model::reload,
-                onLoadOlder = model::loadOlder,
-                onLeave = model::leave,
-                modifier = Modifier.nestedScroll(readerScrolling),
-                trace = if (!trace.showing) {
-                    null
-                } else {
-                    {
-                        TraceList(
-                            trace = trace,
-                            older = chat.older,
-                            latestRequests = { chat.latestRequests },
-                            images = signedIn.images,
-                            roleTitles = roleTitles,
-                            onToggleRow = model::toggleRow,
-                            onOpenAgent = chrome.onOpenSubagent,
-                            onShowCall = model::showCall,
-                            onRevealed = model::revealed,
-                            onRetryChildren = model::loadChildren,
-                            onLoadOlder = model::loadOlder,
-                            onLeave = model::leaveTrace,
-                        )
-                    }
-                },
-            )
+            // Focus that moves the view, as keys do, is the reader moving too.
+            val bringIntoView = LocalBringIntoViewSpec.current
+            val focusScrolling = remember(bringIntoView, model) { bringIntoView.reporting(model::readerMoved) }
+            CompositionLocalProvider(LocalBringIntoViewSpec provides focusScrolling) {
+                ConversationBody(
+                    chat = chat,
+                    images = signedIn.images,
+                    connectionDown = chrome.connectionDown,
+                    onRetry = model::reload,
+                    onLoadOlder = model::loadOlder,
+                    onLeave = model::leave,
+                    modifier = Modifier.nestedScroll(readerScrolling),
+                    trace = if (!trace.showing) {
+                        null
+                    } else {
+                        {
+                            TraceList(
+                                trace = trace,
+                                older = chat.older,
+                                latestRequests = { chat.latestRequests },
+                                images = signedIn.images,
+                                roleTitles = roleTitles,
+                                onToggleRow = model::toggleRow,
+                                onOpenAgent = chrome.onOpenSubagent,
+                                onShowCall = model::showCall,
+                                onRevealed = model::revealed,
+                                onRetryChildren = model::loadChildren,
+                                onLoadOlder = model::loadOlder,
+                                onLeave = model::leaveTrace,
+                            )
+                        }
+                    },
+                )
+            }
         }
     }
+}
+
+/**
+ * Keyboard focus around the stall notice. When the notice goes while it has
+ * focus, focus goes to the header, and if the stall returns before the
+ * conversation moves on, it goes back to Retry.
+ */
+@Stable
+internal class StallFocus(val retry: FocusRequester, val modifier: Modifier)
+
+@Composable
+internal fun rememberStallFocus(chat: ChatState): StallFocus {
+    val header = LocalHeaderFocus.current
+    val shown = chat.stall?.notice != null
+    val latest = chat.history.lastOrNull()?.key
+    val retry = remember { FocusRequester() }
+    // Known while the notice shows, and kept as it goes.
+    var focused by remember { mutableStateOf(false) }
+    val showing by rememberUpdatedState(shown)
+    // The newest item when focus left with the notice, or null when it did not.
+    var leftAt by remember { mutableStateOf<String?>(null) }
+    var left by remember { mutableStateOf(false) }
+    LaunchedEffect(shown) {
+        if (!shown && focused) {
+            focused = false
+            header?.request()
+            left = true
+            leftAt = latest
+        } else if (shown && left) {
+            if (leftAt == latest && header?.focused == true) runCatching { retry.requestFocus() }
+            left = false
+        }
+    }
+    val modifier = Modifier.onFocusChanged { if (it.hasFocus) focused = true else if (showing) focused = false }
+    return remember(retry) { StallFocus(retry, modifier) }
 }
 
 /**
@@ -302,6 +354,7 @@ fun AgentScreenContent(
         onBack = chrome.onBack,
         onRetryConnection = chrome.onRetryConnection,
         subtitle = subtitle,
+        onShowList = chrome.onShowList,
         navigationIcon = if (parent == null || parentTitle == null) {
             null
         } else {

@@ -93,6 +93,12 @@
         <item quantity="one">Back to agents, %1$d stalled</item>
         <item quantity="other">Back to agents, %1$d stalled</item>
     </plurals>
+    <string name="hide_agent_list">Hide agent list</string>
+    <string name="show_agent_list">Show agent list</string>
+    <plurals name="show_agent_list_stalled">
+        <item quantity="one">Show agent list, %1$d stalled</item>
+        <item quantity="other">Show agent list, %1$d stalled</item>
+    </plurals>
 
     <string name="time_now">now</string>
     <string name="time_minutes_ago">%1$dm</string>

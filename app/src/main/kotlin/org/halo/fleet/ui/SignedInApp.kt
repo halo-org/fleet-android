@@ -7,6 +7,7 @@ import androidx.compose.material3.adaptive.navigation3.ListDetailSceneStrategy
 import androidx.compose.material3.adaptive.navigation3.LocalListDetailSceneScope
 import androidx.compose.material3.adaptive.navigation3.rememberListDetailSceneStrategy
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -61,6 +62,7 @@ import androidx.compose.material3.adaptive.layout.PaneScaffoldDirective
 import androidx.compose.material3.adaptive.layout.calculatePaneScaffoldDirective
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.core.content.edit
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
@@ -84,11 +86,7 @@ fun SignedInApp(signedIn: SignedInSession, container: AppContainer) {
     LaunchedEffect(signedIn) {
         // A deleted agent's screen closes wherever it was deleted.
         signedIn.agents.removals.collect { removed ->
-            val shown = (backStack.lastOrNull() as? Destination.Agent)?.id
-            backStack.removeAll { it is Destination.Agent && it.id in removed }
-            if (shown != null && shown in removed && !signedIn.actions.requestedDeletion(shown)) {
-                signedIn.composer.messages.show(AGENT_DELETED)
-            }
+            if (backStack.closeRemoved(removed, signedIn.actions::requestedDeletion)) signedIn.composer.messages.show(AGENT_DELETED)
         }
     }
     LaunchedEffect(signedIn) {
@@ -117,14 +115,18 @@ fun SignedInApp(signedIn: SignedInSession, container: AppContainer) {
     val twoPane = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo()).maxHorizontalPartitions > 1
     // What Ctrl+B left to show the list on a phone, to return to with it again.
     val hiddenScreens = remember { mutableStateListOf<Destination>() }
+    // On a wide window the list hides and shows beside the open screen, which a new agent fills when nothing else is open.
+    val toggleList = {
+        listHidden = !listHidden
+        listPreferences.hidden = listHidden
+        if (listHidden && backStack.size == 1) backStack.add(Destination.NewAgent)
+    }
     LaunchedEffect(signedIn, twoPane) {
         container.shortcuts.collect { shortcut ->
             when (shortcut) {
                 Shortcut.NewAgent -> backStack.show(Destination.NewAgent)
                 Shortcut.ToggleList -> if (twoPane) {
-                    listHidden = !listHidden
-                    listPreferences.hidden = listHidden
-                    if (listHidden && backStack.size == 1) backStack.add(Destination.NewAgent)
+                    toggleList()
                 } else if (backStack.size > 1) {
                     hiddenScreens.clear()
                     hiddenScreens += backStack.drop(1)
@@ -154,8 +156,7 @@ fun SignedInApp(signedIn: SignedInSession, container: AppContainer) {
             when (event) {
                 is ComposerEvent.Created -> {
                     newAgent.created(event.role)
-                    // The new agent opens in place of the page it was written on.
-                    if (backStack.lastOrNull() == Destination.NewAgent) backStack[backStack.lastIndex] = Destination.Agent(event.agent)
+                    backStack.openCreated(event.agent)
                 }
                 is ComposerEvent.Restored -> {
                     val fingerprint = event.fingerprint
@@ -205,7 +206,9 @@ fun SignedInApp(signedIn: SignedInSession, container: AppContainer) {
         onChooseSection = { section = it },
         onLoadSettled = signedIn.agents::loadSettled,
         onRetryConnection = signedIn::retryNow,
-        listHidden = listHidden && twoPane,
+        // The list shows whenever it is the only screen, and hides again once another opens.
+        listHidden = listHidden && twoPane && backStack.size > 1,
+        onToggleList = if (twoPane) toggleList else null,
         // Like the screen's menu, it does not open while an inbox or pin write runs.
         onAgentActions = { if (!signedIn.actions.writing) listMenu = it },
         agentScreen = { agent, chrome ->
@@ -292,100 +295,100 @@ fun AgentNavigation(
     providerScreen: @Composable (Destination) -> Unit = {},
     settingsScreen: @Composable () -> Unit = {},
     listHidden: Boolean = false,
+    /** Hides or shows the list beside the open screen, on windows wide enough for both. */
+    onToggleList: (() -> Unit)? = null,
 ) {
+    val onShowList = onToggleList?.takeIf { listHidden }
     val content = remember(list, section, roleTitles, heldStall) { agentListContent(list, section, roleTitles, heldStall) }
     val pill = connectionPill(connection, listLive = list.status == SubscriptionStatus.Live)
     val live = connection.stage == Connectivity.Stage.Live
     val connectionDown = connection.stage == Connectivity.Stage.Lost || connection.stage == Connectivity.Stage.Offline
     // Subagents open over their parents, so the list marks the agent at the bottom of that stack.
     val openAgent = (backStack.lastOrNull() as? Destination.Agent)?.let { backStack.firstNotNullOfOrNull { it as? Destination.Agent }?.id }
-    NavDisplay(
-        backStack = backStack,
-        modifier = Modifier.background(MaterialTheme.colorScheme.surface),
-        onBack = { backStack.removeLastOrNull() },
-        entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator(), rememberViewModelStoreNavEntryDecorator()),
-        sceneStrategies = listOf(rememberListDetailSceneStrategy(directive = listDirective(listHidden))),
-        entryProvider = entryProvider {
-            entry<Destination.AgentList>(metadata = ListDetailSceneStrategy.listPane()) {
-                AgentListPane(
-                    serverLabel = serverLabel,
-                    content = content,
-                    section = section,
-                    openAgent = openAgent,
-                    connection = pill,
-                    live = live,
-                    onChooseSection = onChooseSection,
-                    onOpenAgent = { backStack.show(Destination.Agent(it)) },
-                    onNewAgent = { backStack.show(Destination.NewAgent) },
-                    onLoadSettled = onLoadSettled,
-                    onRetryConnection = onRetryConnection,
-                    onOpenSettings = { backStack.show(Destination.Settings) },
-                    onAgentActions = onAgentActions,
-                )
-            }
-            entry<Destination.Agent>(metadata = ListDetailSceneStrategy.detailPane()) { key ->
-                val listShowing = LocalListDetailSceneScope.current != null
-                val chrome = DetailChrome(
-                    listShowing = listShowing,
-                    stalled = content.stalled,
-                    connection = pill,
-                    live = live,
-                    connectionDown = connectionDown,
-                    onBack = { backStack.removeLastOrNull() },
-                    onRetryConnection = onRetryConnection,
-                    onOpenSubagent = { id -> backStack.add(Destination.Agent(id)) },
-                    onOpenRole = { backStack.add(Destination.Role(it)) },
-                    onOpenParent = { parent ->
-                        // Back to the parent where it is below, which keeps its open rows and place.
-                        val below = backStack.getOrNull(backStack.lastIndex - 1)
-                        if (below is Destination.Agent && below.id == parent.id) {
-                            backStack.removeLastOrNull()
-                        } else {
-                            backStack[backStack.lastIndex] = parent
-                        }
-                    },
-                    onLeftInbox = { id ->
-                        // The next agent that is ready, or with none, the list on a phone and a new agent beside it.
-                        if ((backStack.lastOrNull() as? Destination.Agent)?.id == id) {
-                            val next = (list.agents.pinned() + list.agents.section(Inbox.PENDING))
-                                .firstOrNull { it.inbox == Inbox.PENDING && it.id != id }
-                            when {
-                                next != null -> backStack.show(Destination.Agent(next.id))
-                                listShowing -> backStack.show(Destination.NewAgent)
-                                else -> backStack.removeLastOrNull()
+    var appFocused by remember { mutableStateOf(false) }
+    CompositionLocalProvider(LocalAppFocused provides { appFocused }) {
+        NavDisplay(
+            backStack = backStack,
+            modifier = Modifier
+                .background(MaterialTheme.colorScheme.surface)
+                .onFocusChanged { appFocused = it.hasFocus },
+            onBack = { backStack.removeLastOrNull() },
+            entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator(), rememberViewModelStoreNavEntryDecorator()),
+            sceneStrategies = listOf(rememberListDetailSceneStrategy(directive = listDirective(listHidden))),
+            entryProvider = entryProvider {
+                entry<Destination.AgentList>(metadata = ListDetailSceneStrategy.listPane()) {
+                    AgentListPane(
+                        serverLabel = serverLabel,
+                        content = content,
+                        section = section,
+                        openAgent = openAgent,
+                        connection = pill,
+                        live = live,
+                        onChooseSection = onChooseSection,
+                        onOpenAgent = { backStack.show(Destination.Agent(it)) },
+                        onNewAgent = { backStack.show(Destination.NewAgent) },
+                        onLoadSettled = onLoadSettled,
+                        onRetryConnection = onRetryConnection,
+                        onOpenSettings = { backStack.show(Destination.Settings) },
+                        onAgentActions = onAgentActions,
+                        onHideList = onToggleList?.takeIf { !listHidden },
+                    )
+                }
+                entry<Destination.Agent>(metadata = ListDetailSceneStrategy.detailPane()) { key ->
+                    val listShowing = LocalListDetailSceneScope.current != null
+                    val chrome = DetailChrome(
+                        listShowing = listShowing,
+                        stalled = content.stalled,
+                        connection = pill,
+                        live = live,
+                        connectionDown = connectionDown,
+                        onBack = { backStack.removeLastOrNull() },
+                        onRetryConnection = onRetryConnection,
+                        onOpenSubagent = { id -> backStack.add(Destination.Agent(id)) },
+                        onOpenRole = { backStack.add(Destination.Role(it)) },
+                        onShowList = onShowList,
+                        onOpenParent = { parent ->
+                            // Back to the parent where it is below, which keeps its open rows and place.
+                            val below = backStack.getOrNull(backStack.lastIndex - 1)
+                            if (below is Destination.Agent && below.id == parent.id) {
+                                backStack.removeLastOrNull()
+                            } else {
+                                backStack[backStack.lastIndex] = parent
                             }
-                        }
-                    },
-                )
-                agentScreen(key, chrome)
-            }
-            entry<Destination.NewAgent>(metadata = ListDetailSceneStrategy.detailPane()) {
-                DetailScreen(
-                    title = stringResource(R.string.new_agent),
-                    listShowing = LocalListDetailSceneScope.current != null,
-                    stalled = content.stalled,
-                    connection = pill,
-                    live = live,
-                    onBack = { backStack.removeLastOrNull() },
-                    onRetryConnection = onRetryConnection,
-                    content = newAgent,
-                )
-            }
-            // Role pages open over the page they were opened from, beside the list where it shows.
-            entry<Destination.Roles>(metadata = ListDetailSceneStrategy.detailPane()) { roleScreen(it) }
-            entry<Destination.Role>(metadata = ListDetailSceneStrategy.detailPane()) { roleScreen(it) }
-            entry<Destination.EditRole>(metadata = ListDetailSceneStrategy.detailPane()) { roleScreen(it) }
-            // Provider and plugin pages open the same way.
-            entry<Destination.Providers>(metadata = ListDetailSceneStrategy.detailPane()) { providerScreen(it) }
-            entry<Destination.Provider>(metadata = ListDetailSceneStrategy.detailPane()) { providerScreen(it) }
-            entry<Destination.EditProvider>(metadata = ListDetailSceneStrategy.detailPane()) { providerScreen(it) }
-            entry<Destination.NewProvider>(metadata = ListDetailSceneStrategy.detailPane()) { providerScreen(it) }
-            entry<Destination.Plugin>(metadata = ListDetailSceneStrategy.detailPane()) { providerScreen(it) }
-            entry<Destination.UpgradePlugin>(metadata = ListDetailSceneStrategy.detailPane()) { providerScreen(it) }
-            entry<Destination.AddPlugin>(metadata = ListDetailSceneStrategy.detailPane()) { providerScreen(it) }
-            entry<Destination.Settings>(metadata = ListDetailSceneStrategy.detailPane()) { settingsScreen() }
-        },
-    )
+                        },
+                        onLeftInbox = { id -> backStack.leftInbox(id, list.agents, listShowing) },
+                    )
+                    agentScreen(key, chrome)
+                }
+                entry<Destination.NewAgent>(metadata = ListDetailSceneStrategy.detailPane()) {
+                    DetailScreen(
+                        title = stringResource(R.string.new_agent),
+                        listShowing = LocalListDetailSceneScope.current != null,
+                        stalled = content.stalled,
+                        connection = pill,
+                        live = live,
+                        onBack = { backStack.removeLastOrNull() },
+                        onRetryConnection = onRetryConnection,
+                        onShowList = onShowList,
+                        content = newAgent,
+                    )
+                }
+                // Role pages open over the page they were opened from, beside the list where it shows.
+                entry<Destination.Roles>(metadata = ListDetailSceneStrategy.detailPane()) { roleScreen(it) }
+                entry<Destination.Role>(metadata = ListDetailSceneStrategy.detailPane()) { roleScreen(it) }
+                entry<Destination.EditRole>(metadata = ListDetailSceneStrategy.detailPane()) { roleScreen(it) }
+                // Provider and plugin pages open the same way.
+                entry<Destination.Providers>(metadata = ListDetailSceneStrategy.detailPane()) { providerScreen(it) }
+                entry<Destination.Provider>(metadata = ListDetailSceneStrategy.detailPane()) { providerScreen(it) }
+                entry<Destination.EditProvider>(metadata = ListDetailSceneStrategy.detailPane()) { providerScreen(it) }
+                entry<Destination.NewProvider>(metadata = ListDetailSceneStrategy.detailPane()) { providerScreen(it) }
+                entry<Destination.Plugin>(metadata = ListDetailSceneStrategy.detailPane()) { providerScreen(it) }
+                entry<Destination.UpgradePlugin>(metadata = ListDetailSceneStrategy.detailPane()) { providerScreen(it) }
+                entry<Destination.AddPlugin>(metadata = ListDetailSceneStrategy.detailPane()) { providerScreen(it) }
+                entry<Destination.Settings>(metadata = ListDetailSceneStrategy.detailPane()) { settingsScreen() }
+            },
+        )
+    }
 }
 
 /** The panes the window has room for, or the open screen alone while the list is hidden. */
@@ -406,6 +409,36 @@ private class ListPreferences(context: Context) {
 
     private companion object {
         const val HIDDEN = "hidden"
+    }
+}
+
+/**
+ * Closes the screens of [removed] agents, and says whether the one showing
+ * was deleted by someone other than this client, which [requestedDeletion] tells.
+ */
+internal fun NavBackStack<Destination>.closeRemoved(removed: Collection<String>, requestedDeletion: (String) -> Boolean): Boolean {
+    val shown = (lastOrNull() as? Destination.Agent)?.id
+    removeAll { it is Destination.Agent && it.id in removed }
+    return shown != null && shown in removed && !requestedDeletion(shown)
+}
+
+/** Opens a just-created agent in place of the new-agent page it was written on. */
+internal fun NavBackStack<Destination>.openCreated(agent: String) {
+    if (lastOrNull() == Destination.NewAgent) this[lastIndex] = Destination.Agent(agent)
+}
+
+/**
+ * Moves on from agent [id], settled or snoozed while it shows: to the next
+ * ready agent, pins first, or with none, to the list on a phone and a new
+ * agent beside the list.
+ */
+internal fun NavBackStack<Destination>.leftInbox(id: String, agents: Agents, listShowing: Boolean) {
+    if ((lastOrNull() as? Destination.Agent)?.id != id) return
+    val next = (agents.pinned() + agents.section(Inbox.PENDING)).firstOrNull { it.inbox == Inbox.PENDING && it.id != id }
+    when {
+        next != null -> show(Destination.Agent(next.id))
+        listShowing -> show(Destination.NewAgent)
+        else -> removeLastOrNull()
     }
 }
 

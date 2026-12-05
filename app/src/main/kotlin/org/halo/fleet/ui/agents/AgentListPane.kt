@@ -35,12 +35,14 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.runtime.derivedStateOf
@@ -86,6 +88,7 @@ fun AgentListPane(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
     onAgentActions: ((String) -> Unit)? = null,
+    onHideList: (() -> Unit)? = null,
 ) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -96,6 +99,7 @@ fun AgentListPane(
     val settingsFocus = remember { FocusRequester() }
     // The agent opened last, whose row takes keyboard focus on returning to the list.
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
+    val sectionFocus = remember { Section.entries.associateWith { FocusRequester() } }
     val fabExpanded by remember { derivedStateOf { !listState.canScrollBackward || listState.lastScrolledBackward } }
     Scaffold(
         modifier = modifier
@@ -107,6 +111,11 @@ fun AgentListPane(
                 title = { Text(appName, Modifier.semantics { heading() }) },
                 subtitle = { Text(serverLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 actions = {
+                    if (onHideList != null) {
+                        IconButton(onClick = onHideList) {
+                            Icon(painterResource(R.drawable.ic_left_panel_close), contentDescription = stringResource(R.string.hide_agent_list))
+                        }
+                    }
                     IconButton(onClick = onOpenSettings, modifier = Modifier.focusRequester(settingsFocus)) {
                         Icon(painterResource(R.drawable.ic_settings), contentDescription = stringResource(R.string.settings))
                     }
@@ -119,6 +128,7 @@ fun AgentListPane(
                 section = section,
                 working = content.working,
                 snoozed = content.snoozed,
+                focus = sectionFocus,
                 onChoose = { chosen ->
                     onChooseSection(chosen)
                     scope.launch { listState.scrollToItem(0) }
@@ -149,6 +159,11 @@ fun AgentListPane(
                 },
                 onLoadSettled = onLoadSettled,
                 onAgentActions = onAgentActions,
+                // A focused row that moves to a section not showing takes focus to the way there.
+                onFocusedRowLeft = { moved ->
+                    val way = if (moved == Section.Ready) section else moved
+                    if (way != Section.Ready) runCatching { sectionFocus.getValue(way).requestFocus() }
+                },
             )
         }
     }
@@ -163,8 +178,18 @@ private fun AgentLazyList(
     onOpenAgent: (String) -> Unit,
     onLoadSettled: () -> Unit,
     onAgentActions: ((String) -> Unit)?,
+    onFocusedRowLeft: (Section) -> Unit,
 ) {
     val pinnedHeading = stringResource(R.string.pinned)
+    // The row with keyboard focus. It stays known when the row leaves, to send focus after it.
+    var focusedRow by remember { mutableStateOf<String?>(null) }
+    val currentContent by rememberUpdatedState(content)
+    LaunchedEffect(content) {
+        val id = focusedRow ?: return@LaunchedEffect
+        if (content.itemIndex(id) != null) return@LaunchedEffect
+        focusedRow = null
+        content.sections[id]?.let(onFocusedRowLeft)
+    }
     val returning = remember { FocusRequester() }
     val inputMode = LocalInputModeManager.current
     // Coming back to the list with a keyboard, focus goes to the agent left.
@@ -178,7 +203,15 @@ private fun AgentLazyList(
         }
         runCatching { returning.requestFocus() }
     }
-    val rowModifier = { id: String -> if (id == returnTo) Modifier.focusRequester(returning) else Modifier }
+    val rowModifier = { id: String ->
+        (if (id == returnTo) Modifier.focusRequester(returning) else Modifier).onFocusChanged {
+            if (it.isFocused) {
+                focusedRow = id
+            } else if (focusedRow == id && currentContent.itemIndex(id) != null) {
+                focusedRow = null
+            }
+        }
+    }
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
@@ -267,7 +300,7 @@ private fun AgentListContent.itemIndex(id: String): Int? {
  * again returns to them. The buttons never move.
  */
 @Composable
-private fun SectionBar(section: Section, working: Int, snoozed: Int, onChoose: (Section) -> Unit) {
+private fun SectionBar(section: Section, working: Int, snoozed: Int, focus: Map<Section, FocusRequester>, onChoose: (Section) -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -281,7 +314,7 @@ private fun SectionBar(section: Section, working: Int, snoozed: Int, onChoose: (
             ToggleButton(
                 checked = section == choice,
                 onCheckedChange = { checked -> onChoose(if (checked) choice else Section.Ready) },
-                modifier = Modifier.weight(1f).fillMaxHeight(),
+                modifier = Modifier.weight(1f).fillMaxHeight().focusRequester(focus.getValue(choice)),
                 shapes = when (index) {
                     0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
                     sections.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()

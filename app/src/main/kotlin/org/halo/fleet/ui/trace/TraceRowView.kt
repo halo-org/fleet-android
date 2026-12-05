@@ -175,7 +175,8 @@ private fun MarkerLine(row: TraceRow, expanded: Boolean, onToggle: (String) -> U
 private fun Modifier.toggleRow(key: String, expanded: Boolean, description: String, onToggle: (String) -> Unit): Modifier {
     val action = stringResource(if (expanded) R.string.trace_collapse else R.string.trace_expand)
     val state = stringResource(if (expanded) R.string.trace_expanded else R.string.trace_collapsed)
-    return clickable(onClickLabel = action) { onToggle(key) }
+    return traceFocus(TraceTarget.Row(key))
+        .clickable(onClickLabel = action) { onToggle(key) }
         .clearAndSetSemantics {
             contentDescription = description
             stateDescription = state

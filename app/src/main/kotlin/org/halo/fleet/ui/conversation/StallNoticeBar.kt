@@ -9,11 +9,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -35,7 +40,7 @@ import org.halo.fleet.ui.stallNoticeText
  * dot. While a retry settles it stays in place and says so.
  */
 @Composable
-fun StallNoticeBar(stall: StallStatus, onRetry: () -> Unit, modifier: Modifier = Modifier) {
+fun StallNoticeBar(stall: StallStatus, onRetry: () -> Unit, modifier: Modifier = Modifier, retryFocus: FocusRequester = remember { FocusRequester() }) {
     val notice = stall.notice ?: return
     val deadline = notice.until?.let { deadlineText(it) }
     val text = stallNoticeText(LocalResources.current, notice) { deadline.orEmpty() }
@@ -49,8 +54,16 @@ fun StallNoticeBar(stall: StallStatus, onRetry: () -> Unit, modifier: Modifier =
     ) {
         // With large text, the button goes under the words rather than squeezing them.
         val stacked = LocalDensity.current.fontScale > LARGE_TEXT
+        // While a retry settles the button looks and reads as disabled, but keeps keyboard focus.
+        val colors = ButtonDefaults.filledTonalButtonColors().let {
+            if (stall.retrying) it.copy(containerColor = it.disabledContainerColor, contentColor = it.disabledContentColor) else it
+        }
         val button = @Composable {
-            FilledTonalButton(onClick = onRetry, enabled = !stall.retrying) {
+            FilledTonalButton(
+                onClick = { if (!stall.retrying) onRetry() },
+                colors = colors,
+                modifier = Modifier.focusRequester(retryFocus).semantics { if (stall.retrying) disabled() },
+            ) {
                 Text(
                     stringResource(
                         when {

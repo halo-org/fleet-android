@@ -43,6 +43,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.remember
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -100,6 +105,17 @@ fun RoleEditorScreen(isNew: Boolean, state: PageLoad<RoleEditing>, actions: Role
         editing?.title != null -> stringResource(R.string.edit_role_named, editing.title)
         else -> stringResource(R.string.edit_role)
     }
+    // Keyboard focus that a field loses as the form locks, as while saving, goes to Save, or to Load current version during a conflict.
+    val saveFocus = remember { FocusRequester() }
+    val reloadFocus = remember { FocusRequester() }
+    val formFocused = remember { BooleanArray(1) }
+    var focusLost by remember { mutableStateOf(false) }
+    LaunchedEffect(focusLost, edit, edit?.saving, edit?.deleting, edit?.conflict) {
+        if (!focusLost || edit == null) return@LaunchedEffect
+        withFrameNanos {}
+        val target = if (edit.conflict) reloadFocus else saveFocus
+        if (runCatching { target.requestFocus() }.getOrDefault(false)) focusLost = false
+    }
     Scaffold(
         modifier = modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
@@ -110,11 +126,11 @@ fun RoleEditorScreen(isNew: Boolean, state: PageLoad<RoleEditing>, actions: Role
                         Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.cancel))
                     }
                 },
-                actions = { if (edit != null) SaveButton(edit, isNew, actions.onSave) },
+                actions = { if (edit != null) SaveButton(edit, isNew, actions.onSave, Modifier.focusRequester(saveFocus)) },
                 scrollBehavior = scrollBehavior,
             )
         },
-        bottomBar = { editing?.let { StatusBar(it, actions.onReload) } },
+        bottomBar = { editing?.let { StatusBar(it, actions.onReload, reloadFocus) } },
     ) { padding ->
         if (editing == null) {
             val failed = (state as? PageLoad.Failed)?.notFound == true
@@ -125,7 +141,21 @@ fun RoleEditorScreen(isNew: Boolean, state: PageLoad<RoleEditing>, actions: Role
                 Modifier.padding(padding),
             )
         } else {
-            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .onFocusChanged {
+                        if (it.hasFocus) {
+                            formFocused[0] = true
+                            focusLost = false
+                        } else if (formFocused[0]) {
+                            formFocused[0] = false
+                            focusLost = editing.edit.locked
+                        }
+                    },
+                contentAlignment = Alignment.TopCenter,
+            ) {
                 EditorForm(editing, isNew, actions)
             }
         }
@@ -148,7 +178,7 @@ fun RoleEditorScreen(isNew: Boolean, state: PageLoad<RoleEditing>, actions: Role
 }
 
 @Composable
-private fun SaveButton(edit: RoleEdit, isNew: Boolean, onSave: () -> Unit) {
+private fun SaveButton(edit: RoleEdit, isNew: Boolean, onSave: () -> Unit, modifier: Modifier = Modifier) {
     val deleting = edit.deleting || edit.deletion != null
     val label = when {
         edit.saving -> R.string.saving
@@ -156,14 +186,14 @@ private fun SaveButton(edit: RoleEdit, isNew: Boolean, onSave: () -> Unit) {
         isNew -> R.string.create_role
         else -> R.string.save
     }
-    TextButton(onClick = onSave, enabled = !edit.conflict && !deleting && !edit.saving, modifier = Modifier.padding(end = 4.dp)) {
+    TextButton(onClick = onSave, enabled = !edit.conflict && !deleting && !edit.saving, modifier = modifier.padding(end = 4.dp)) {
         Text(stringResource(label))
     }
 }
 
 /** What the last save, reload or delete came to, kept in view above the keyboard. */
 @Composable
-private fun StatusBar(editing: RoleEditing, onReload: () -> Unit) {
+private fun StatusBar(editing: RoleEditing, onReload: () -> Unit, reloadFocus: FocusRequester) {
     val message = editing.message ?: return
     Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
         Column(
@@ -176,7 +206,7 @@ private fun StatusBar(editing: RoleEditing, onReload: () -> Unit) {
         ) {
             Text(message, style = MaterialTheme.typography.bodyMedium)
             if (editing.edit.conflict) {
-                TextButton(onClick = onReload, enabled = !editing.edit.saving) {
+                TextButton(onClick = onReload, enabled = !editing.edit.saving, modifier = Modifier.focusRequester(reloadFocus)) {
                     Text(stringResource(R.string.load_current_version))
                 }
             }

@@ -32,7 +32,9 @@ enum class OlderHistory { None, Available, Loading, Failed }
  * in view, which places the reader in the other view, chat or Trace, when
  * [key] is not there. [oldest] is the oldest cursor loaded, or `0` when
  * everything was. [trace] and [expanded] say whether Trace showed and which
- * of its rows were open.
+ * of its rows were open. [focusAgent] is the agent link that had keyboard
+ * focus, in the running list when [focusRunning], and [focusRow] gives
+ * focus to the row at [key], as for a call opened from its subagent.
  */
 @Immutable
 data class ReadingPosition(
@@ -43,6 +45,9 @@ data class ReadingPosition(
     val cursor: String? = null,
     val trace: Boolean = false,
     val expanded: Set<String> = emptySet(),
+    val focusAgent: String? = null,
+    val focusRunning: Boolean = false,
+    val focusRow: Boolean = false,
 )
 
 /**
