@@ -40,7 +40,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LoadingIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SmallFloatingActionButton
@@ -77,6 +76,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
@@ -146,8 +146,8 @@ internal fun ChatList(
     onLeave: (ReadingPosition) -> Unit,
     modifier: Modifier = Modifier,
     // It captures nothing: a composable lambda that did would recompose every item whenever the chat does.
-    itemContent: @Composable LazyItemScope.(item: ChatItem, images: BlobImages, rise: Boolean, onOpenImage: (String) -> Unit) -> Unit =
-        { item, images, rise, onOpenImage -> ChatItemView(item, images, onOpenImage, Modifier.riseIn(rise)) },
+    itemContent: @Composable LazyItemScope.(item: ChatItem, images: BlobImages, rise: Boolean, latest: Boolean, onOpenImage: (String) -> Unit) -> Unit =
+        { item, images, rise, latest, onOpenImage -> ChatItemView(item, images, onOpenImage, Modifier.riseIn(rise), latest) },
 ) {
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -169,6 +169,8 @@ internal fun ChatList(
     val pending = chat.pending
     val status = chat.status
     val rising = chat.rising
+    // Only the newest finished reply shows its actions; the others keep them behind a long-press.
+    val latestReply = remember(history) { history.lastOrNull { it is ChatItem.AgentReply }?.key }
 
     // The first layout already shows where the reader left off, or the end.
     val restore = remember { chat.restore?.takeUnless { it.end } }
@@ -231,20 +233,21 @@ internal fun ChatList(
                     top = 8.dp,
                     bottom = 24.dp + insets.bottom(),
                 ),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                // In sp, like the space inside replies, so messages stay further apart than paragraphs.
+                verticalArrangement = Arrangement.spacedBy(with(density) { MESSAGE_GAP.toDp() }),
             ) {
                 // Messages swap in for the reply in progress and the steering they were, so
                 // they neither fade nor move; those that arrive live rise into place instead.
                 items(history, key = { it.key }, contentType = { it.contentType }) { item ->
-                    itemContent(item, images, item.key in rising) { viewing = it }
+                    itemContent(item, images, item.key in rising, item.key == latestReply) { viewing = it }
                 }
                 if (showPreview) {
                     item(key = ChatItem.PREVIEW, contentType = REPLY) {
-                        chat.preview?.let { ChatItemView(it, images, onOpenImage = {}, Modifier.itemMotion(this, move = false, fadeOut = false)) }
+                        chat.preview?.let { ChatItemView(it, images, onOpenImage = {}, Modifier.itemMotion(this, move = false, fadeOut = false), latest = true) }
                     }
                 }
                 items(pending, key = { it.key }, contentType = { it.contentType }) { item ->
-                    itemContent(item, images, item.key in rising) { viewing = it }
+                    itemContent(item, images, item.key in rising, false) { viewing = it }
                 }
                 status.indicator?.let { indicator ->
                     item(key = INDICATOR, contentType = INDICATOR) { WorkingIndicator(indicator, Modifier.itemMotion(this, move = false, fadeOut = false)) }
@@ -286,12 +289,12 @@ private fun List<ChatItem>.indexOfPosition(position: ReadingPosition): Int? {
         .takeIf { it >= 0 }
 }
 
-/** One message or marker. */
+/** One message or marker. The [latest] reply shows its actions. */
 @Composable
-internal fun ChatItemView(item: ChatItem, images: BlobImages, onOpenImage: (String) -> Unit, modifier: Modifier = Modifier) {
+internal fun ChatItemView(item: ChatItem, images: BlobImages, onOpenImage: (String) -> Unit, modifier: Modifier = Modifier, latest: Boolean = false) {
     when (item) {
         is ChatItem.UserMessage -> UserMessage(item, images, onOpenImage, modifier)
-        is ChatItem.AgentReply -> AgentReply(item, modifier)
+        is ChatItem.AgentReply -> AgentReply(item, latest, modifier)
         is ChatItem.ToolImages -> ToolImages(item, images, onOpenImage, modifier)
         is ChatItem.Marker -> Marker(item.kind, modifier)
     }
@@ -332,16 +335,16 @@ private fun UserMessage(message: ChatItem.UserMessage, images: BlobImages, onOpe
 }
 
 @Composable
-private fun AgentReply(reply: ChatItem.AgentReply, modifier: Modifier) {
+private fun AgentReply(reply: ChatItem.AgentReply, latest: Boolean, modifier: Modifier) {
     val label = stringResource(if (reply.streaming) R.string.agent_response_in_progress else R.string.agent_response)
     Column(modifier.fillMaxWidth().semantics { contentDescription = label }) {
-        SelectionContainer { MarkdownBlocks(reply.blocks) }
-        // A quiet row of actions under the reply, its first glyph in line with the text. A
-        // reply in progress keeps its place, so the finished reply that replaces it does not jump.
+        ReplyActions(reply) { MarkdownBlocks(reply.blocks) }
+        // The latest reply has a quiet row of actions under it, its first glyph in line with the text.
+        // A reply in progress keeps that room, so the finished reply that replaces it does not jump.
         val text = reply.copyText
         if (text == null) {
             Spacer(Modifier.height(ACTIONS_HEIGHT))
-        } else {
+        } else if (latest) {
             Row(Modifier.height(ACTIONS_HEIGHT).offset(x = -CopyGlyphInset), verticalAlignment = Alignment.CenterVertically) {
                 CopyButton({ text }, stringResource(R.string.copy_response))
             }
@@ -354,7 +357,7 @@ private fun ToolImages(item: ChatItem.ToolImages, images: BlobImages, onOpenImag
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             stringResource(R.string.tool_images),
-            style = MaterialTheme.typography.labelLarge,
+            style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -363,28 +366,15 @@ private fun ToolImages(item: ChatItem.ToolImages, images: BlobImages, onOpenImag
     }
 }
 
+/** A turn that ended early or a compaction, as a quiet line of its own in the middle. */
 @Composable
 private fun Marker(kind: MarkerKind, modifier: Modifier) {
-    Row(modifier.fillMaxWidth().heightIn(min = STATUS_HEIGHT), verticalAlignment = Alignment.CenterVertically) {
-        HorizontalDivider(Modifier.weight(1f), color = MaterialTheme.colorScheme.outlineVariant)
-        Row(
-            Modifier.padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Icon(
-                painterResource(if (kind == MarkerKind.Compacted) R.drawable.ic_compress else R.drawable.ic_stop),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(14.dp),
-            )
-            Text(
-                stringResource(if (kind == MarkerKind.Compacted) R.string.context_compacted else R.string.interrupted),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        HorizontalDivider(Modifier.weight(1f), color = MaterialTheme.colorScheme.outlineVariant)
+    Box(modifier.fillMaxWidth().heightIn(min = STATUS_HEIGHT), contentAlignment = Alignment.Center) {
+        Text(
+            stringResource(if (kind == MarkerKind.Compacted) R.string.context_compacted else R.string.interrupted),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -518,6 +508,7 @@ private const val EMPTY_HEIGHT = 0.8f
 private const val OLDER_AHEAD = 3
 private val STATUS_HEIGHT = 32.dp
 private val ACTIONS_HEIGHT = 48.dp
+private val MESSAGE_GAP = 24.sp
 private val STATUS_MARK = 28.dp
 private val UserBubble = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomEnd = 8.dp, bottomStart = 24.dp)
 

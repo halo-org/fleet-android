@@ -1,17 +1,14 @@
 package org.halo.fleet.ui.conversation
 
-import android.content.ClipData
 import androidx.compose.animation.Crossfade
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -38,7 +35,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -52,6 +48,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -59,12 +56,12 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.halo.fleet.R
@@ -72,27 +69,67 @@ import org.halo.fleet.R
 /** Draws parsed Markdown. Links open through the screen's [androidx.compose.ui.platform.LocalUriHandler]. */
 @Composable
 fun MarkdownBlocks(blocks: List<MarkdownBlock>, modifier: Modifier = Modifier) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        for (block in blocks) MarkdownBlockView(block)
+    BlockColumn(blocks, inItem = false, depth = 0, modifier)
+}
+
+/** [blocks] spaced by [MarkdownRhythm], with nothing above the first or below the last. */
+@Composable
+private fun BlockColumn(blocks: List<MarkdownBlock>, inItem: Boolean, depth: Int, modifier: Modifier = Modifier) {
+    val density = LocalDensity.current
+    Column(modifier) {
+        blocks.forEachIndexed { index, block ->
+            val space = MarkdownRhythm.between(blocks.getOrNull(index - 1), block, inItem)
+            MarkdownBlockView(block, depth, if (space.value > 0f) Modifier.padding(top = with(density) { space.toDp() }) else Modifier)
+        }
     }
 }
 
+/**
+ * The one spacing scale for rendered Markdown: paragraphs a line's gap
+ * apart, headings closer to what they head than to what came before, list
+ * items close together, and blocks with their own shape a little further
+ * from their neighbours. It is in sp, so it grows with the text.
+ */
+internal object MarkdownRhythm {
+    val Paragraph = 12.sp
+    val Block = 16.sp
+    val Item = 6.sp
+    val BelowHeading = 8.sp
+
+    fun aboveHeading(level: Int): TextUnit = when (level) {
+        1 -> 24.sp
+        2 -> 20.sp
+        else -> 16.sp
+    }
+
+    /** The space above [block] after [previous], or none when it comes first. */
+    fun between(previous: MarkdownBlock?, block: MarkdownBlock, inItem: Boolean): TextUnit = when {
+        previous == null -> 0.sp
+        block is MarkdownBlock.Heading -> aboveHeading(block.level)
+        previous is MarkdownBlock.Heading -> BelowHeading
+        inItem -> Item
+        block.standsApart || previous.standsApart -> Block
+        else -> Paragraph
+    }
+
+    private val MarkdownBlock.standsApart: Boolean
+        get() = this is MarkdownBlock.Code || this is MarkdownBlock.Table || this is MarkdownBlock.Quote || this == MarkdownBlock.Rule
+}
+
 @Composable
-private fun MarkdownBlockView(block: MarkdownBlock) {
+private fun MarkdownBlockView(block: MarkdownBlock, depth: Int, modifier: Modifier) {
     when (block) {
-        is MarkdownBlock.Paragraph -> MarkdownText(block.text, bodyStyle())
-        is MarkdownBlock.Heading -> MarkdownText(
-            block.text,
-            headingStyle(block.level),
-            Modifier.padding(top = 8.dp).semantics { heading() },
-        )
-        is MarkdownBlock.Code -> CodeBlock(block.code, block.language)
+        is MarkdownBlock.Paragraph -> MarkdownText(block.text, bodyStyle(), modifier)
+        is MarkdownBlock.Heading -> MarkdownText(block.text, headingStyle(block.level), modifier.semantics { heading() })
+        is MarkdownBlock.Code -> CodeBlock(block.code, block.language, modifier)
         is MarkdownBlock.Quote -> {
-            val bar = MaterialTheme.colorScheme.primary
+            val bar = MaterialTheme.colorScheme.outlineVariant
             CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant) {
-                MarkdownBlocks(
+                BlockColumn(
                     block.blocks,
-                    Modifier
+                    inItem = false,
+                    depth = depth,
+                    modifier = modifier
                         .drawBehind {
                             val width = QUOTE_BAR.toPx()
                             drawRoundRect(bar, size = Size(width, size.height), cornerRadius = CornerRadius(width / 2))
@@ -101,23 +138,22 @@ private fun MarkdownBlockView(block: MarkdownBlock) {
                 )
             }
         }
-        is MarkdownBlock.Items -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            block.items.forEachIndexed { index, item -> ListItemView(item, block.start?.let { "${it + index}." }) }
-        }
-        is MarkdownBlock.Table -> TableView(block)
-        MarkdownBlock.Rule -> HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
+        is MarkdownBlock.Items -> ItemList(block, depth, modifier)
+        is MarkdownBlock.Table -> TableView(block, modifier)
+        MarkdownBlock.Rule -> HorizontalDivider(modifier, color = MaterialTheme.colorScheme.outlineVariant)
         // A tag that marks a part of a prompt is set apart from the prose it marks.
         is MarkdownBlock.Tag -> Text(
             block.text,
+            modifier,
             style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace, letterSpacing = 0.sp),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
 
-/** Prose, with room between its lines for reading at length. */
+/** Prose, at one and a half times its size between lines for reading at length. */
 @Composable
-private fun bodyStyle(): TextStyle = MaterialTheme.typography.bodyLarge.copy(lineHeight = 26.sp)
+private fun bodyStyle(): TextStyle = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp)
 
 @Composable
 private fun headingStyle(level: Int): TextStyle = when (level) {
@@ -127,22 +163,55 @@ private fun headingStyle(level: Int): TextStyle = when (level) {
     else -> MaterialTheme.typography.titleSmall
 }
 
+/**
+ * A list whose markers share one column as wide as its widest marker, so
+ * the items' text lines up. Nested lists indent by that column, and their
+ * bullets change shape with depth.
+ */
 @Composable
-private fun ListItemView(item: MarkdownBlock.Item, number: String?) {
-    Row {
-        Box(Modifier.widthIn(min = 24.dp).padding(end = 8.dp), contentAlignment = Alignment.TopEnd) {
+private fun ItemList(list: MarkdownBlock.Items, depth: Int, modifier: Modifier) {
+    val style = bodyStyle()
+    val markers = remember(list) { list.items.indices.map { index -> list.start?.let { "${it + index}." } } }
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val tasks = list.items.any { it.checked != null }
+    val widest = remember(markers, style, density, tasks) {
+        with(density) {
+            val text = markers.maxOf { measurer.measure(it ?: BULLETS[0], style).size.width }.toDp()
+            if (tasks) maxOf(text, CHECK_BOX.toDp()) else text
+        }
+    }
+    val column = maxOf(widest, MARKER_MIN_WIDTH) + MARKER_GAP
+    val bullet = BULLETS[depth % BULLETS.size]
+    Column(modifier) {
+        list.items.forEachIndexed { index, item ->
+            ListItemView(
+                item,
+                marker = markers[index] ?: bullet,
+                column = column,
+                depth = depth,
+                modifier = if (index > 0) Modifier.padding(top = with(density) { MarkdownRhythm.Item.toDp() }) else Modifier,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ListItemView(item: MarkdownBlock.Item, marker: String, column: Dp, depth: Int, modifier: Modifier) {
+    Row(modifier) {
+        Box(Modifier.width(column).padding(end = MARKER_GAP), contentAlignment = Alignment.TopEnd) {
             when {
                 item.checked != null -> Icon(
                     painterResource(if (item.checked) R.drawable.ic_check_box else R.drawable.ic_check_box_outline_blank),
                     contentDescription = stringResource(if (item.checked) R.string.task_done else R.string.task_not_done),
-                    // Sized in sp, so the box grows with the text.
-                    modifier = Modifier.padding(top = 3.dp).size(with(LocalDensity.current) { 20.sp.toDp() }),
+                    // Sized in sp, so the box grows with the text, and centred on the first line.
+                    modifier = Modifier.padding(top = with(LocalDensity.current) { 2.sp.toDp() }).size(with(LocalDensity.current) { CHECK_BOX.toDp() }),
                     tint = if (item.checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                else -> Text(number ?: "•", style = bodyStyle(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                else -> Text(marker, style = bodyStyle(), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             }
         }
-        MarkdownBlocks(item.blocks, Modifier.weight(1f))
+        BlockColumn(item.blocks, inItem = true, depth = depth + 1, Modifier.weight(1f))
     }
 }
 
@@ -213,9 +282,9 @@ private fun styled(text: AnnotatedString, link: Color): AnnotatedString {
  * a small header with its language, if given, and **Copy code**.
  */
 @Composable
-private fun CodeBlock(code: String, language: String?) {
+private fun CodeBlock(code: String, language: String?, modifier: Modifier) {
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
@@ -245,17 +314,17 @@ private fun CodeBlock(code: String, language: String?) {
 }
 
 /**
- * A table in a rounded container whose columns line up, with a line between
+ * A table on a rounded surface whose columns line up, with a line between
  * rows. It scrolls sideways inside the container when wider than the message.
  */
 @Composable
-private fun TableView(table: MarkdownBlock.Table) {
+private fun TableView(table: MarkdownBlock.Table, modifier: Modifier) {
     val line = MaterialTheme.colorScheme.outlineVariant
     val header = MaterialTheme.colorScheme.surfaceContainerHigh
     Surface(
+        modifier = modifier,
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, line),
     ) {
         Box(Modifier.horizontalScroll(rememberScrollState())) {
             Layout(
@@ -345,14 +414,7 @@ fun CopyButton(text: () -> String, label: String, modifier: Modifier = Modifier,
     IconButton(
         onClick = {
             scope.launch {
-                try {
-                    clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(label, text())))
-                    copied = true
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    unavailable = true
-                }
+                if (clipboard.copy(label, text())) copied = true else unavailable = true
             }
         },
         modifier = modifier,
@@ -375,5 +437,9 @@ val CopyIconSize = 18.dp
 val CopyGlyphInset = (48.dp - CopyIconSize) / 2
 
 private val MAX_CELL_WIDTH = 280.dp
+private val MARKER_MIN_WIDTH = 12.dp
+private val MARKER_GAP = 8.dp
+private val CHECK_BOX = 20.sp
+private val BULLETS = listOf("•", "◦", "▪")
 private val QUOTE_BAR = 4.dp
 private const val COPIED_MILLIS = 1_500L
