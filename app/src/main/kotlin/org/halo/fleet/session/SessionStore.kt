@@ -38,9 +38,10 @@ class SessionStore(private val context: Context, private val cipher: TokenCipher
         mutableState.value = SessionState.SignedIn(session)
     }
 
+    /** Signs out, forgetting the token. The address stays for the sign-in form. */
     suspend fun clear() = write {
-        preferences.edit(commit = true) { clear() }
-        mutableState.value = SessionState.SignedOut()
+        preferences.edit(commit = true) { remove(TOKEN) }
+        mutableState.value = SessionState.SignedOut(server())
     }
 
     /**

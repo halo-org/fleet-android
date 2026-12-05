@@ -8,19 +8,26 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
+/** Seals the admin token for storage, and opens it again. */
+interface TokenCipher {
+    fun encrypt(plaintext: ByteArray): ByteArray
+
+    fun decrypt(sealed: ByteArray): ByteArray
+}
+
 /**
  * Encrypts secrets with an AES-GCM key held by Android Keystore, so the key
  * never leaves secure hardware and is lost with the app's data.
  */
-class TokenCipher(private val alias: String = "session_token") {
+class KeystoreTokenCipher(private val alias: String = "session_token") : TokenCipher {
 
-    fun encrypt(plaintext: ByteArray): ByteArray {
+    override fun encrypt(plaintext: ByteArray): ByteArray {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, key())
         return cipher.iv + cipher.doFinal(plaintext)
     }
 
-    fun decrypt(sealed: ByteArray): ByteArray {
+    override fun decrypt(sealed: ByteArray): ByteArray {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         val iv = GCMParameterSpec(TAG_BITS, sealed, 0, IV_BYTES)
         cipher.init(Cipher.DECRYPT_MODE, key(), iv)

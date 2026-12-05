@@ -27,12 +27,12 @@ import org.halo.fleet.notifications.UnifiedPush
 import org.halo.fleet.notifications.deviceLabel
 import org.halo.fleet.ui.Shortcut
 import org.halo.fleet.ui.openWebPage
+import org.halo.fleet.ui.composer.draftFile
 import org.halo.fleet.session.Session
 import org.halo.fleet.session.SessionState
 import org.halo.fleet.session.SessionStore
-import org.halo.fleet.session.TokenCipher
+import org.halo.fleet.session.KeystoreTokenCipher
 import java.io.File
-import java.security.MessageDigest
 import kotlin.time.Duration.Companion.seconds
 
 /** The app's long-lived objects, created once per process. */
@@ -40,7 +40,7 @@ class AppContainer(private val application: Application) {
 
     private val scope = CoroutineScope(SupervisorJob())
 
-    val sessions = SessionStore(application, TokenCipher())
+    val sessions = SessionStore(application, KeystoreTokenCipher())
 
     val network = DefaultNetwork(application, scope)
 
@@ -123,11 +123,12 @@ class AppContainer(private val application: Application) {
     fun signedIn(session: Session): SignedInSession {
         signedIn?.takeIf { it.session === session }?.let { return it }
         signedIn?.close()
+        val drafts = draftFile(File(application.filesDir, "drafts"), session.server)
         return SignedInSession(
             session,
             api,
             network,
-            draftFile(session),
+            drafts,
             notifications,
             device,
             openWebPage = application::openWebPage,
@@ -166,13 +167,6 @@ class AppContainer(private val application: Application) {
     }
 
     private fun currentSession(): Session? = (sessions.state.value as? SessionState.SignedIn)?.session
-
-    /** Drafts belong to the server they were written for, and stay when signing out. */
-    private fun draftFile(session: Session): File {
-        val digest = MessageDigest.getInstance("SHA-256").digest(session.server.toString().encodeToByteArray())
-        val name = digest.take(16).joinToString("") { "%02x".format(it) }
-        return File(File(application.filesDir, "drafts"), "$name.json")
-    }
 
     private companion object {
         val SIGN_OUT_TIMEOUT = 10.seconds

@@ -14,9 +14,11 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import org.halo.fleet.api.WriteOperation
 import org.halo.fleet.api.isBlobId
+import org.halo.fleet.session.ServerAddress
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
+import java.security.MessageDigest
 import java.nio.file.StandardCopyOption
 
 /** An uploaded image kept with a draft: a reference to Fleet's copy, never its bytes. */
@@ -54,6 +56,16 @@ data class SavedDrafts(
     val images: Map<String, List<ImageRef>> = emptyMap(),
     val unconfirmed: UnconfirmedSend? = null,
 )
+
+/**
+ * The file in [directory] that keeps the drafts written for [server]. Drafts
+ * belong to their server rather than to a sign-in, so signing out leaves
+ * them, and signing in to the same server again finds them.
+ */
+fun draftFile(directory: File, server: ServerAddress): File {
+    val digest = MessageDigest.getInstance("SHA-256").digest(server.toString().encodeToByteArray())
+    return File(directory, digest.take(16).joinToString("") { "%02x".format(it) } + ".json")
+}
 
 /** The draft key of the new-agent page. Agent IDs are digits, so it cannot clash. */
 const val NEW_AGENT = "new"
