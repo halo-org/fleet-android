@@ -35,6 +35,7 @@ data class AgentRowModel(
     val interrupting: Boolean = false,
     /** Whether its state differs from the section it is listed in, or it is stalled, so its dot is worth showing. */
     val marked: Boolean = true,
+    val pinned: Boolean = false,
 )
 
 /** What an empty list says. */
@@ -74,7 +75,7 @@ fun agentListContent(
     val none = agents.all.none { it.parent == null }
     val pinned = agents.pinned()
     val listed = agents.section(section.inbox, stalled)
-    fun row(agent: AgentSummary) = AgentRowModel(
+    fun row(agent: AgentSummary, pinned: Boolean = false) = AgentRowModel(
         id = agent.id,
         title = agentTitle(agent, roleTitles.roleTitle(agent.role)),
         roleTitle = roleTitles.roleTitle(agent.role),
@@ -84,6 +85,7 @@ fun agentListContent(
         waitingUntil = agent.deadline,
         interrupting = agent.interruptPending,
         marked = agent.id in stalled || agent.inbox != section.inbox,
+        pinned = pinned,
     )
     val empty = when (section) {
         // Nothing is said beside pins, or until it is known which agents there are,
@@ -105,7 +107,7 @@ fun agentListContent(
     val settledWanted = section == Section.Settled ||
         (section == Section.Ready && state.complete && none && !state.settled.loaded)
     return AgentListContent(
-        pinned = if (section == Section.Ready) pinned.map(::row) else emptyList(),
+        pinned = if (section == Section.Ready) pinned.map { row(it, pinned = true) } else emptyList(),
         agents = listed.map(::row),
         empty = empty.takeIf { listed.isEmpty() },
         working = if (section == Section.Working) listed.size else agents.section(Inbox.BUSY, stalled).size,

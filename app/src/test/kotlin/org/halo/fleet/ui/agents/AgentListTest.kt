@@ -5,6 +5,10 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -18,7 +22,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** How the agent list recomposes its rows. */
+/** How the agent list shows and recomposes its rows. */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w400dp-h800dp")
 class AgentListTest {
@@ -29,8 +33,8 @@ class AgentListTest {
     private fun row(id: String, title: String = "Agent $id", inbox: String = Inbox.PENDING) =
         AgentRowModel(id = id, title = title, roleTitle = "Assistant", inbox = inbox, time = 0L)
 
-    private fun listing(rows: List<AgentRowModel>) = AgentListContent(
-        pinned = emptyList(),
+    private fun listing(rows: List<AgentRowModel>, pinned: List<AgentRowModel> = emptyList()) = AgentListContent(
+        pinned = pinned,
         agents = rows,
         empty = null,
         working = 0,
@@ -82,5 +86,28 @@ class AgentListTest {
         assertEquals(1, counts["6"])
         assertEquals(settled.getValue("3") + 1, counts["3"])
         assertEquals(settled - "3", counts - "3" - "6")
+    }
+
+    @Test
+    fun `pinned rows say so without a heading`() {
+        compose.setContent {
+            FleetTheme(lightColorScheme()) {
+                AgentLazyList(
+                    content = listing(listOf(row("2")), pinned = listOf(row("1").copy(pinned = true))),
+                    openAgent = null,
+                    returnTo = null,
+                    listState = rememberLazyListState(),
+                    bottom = 0.dp,
+                    onOpenAgent = {},
+                    onLoadSettled = {},
+                    onAgentActions = null,
+                    onFocusedRowLeft = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText("Agent 1").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Ready, pinned"))
+        compose.onNodeWithText("Agent 2").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Ready"))
+        compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).assertCountEquals(0)
     }
 }

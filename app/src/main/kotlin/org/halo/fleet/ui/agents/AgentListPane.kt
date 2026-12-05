@@ -2,6 +2,7 @@ package org.halo.fleet.ui.agents
 
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.unit.Density
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -16,11 +17,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.ZeroCornerSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -55,6 +58,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
@@ -238,19 +243,23 @@ internal fun AgentLazyList(
         // Room below the last row for the floating toolbar.
         contentPadding = PaddingValues(top = LIST_TOP, bottom = bottom),
     ) {
-        if (content.pinned.isNotEmpty()) {
-            item(key = PINNED_HEADING, contentType = PINNED_HEADING) { PinnedHeading(Modifier.itemMotion(this)) }
-        }
-        items(content.pinned, key = { it.id }, contentType = { AGENT }) { row ->
+        itemsIndexed(content.pinned, key = { _, row -> row.id }, contentType = { _, _ -> AGENT }) { index, row ->
             val tracking = remember(row.id, returnTo) { rowModifier(row.id) }
-            rowContent(row, row.id == openAgent, { onOpenAgent(row.id) }, Modifier.itemMotion(this).then(tracking), onAgentActions?.let { { it(row.id) } })
+            val group = Modifier.background(MaterialTheme.colorScheme.surfaceContainer, pinnedShape(index, content.pinned.size))
+            rowContent(
+                row,
+                row.id == openAgent,
+                { onOpenAgent(row.id) },
+                Modifier.itemMotion(this).then(tracking).padding(horizontal = 8.dp).then(group),
+                onAgentActions?.let { { it(row.id) } },
+            )
         }
         if (content.pinned.isNotEmpty()) {
             item(key = PINNED_GAP, contentType = PINNED_GAP) { Spacer(Modifier.itemMotion(this).height(12.dp)) }
         }
         items(content.agents, key = { it.id }, contentType = { AGENT }) { row ->
             val tracking = remember(row.id, returnTo) { rowModifier(row.id) }
-            rowContent(row, row.id == openAgent, { onOpenAgent(row.id) }, Modifier.itemMotion(this).then(tracking), onAgentActions?.let { { it(row.id) } })
+            rowContent(row, row.id == openAgent, { onOpenAgent(row.id) }, Modifier.itemMotion(this).then(tracking).padding(horizontal = 8.dp), onAgentActions?.let { { it(row.id) } })
         }
         content.empty?.let { empty ->
             item(key = EMPTY, contentType = EMPTY) {
@@ -290,18 +299,21 @@ internal fun AgentLazyList(
     }
 }
 
-/** “Pinned”, small above the pinned rows. */
+/**
+ * The pinned row at [index] of [count] as a piece of one tonal group, each row
+ * its own item so that rows still move in and out of it.
+ */
 @Composable
-private fun PinnedHeading(modifier: Modifier) {
-    Text(
-        stringResource(R.string.pinned),
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 4.dp)
-            .semantics { heading() },
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+private fun pinnedShape(index: Int, count: Int): Shape {
+    val outer = MaterialTheme.shapes.extraLarge
+    val first = index == 0
+    val last = index == count - 1
+    return when {
+        first && last -> outer
+        first -> outer.copy(bottomStart = ZeroCornerSize, bottomEnd = ZeroCornerSize)
+        last -> outer.copy(topStart = ZeroCornerSize, topEnd = ZeroCornerSize)
+        else -> RectangleShape
+    }
 }
 
 @Composable
@@ -314,13 +326,13 @@ private fun EmptyLine(empty: EmptyText, modifier: Modifier) {
     )
 }
 
-/** Where the row of agent [id] is among the list's items: below the pinned heading, or below the pinned rows and the gap after them. */
+/** Where the row of agent [id] is among the list's items: among the pinned rows, or below them and the gap after them. */
 private fun AgentListContent.itemIndex(id: String): Int? {
     val pinnedRow = pinned.indexOfFirst { it.id == id }
-    if (pinnedRow >= 0) return 1 + pinnedRow
+    if (pinnedRow >= 0) return pinnedRow
     val row = agents.indexOfFirst { it.id == id }
     if (row < 0) return null
-    return row + if (pinned.isEmpty()) 0 else pinned.size + 2
+    return row + if (pinned.isEmpty()) 0 else pinned.size + 1
 }
 
 /**
@@ -480,7 +492,6 @@ private val COMPACT_SECTION_WIDTH = 56.dp
 /** The floating toolbar's height, with names under icons, and the space around it. */
 private val TOOLBAR_ROOM = 72.dp + 32.dp
 private const val AGENT = "agent"
-private const val PINNED_HEADING = "pinned-heading"
 private const val PINNED_GAP = "pinned-gap"
 private const val EMPTY = "empty"
 private const val SETTLED_FAILED = "settled-failed"

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -26,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -40,8 +42,9 @@ import org.halo.fleet.sync.Inbox
 /**
  * An agent's title and how long it has been in its state, over its role, or
  * what needs noticing in the role's place. A dot marks a state that differs
- * from the section's, such as a pinned agent at work or a stalled one. A long-press opens the
- * agent's actions.
+ * from the section's, such as a pinned agent at work or a stalled one, and a
+ * pin before the time marks a pinned agent. A long-press opens the agent's
+ * actions.
  */
 @Composable
 fun AgentRow(
@@ -51,7 +54,7 @@ fun AgentRow(
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
 ) {
-    val state = stringResource(
+    val inboxState = stringResource(
         when {
             row.stalled -> R.string.agent_stalled
             row.inbox == Inbox.BUSY -> R.string.section_working
@@ -60,10 +63,10 @@ fun AgentRow(
             else -> R.string.section_ready
         },
     )
+    val state = if (row.pinned) stringResource(R.string.inbox_status_pinned, inboxState) else inboxState
     Column(
         modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp)
             .clip(MaterialTheme.shapes.extraLarge)
             .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
             .combinedClickable(
@@ -91,13 +94,21 @@ fun AgentRow(
                 overflow = TextOverflow.Ellipsis,
             )
             val full = fullDateTime(row.time)
-            Text(
-                relativeTimeText(row.time),
-                modifier = Modifier.alignByBaseline().clearAndSetSemantics { contentDescription = full },
-                style = MaterialTheme.typography.labelMedium,
-                color = supporting,
-                maxLines = 1,
-            )
+            Row(
+                Modifier.alignByBaseline().clearAndSetSemantics { contentDescription = full },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (row.pinned) {
+                    Icon(painterResource(R.drawable.ic_push_pin_filled), contentDescription = null, modifier = Modifier.size(14.dp), tint = supporting)
+                }
+                Text(
+                    relativeTimeText(row.time),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = supporting,
+                    maxLines = 1,
+                )
+            }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (row.marked) StateDot(row)

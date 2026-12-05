@@ -105,6 +105,13 @@ class ScreenshotTest(private val appearance: Appearance) {
     fun agentList() = captureAgents("agent_list")
 
     @Test
+    fun agentListOnePinned() {
+        val agents = SampleAgents.all.map { if (it.pinned == 2L) it.copy(pinned = null) else it }
+        val pinned = agents.first { it.pinned != null }.id
+        captureAgents("agent_list_one_pinned", agents = agents, open = Destination.Agent(pinned).takeIf { appearance.wide })
+    }
+
+    @Test
     fun agentListWorking() = captureAgents("agent_list_working", section = Section.Working)
 
     @Test

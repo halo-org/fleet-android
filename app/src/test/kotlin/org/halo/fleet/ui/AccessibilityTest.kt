@@ -137,7 +137,7 @@ class AccessibilityTest {
         assertControlsLabelled()
         assertTrue(compose.onAllNodesWithContentDescription("Your message").fetchSemanticsNodes().isNotEmpty())
         assertEquals(1, compose.onAllNodesWithContentDescription("Agent response in progress").fetchSemanticsNodes().size)
-        assertTrue(headings().containsAll(listOf("Agents", "Pinned")))
+        assertTrue(headings().contains("Agents"))
         assertTrue(paneTitles().containsAll(listOf("Agents", "Summarize customer feedback from the last three sprint reviews")))
     }
 
