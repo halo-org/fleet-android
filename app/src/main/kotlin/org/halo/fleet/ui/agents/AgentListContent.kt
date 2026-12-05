@@ -33,6 +33,8 @@ data class AgentRowModel(
     /** When the agent's own stall ends by itself, if it does. */
     val waitingUntil: Long? = null,
     val interrupting: Boolean = false,
+    /** Whether its state differs from the section it is listed in, or it is stalled, so its dot is worth showing. */
+    val marked: Boolean = true,
 )
 
 /** What an empty list says. */
@@ -81,6 +83,7 @@ fun agentListContent(
         stalled = agent.id in stalled,
         waitingUntil = agent.deadline,
         interrupting = agent.interruptPending,
+        marked = agent.id in stalled || agent.inbox != section.inbox,
     )
     val empty = when (section) {
         // Nothing is said beside pins, or until it is known which agents there are,

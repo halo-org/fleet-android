@@ -38,8 +38,9 @@ import org.halo.fleet.R
 import org.halo.fleet.sync.Inbox
 
 /**
- * An agent's title and how long it has been in its state, over its state and
- * role, or what needs noticing in the role's place. A long-press opens the
+ * An agent's title and how long it has been in its state, over its role, or
+ * what needs noticing in the role's place. A dot marks a state that differs
+ * from the section's, such as a pinned agent at work or a stalled one. A long-press opens the
  * agent's actions.
  */
 @Composable
@@ -99,7 +100,7 @@ fun AgentRow(
             )
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            StateDot(row)
+            if (row.marked) StateDot(row)
             Text(
                 when {
                     row.stalled -> stringResource(R.string.agent_stalled)

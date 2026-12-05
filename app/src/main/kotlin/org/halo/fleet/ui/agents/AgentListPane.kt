@@ -293,22 +293,15 @@ internal fun AgentLazyList(
 /** “Pinned”, small above the pinned rows. */
 @Composable
 private fun PinnedHeading(modifier: Modifier) {
-    Row(
-        modifier
+    Text(
+        stringResource(R.string.pinned),
+        modifier = modifier
             .fillMaxWidth()
             .padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 4.dp)
-            .semantics(mergeDescendants = true) { heading() },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Icon(
-            painterResource(R.drawable.ic_push_pin),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(14.dp),
-        )
-        Text(stringResource(R.string.pinned), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
+            .semantics { heading() },
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 @Composable

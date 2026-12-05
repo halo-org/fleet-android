@@ -31,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -125,21 +126,22 @@ fun ConnectionPill(
 @Composable
 private fun Pill(state: ConnectionPillState, onRetry: () -> Unit, onRetryFocused: (Boolean) -> Unit) {
     val quiet = state.problem == Connectivity.Problem.Connecting || state.problem == Connectivity.Problem.Reconnecting
+    // Connecting and reconnecting usually pass by themselves, so they are a quiet line rather than a pill.
     Surface(
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = if (quiet) 0.dp else 4.dp),
         shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = if (quiet) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = if (quiet) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
     ) {
         Row(
             Modifier
-                .heightIn(min = 36.dp)
-                .padding(start = if (quiet) 8.dp else 14.dp, end = if (state.retry) 4.dp else 16.dp),
+                .heightIn(min = if (quiet) 28.dp else 36.dp)
+                .padding(start = if (quiet) 0.dp else 14.dp, end = if (state.retry) 4.dp else if (quiet) 0.dp else 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(if (quiet) 6.dp else 10.dp),
         ) {
             if (quiet) {
-                LoadingIndicator(Modifier.size(24.dp))
+                LoadingIndicator(Modifier.size(20.dp))
             } else {
                 // Fleet out of reach is a problem; the phone being offline is only a state.
                 val dot = if (state.problem == Connectivity.Problem.Lost) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outline
@@ -149,9 +151,9 @@ private fun Pill(state: ConnectionPillState, onRetry: () -> Unit, onRetryFocused
                 stringResource(state.problem.message),
                 modifier = Modifier
                     .weight(1f, fill = false)
-                    .padding(vertical = 8.dp)
+                    .padding(vertical = if (quiet) 4.dp else 8.dp)
                     .semantics { liveRegion = LiveRegionMode.Polite },
-                style = MaterialTheme.typography.bodyMedium,
+                style = if (quiet) MaterialTheme.typography.labelLarge else MaterialTheme.typography.bodyMedium,
             )
             if (state.retry) {
                 TextButton(onClick = onRetry, modifier = Modifier.onFocusChanged { onRetryFocused(it.isFocused) }) {
