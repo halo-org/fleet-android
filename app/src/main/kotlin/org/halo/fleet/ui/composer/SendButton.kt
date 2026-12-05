@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenuGroup
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenuPopup
+import androidx.compose.material3.DropdownMenuPopupPositionProvider
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LoadingIndicator
@@ -39,6 +40,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -52,6 +54,7 @@ import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -60,6 +63,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.window.PopupProperties
@@ -175,7 +182,12 @@ fun SendButton(
                             val change = event.changes.firstOrNull() ?: continue
                             val screen = coordinates?.localToScreen(change.position) ?: continue
                             when (event.type) {
-                                PointerEventType.Move -> menu.highlighted = menu.optionAt(screen)
+                                PointerEventType.Move -> {
+                                    val option = menu.optionAt(screen)
+                                    // A light tick as the finger reaches each option.
+                                    if (option != null && option != menu.highlighted) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                    menu.highlighted = option
+                                }
                                 PointerEventType.Release -> {
                                     menu.held = false
                                     val option = menu.optionAt(screen)
@@ -268,18 +280,46 @@ private val ComposerAction.icon: ButtonIcon
         is ComposerAction.Send -> ButtonIcon.Send
     }
 
-/** **Steer** and **Queue**, above the send button. A menu opened by touch leaves the keyboard up. */
+/** **Steer** and **Queue**, just above the send button. A menu opened by touch leaves the keyboard up. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun DeliveryOptions(menu: DeliveryMenu, onChoose: (Delivery) -> Unit) {
+    val gap = with(LocalDensity.current) { MENU_GAP.roundToPx() }
+    val position = remember(gap) { AboveButton(gap) }
     DropdownMenuPopup(
         expanded = menu.open,
         onDismissRequest = menu::close,
+        popupPositionProvider = position,
         properties = PopupProperties(focusable = menu.byKeyboard),
     ) {
         DeliveryOptionsGroup(menu.highlighted, onChoose, onPlaced = { option, bounds -> menu.bounds[option] = bounds })
     }
 }
+
+/**
+ * Places the menu just above the button it belongs to, its end edge on the
+ * button's, so that a finger holding the button slides straight onto an
+ * option. It moves only as far as it must to stay in the window. Material's
+ * own placement keeps a wide margin from a window that leaves out the
+ * status bar and keyboard, which lifted the menu well clear of the button.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+internal class AboveButton(private val gap: Int) : DropdownMenuPopupPositionProvider {
+    override var transformOrigin by mutableStateOf(TransformOrigin(1f, 1f))
+        private set
+
+    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
+        val width = popupContentSize.width
+        val end = if (layoutDirection == LayoutDirection.Ltr) anchorBounds.right - width else anchorBounds.left
+        val x = end.coerceIn(0, maxOf(0, windowSize.width - width))
+        val y = maxOf(0, anchorBounds.top - gap - popupContentSize.height)
+        // It grows out of the button.
+        transformOrigin = TransformOrigin(if (width > 0) ((anchorBounds.center.x - x).toFloat() / width).coerceIn(0f, 1f) else 1f, 1f)
+        return IntOffset(x, y)
+    }
+}
+
+private val MENU_GAP = 4.dp
 
 /** The menu's options, apart from its popup so that it can be drawn on its own. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
