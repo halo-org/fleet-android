@@ -128,6 +128,8 @@
     <string name="running_in_background">Running in background</string>
     <string name="scroll_to_latest">Scroll to latest</string>
     <string name="copy_response">Copy response</string>
+    <string name="copy">Copy</string>
+    <string name="select_text">Select text</string>
     <string name="copy_code">Copy code</string>
     <string name="copied">Copied</string>
     <string name="copy_unavailable">Copy unavailable. Select the text to copy it.</string>
@@ -164,8 +166,12 @@
         <item quantity="other">%1$d attachments</item>
     </plurals>
 
-    <string name="view_chat">Chat</string>
     <string name="view_trace">Trace</string>
+    <string name="view_trace_with">Trace · %1$s</string>
+    <string name="action_show_trace">Show trace</string>
+    <string name="action_show_chat">Show chat</string>
+    <string name="showing_trace">Showing trace</string>
+    <string name="showing_chat">Showing chat</string>
     <string name="back_to_parent">Back to %1$s’s trace</string>
     <string name="parent_fallback_title">Parent agent · %1$s</string>
     <string name="subagent_of">Subagent of %1$s</string>

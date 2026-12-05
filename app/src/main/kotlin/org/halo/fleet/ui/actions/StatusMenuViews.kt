@@ -1,7 +1,6 @@
 package org.halo.fleet.ui.actions
 
 import android.text.format.DateFormat
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,7 +11,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenuGroup
 import androidx.compose.material3.DropdownMenuItem
@@ -88,13 +86,14 @@ enum class MenuAction {
     SnoozeTomorrow,
     SnoozeChoose,
     StopBackground,
+    ShowTrace,
+    ShowChat,
     Delete,
 }
 
 /**
- * The agent's state under its title: a dot and “Working”, when a snoozed
- * agent wakes, and whether it is pinned. Nothing while its place in the list
- * is unknown.
+ * The agent's state under its title: “Working”, when a snoozed agent wakes,
+ * and whether it is pinned. Nothing while its place in the list is unknown.
  */
 @Composable
 fun StatusLine(menu: StatusMenu, modifier: Modifier = Modifier) {
@@ -108,7 +107,6 @@ fun StatusLine(menu: StatusMenu, modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Box(Modifier.size(8.dp).background(inboxColor(inbox), CircleShape))
         Text(state, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
         if (menu.pinned) Icon(painterResource(R.drawable.ic_push_pin), contentDescription = null, modifier = Modifier.size(16.dp))
     }
@@ -221,7 +219,8 @@ private fun SheetHeading(menu: StatusMenu, title: String) {
 
 /**
  * The menu's items in groups: renaming and pinning, the inbox moves, the
- * snooze choices, stopping background work, and deleting. Groups that have
+ * snooze choices, stopping background work, switching between chat and
+ * Trace, and deleting. Groups that have
  * nothing to show are left out, so no separator stands alone.
  *
  * Opened from a keyboard, [focusFirst] gives the first item focus. Arrow keys move
@@ -261,6 +260,11 @@ internal fun MenuGroups(menu: StatusMenu, inSheet: Boolean, focusFirst: Boolean,
             )
         }
         add(listOfNotNull(Item(MenuAction.StopBackground, R.string.action_stop_background, R.drawable.ic_stop).takeIf { menu.stopBackground }))
+        when (menu.trace) {
+            false -> add(listOf(Item(MenuAction.ShowTrace, R.string.action_show_trace, R.drawable.ic_timeline, quiet = true)))
+            true -> add(listOf(Item(MenuAction.ShowChat, R.string.action_show_chat, R.drawable.ic_chat, quiet = true)))
+            null -> {}
+        }
         add(listOfNotNull(Item(MenuAction.Delete, R.string.action_delete, R.drawable.ic_delete, danger = true).takeIf { menu.delete }))
     }.filter { it.isNotEmpty() }
     val actions = groups.flatten().map { it.action }
@@ -312,7 +316,11 @@ internal fun MenuGroups(menu: StatusMenu, inSheet: Boolean, focusFirst: Boolean,
                     MenuDefaults.DropdownMenuGroupLabel { Text(stringResource(R.string.action_snooze)) }
                 }
                 items.forEachIndexed { position, item ->
-                    val color = if (item.danger) MaterialTheme.colorScheme.error else Color.Unspecified
+                    val color = when {
+                        item.danger -> MaterialTheme.colorScheme.error
+                        item.quiet -> MaterialTheme.colorScheme.onSurfaceVariant
+                        else -> Color.Unspecified
+                    }
                     DropdownMenuItem(
                         onClick = { onChoose(item.action) },
                         text = { Text(stringResource(item.label)) },
@@ -335,24 +343,13 @@ internal fun MenuGroups(menu: StatusMenu, inSheet: Boolean, focusFirst: Boolean,
     }
 }
 
-private class Item(val action: MenuAction, val label: Int, val icon: Int, val danger: Boolean = false)
+private class Item(val action: MenuAction, val label: Int, val icon: Int, val danger: Boolean = false, val quiet: Boolean = false)
 
 fun inboxLabel(inbox: String): Int = when (inbox) {
     Inbox.BUSY -> R.string.section_working
     Inbox.SNOOZED -> R.string.section_snoozed
     Inbox.SETTLED -> R.string.section_settled
     else -> R.string.section_ready
-}
-
-@Composable
-private fun inboxColor(inbox: String): Color {
-    val colors = MaterialTheme.colorScheme
-    return when (inbox) {
-        Inbox.BUSY -> colors.tertiary
-        Inbox.SNOOZED -> colors.outline
-        Inbox.SETTLED -> colors.secondary
-        else -> colors.primary
-    }
 }
 
 /** When a snoozed agent wakes, with its day, as “5 Dec, 09:00”. */

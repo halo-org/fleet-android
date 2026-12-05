@@ -30,7 +30,26 @@ data class StatusMenu(
     val snooze: Boolean,
     val stopBackground: Boolean,
     val delete: Boolean,
-)
+    /** Whether the agent shows Trace, which the menu offers to switch, or null when it offers no view. */
+    val trace: Boolean? = null,
+) {
+    companion object {
+        /** A subagent's menu, which only switches between chat and Trace. */
+        fun viewOnly(trace: Boolean) = StatusMenu(
+            inbox = null,
+            until = null,
+            pinned = false,
+            rename = false,
+            pin = false,
+            restore = false,
+            settle = false,
+            snooze = false,
+            stopBackground = false,
+            delete = false,
+            trace = trace,
+        )
+    }
+}
 
 /**
  * The status menu of a root agent, or null for a subagent or while nothing

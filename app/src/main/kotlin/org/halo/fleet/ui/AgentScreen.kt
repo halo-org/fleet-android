@@ -6,6 +6,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
@@ -24,6 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
@@ -37,10 +40,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -49,6 +58,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import org.halo.fleet.R
 import org.halo.fleet.SignedInSession
 import org.halo.fleet.sync.Agents
@@ -74,9 +84,6 @@ import org.halo.fleet.ui.conversation.ReadingWidth
 import org.halo.fleet.ui.conversation.reporting
 import org.halo.fleet.ui.trace.TraceList
 import org.halo.fleet.ui.trace.TraceState
-import org.halo.fleet.ui.trace.ViewSwitch
-import org.halo.fleet.ui.trace.ViewTabs
-import org.halo.fleet.ui.trace.viewTabsWanted
 
 /** What a screen beside or over the agent list shows around its content, and where it can go. */
 @Stable
@@ -331,10 +338,12 @@ private val MAX_COMPOSER_WIDTH = ReadingWidth + 24.dp
 
 /**
  * The agent's title bar over [content], titled from whichever metadata is
- * newer, with the switch between chat and Trace once the agent is known. A
- * subagent shows its parent and goes up to the call that created it. It has
- * no composer, title editor or inbox controls: show those only when
- * [isSubagent] says no.
+ * newer. Once the agent is known, its overflow menu switches between chat
+ * and Trace, the line under the title says when Trace is showing, and back
+ * returns from Trace to chat before it leaves the agent. A subagent shows
+ * its parent and goes up to the call that created it; its menu only switches
+ * the view. It has no composer, title editor or inbox controls: show those
+ * only when [isSubagent] says no.
  */
 @Composable
 fun AgentScreenContent(
@@ -359,7 +368,12 @@ fun AgentScreenContent(
     val title = metadata?.let { agentTitle(it, roleTitles.roleTitle(it.role)) }
         ?: stringResource(R.string.agent_fallback_title, agentId.takeLast(6))
     val parentLine = parentTitle?.let { stringResource(R.string.subagent_of, it) }
+    val inTrace = metadata != null && trace.showing
+    val traceLine = parentLine?.let { stringResource(R.string.view_trace_with, it) } ?: stringResource(R.string.view_trace)
     val subtitle: (@Composable () -> Unit)? = when {
+        inTrace -> {
+            { Text(traceLine, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        }
         parentLine != null -> {
             { Text(parentLine, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
@@ -368,7 +382,21 @@ fun AgentScreenContent(
         }
         else -> null
     }
-    val tabs = viewTabsWanted()
+    val shownMenu = when {
+        metadata == null -> menu
+        menu != null -> menu.copy(trace = trace.showing)
+        parent != null -> StatusMenu.viewOnly(trace.showing)
+        else -> null
+    }
+    var backProgress by remember { mutableFloatStateOf(0f) }
+    PredictiveBackHandler(enabled = inTrace) { progress ->
+        try {
+            progress.collect { backProgress = it.progress }
+            onShowTrace(false)
+        } finally {
+            backProgress = 0f
+        }
+    }
     DetailScreen(
         title = title,
         listShowing = chrome.listShowing,
@@ -389,17 +417,61 @@ fun AgentScreenContent(
             }
         },
         actions = {
-            if (metadata != null && !tabs) ViewSwitch(trace.showing, onShowTrace)
-            if (menu != null) StatusMenuButton(menu, title, menuEnabled, onMenuAction)
+            if (shownMenu != null) {
+                StatusMenuButton(shownMenu, title, menuEnabled) { action ->
+                    when (action) {
+                        MenuAction.ShowTrace -> onShowTrace(true)
+                        MenuAction.ShowChat -> onShowTrace(false)
+                        else -> onMenuAction(action)
+                    }
+                }
+            }
         },
-        belowBar = if (metadata != null && tabs) {
-            { ViewTabs(trace.showing, onShowTrace) }
-        } else {
-            null
-        },
-        content = content,
+    ) {
+        Box(
+            Modifier.graphicsLayer {
+                // Going back from Trace previews chat by easing Trace away under the finger.
+                val scale = 1f - backProgress * BACK_SCALE
+                scaleX = scale
+                scaleY = scale
+                alpha = 1f - backProgress * BACK_FADE
+            },
+        ) {
+            content()
+            if (metadata != null) ViewAnnouncement(trace.showing)
+        }
+    }
+}
+
+/** Tells screen readers when the agent switches between chat and Trace, but not as it opens. */
+@Composable
+private fun ViewAnnouncement(trace: Boolean) {
+    var shown by remember { mutableStateOf(trace) }
+    var announcement by remember { mutableStateOf<String?>(null) }
+    val showingTrace = stringResource(R.string.showing_trace)
+    val showingChat = stringResource(R.string.showing_chat)
+    LaunchedEffect(trace) {
+        if (trace == shown) return@LaunchedEffect
+        shown = trace
+        announcement = if (trace) showingTrace else showingChat
+        delay(ANNOUNCEMENT_MILLIS)
+        announcement = null
+    }
+    // Screen readers leave out nodes without size, so the announcement takes a hairline.
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(with(LocalDensity.current) { 1.toDp() })
+            .semantics {
+                liveRegion = LiveRegionMode.Polite
+                announcement?.let { contentDescription = it }
+            },
     )
 }
+
+private const val BACK_SCALE = 0.06f
+private const val BACK_FADE = 0.3f
+private const val ANNOUNCEMENT_MILLIS = 3_000L
 
 /** Whether the agent was created by another agent's tool call, and so takes no messages from people. */
 fun isSubagent(agents: Agents, chat: ChatState, agentId: String): Boolean =
