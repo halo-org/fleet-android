@@ -3,13 +3,17 @@ package org.halo.fleet.ui
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
+import org.halo.fleet.sync.AgentDetails
 import org.halo.fleet.sync.AgentList
+import org.halo.fleet.sync.AgentMetadata
+import org.halo.fleet.sync.AgentParent
 import org.halo.fleet.sync.Agents
 import org.halo.fleet.ui.actions.statusMenu
 import org.halo.fleet.ui.conversation.ChatState
@@ -42,18 +46,19 @@ class AgentViewTest {
         compose.waitForIdle()
     }
 
-    private fun show(agent: String) {
+    private fun show(agent: String, chat: ChatState = ChatState(), knownAgents: Map<String, AgentMetadata> = emptyMap()) {
         compose.setContent {
             back = LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher
             FleetTheme(lightColorScheme()) {
                 AgentScreenContent(
-                    chat = ChatState(),
+                    chat = chat,
                     trace = trace,
                     agentId = agent,
                     agents = agents,
                     roleTitles = SampleAgents.roleTitles,
                     chrome = chrome,
                     onShowTrace = { trace.showing = it },
+                    knownAgents = knownAgents,
                     menu = statusMenu(agents[agent], null),
                 ) {}
             }
@@ -91,6 +96,18 @@ class AgentViewTest {
         compose.onNodeWithText("Show trace").assertExists()
         compose.onNodeWithText("Pin").assertDoesNotExist()
         compose.onNodeWithText("Delete agent…").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a nested subagent names its parent by its title once it is known`() {
+        val nested = ChatState(metadata = AgentDetails("31", role = "reviewer", parent = AgentParent("100000000000000000000000000000000077", "call_1")))
+        val known = mutableStateMapOf<String, AgentMetadata>()
+        show("31", nested, known)
+        compose.onNodeWithText("Subagent of Parent agent · 000077").assertExists()
+
+        known["100000000000000000000000000000000077"] = AgentDetails("100000000000000000000000000000000077", title = "Check auth")
+        compose.onNodeWithText("Subagent of Check auth").assertExists()
+        compose.onNodeWithContentDescription("Back to Check auth’s trace").assertExists()
     }
 
     private companion object {

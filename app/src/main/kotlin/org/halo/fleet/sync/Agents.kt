@@ -34,8 +34,11 @@ sealed interface AgentMetadata {
     val metadataVersion: String
 }
 
-/** The newer of an agent's collection summary and its own metadata, by metadata version. */
-fun newestMetadata(summary: AgentSummary?, metadata: AgentDetails?): AgentMetadata? = when {
+/**
+ * The newer of two reads of an agent's metadata, such as its collection
+ * summary and its own metadata, by metadata version. [metadata] wins a tie.
+ */
+fun newestMetadata(summary: AgentMetadata?, metadata: AgentMetadata?): AgentMetadata? = when {
     summary == null -> metadata
     metadata == null -> summary
     compareDecimal(summary.metadataVersion, metadata.metadataVersion) > 0 -> summary

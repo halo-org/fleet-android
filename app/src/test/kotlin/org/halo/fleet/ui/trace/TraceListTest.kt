@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -53,7 +54,7 @@ class TraceListTest {
         TraceRowView(row, expanded, images, roleTitles, onToggle, onOpenAgent, onOpenImage, onRawEvents)
     }
 
-    private fun show(trace: TraceState) {
+    private fun show(trace: TraceState, roleTitles: Map<String, String> = emptyMap()) {
         compose.setContent {
             FleetTheme(lightColorScheme()) {
                 TraceList(
@@ -61,7 +62,7 @@ class TraceListTest {
                     older = OlderHistory.None,
                     latestRequests = { 0 },
                     images = images,
-                    roleTitles = emptyMap(),
+                    roleTitles = roleTitles,
                     onToggleRow = { key -> trace.expanded = if (key in trace.expanded) trace.expanded - key else trace.expanded + key },
                     onOpenAgent = { opened += it },
                     onShowCall = {},
@@ -190,6 +191,34 @@ class TraceListTest {
         show(trace)
 
         compose.onNodeWithContentDescription("Your message · Message 5").assertIsDisplayed()
+    }
+
+    @Test
+    fun `agent links and the running list name a titled agent's role`() {
+        val trace = TraceState()
+        val titled = AgentSummary(id = "20", role = "reviewer", parent = AgentParent("1", "a"), title = "Check auth", inbox = Inbox.BUSY)
+        val untitled = AgentSummary(id = "100021", role = "reviewer", parent = AgentParent("1", "a"), inbox = Inbox.BUSY)
+        val events = listOf(response("2", call("a", async = true)))
+        val tools = listOf(pending("a", async = true))
+        trace.rows = traceRows(events, tools, children = listOf(titled, untitled))
+        trace.running = backgroundCalls(events, tools, listOf(titled, untitled))
+        trace.expanded = setOf("tool:a")
+        show(trace, roleTitles = mapOf("reviewer" to "Code reviewer"))
+
+        // Once in the open row and once in the running list.
+        assertEquals(2, compose.onAllNodesWithContentDescription("Check auth · Code reviewer · Working").fetchSemanticsNodes().size)
+        assertEquals(2, compose.onAllNodesWithContentDescription("Code reviewer · 100021 · Working").fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun `an untitled agent is already named after its role`() {
+        val roles = mapOf("reviewer" to "Code reviewer")
+        val agent = AgentSummary(id = "2", role = "reviewer")
+        assertNull(linkRole(agent, roles))
+        assertNull(linkRole(agent.copy(title = ""), roles))
+        assertEquals("Code reviewer", linkRole(agent.copy(title = "Check auth"), roles))
+        assertEquals("helper", linkRole(agent.copy(title = "Check auth", role = "helper"), roles))
+        assertNull(linkRole(agent.copy(title = "Check auth", role = ""), roles))
     }
 
     @Test

@@ -21,6 +21,11 @@ import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.AlignmentLine
+import androidx.compose.ui.layout.FirstBaseline
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -81,7 +86,11 @@ fun agentDot(agent: AgentSummary): AgentDot = when {
     else -> AgentDot.Pending
 }
 
-/** Links to agents a call created, each with its state, how long it has been in it, and any stall reason. */
+/** The role an agent link names beside its title. An untitled agent is already named after its role. */
+fun linkRole(agent: AgentSummary, roleTitles: Map<String, String>): String? =
+    if (agent.title.isNullOrEmpty()) null else roleTitles.roleTitle(agent.role).ifEmpty { null }
+
+/** Links to agents a call created, each with its role, its state, how long it has been in it, and any stall reason. */
 @Composable
 fun AgentLinks(
     agents: List<AgentSummary>,
@@ -100,6 +109,7 @@ private fun AgentLink(agent: AgentSummary, roleTitles: Map<String, String>, onOp
     val focus = LocalTraceFocus.current
     val link = TraceTarget.Link(agent.id, running)
     val name = agentTitle(agent, roleTitles.roleTitle(agent.role))
+    val roleName = linkRole(agent, roleTitles)
     val linkStatus = agentLinkStatus(agent)
     val state = when (linkStatus) {
         is AgentLinkStatus.Waiting -> {
@@ -125,7 +135,7 @@ private fun AgentLink(agent: AgentSummary, roleTitles: Map<String, String>, onOp
         else -> null
     }
     val open = stringResource(R.string.open_agent, name)
-    val description = listOfNotNull(name, status, reason).joinToString(" · ")
+    val description = listOfNotNull(name, roleName, status, reason).joinToString(" · ")
     Row(
         Modifier
             .fillMaxWidth()
@@ -144,7 +154,20 @@ private fun AgentLink(agent: AgentSummary, roleTitles: Map<String, String>, onOp
     ) {
         Dot(agentDot(agent))
         Column(Modifier.weight(1f)) {
-            Text(name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            TitleAndRole(
+                title = { Text(name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                role = roleName?.let {
+                    {
+                        Text(
+                            it,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                },
+            )
             Text(
                 status,
                 style = MaterialTheme.typography.labelMedium,
@@ -179,3 +202,39 @@ private fun Dot(dot: AgentDot) {
     }
     Box(Modifier.padding(horizontal = 2.dp).size(8.dp).background(color, CircleShape))
 }
+
+/**
+ * An agent's title with its role after it, on their first baselines. Each
+ * keeps its full width while the other has room to give, and otherwise they
+ * share the line.
+ */
+@Composable
+private fun TitleAndRole(title: @Composable () -> Unit, role: (@Composable () -> Unit)?) {
+    if (role == null) return title()
+    val gap = with(LocalDensity.current) { ROLE_GAP.roundToPx() }
+    Layout(contents = listOf(title, role)) { (titles, roles), constraints ->
+        val width = constraints.maxWidth
+        val room = (width - gap).coerceAtLeast(0)
+        val titleWidth = titles.single().maxIntrinsicWidth(constraints.maxHeight)
+        val roleWidth = roles.single().maxIntrinsicWidth(constraints.maxHeight)
+        val half = room / 2
+        val (titleRoom, roleRoom) = when {
+            titleWidth + roleWidth <= room -> titleWidth to roleWidth
+            titleWidth <= half -> titleWidth to room - titleWidth
+            roleWidth <= half -> room - roleWidth to roleWidth
+            else -> half to room - half
+        }
+        val titlePlaced = titles.single().measure(Constraints(maxWidth = titleRoom))
+        val rolePlaced = roles.single().measure(Constraints(maxWidth = roleRoom))
+        val titleBaseline = titlePlaced[FirstBaseline].takeIf { it != AlignmentLine.Unspecified } ?: titlePlaced.height
+        val roleBaseline = rolePlaced[FirstBaseline].takeIf { it != AlignmentLine.Unspecified } ?: rolePlaced.height
+        val top = maxOf(titleBaseline, roleBaseline)
+        val height = maxOf(top - titleBaseline + titlePlaced.height, top - roleBaseline + rolePlaced.height)
+        layout(width, height) {
+            titlePlaced.place(0, top - titleBaseline)
+            rolePlaced.place(titlePlaced.width + gap, top - roleBaseline)
+        }
+    }
+}
+
+private val ROLE_GAP = 8.dp

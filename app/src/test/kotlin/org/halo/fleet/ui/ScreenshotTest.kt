@@ -237,6 +237,19 @@ class ScreenshotTest(private val appearance: Appearance) {
         open = Destination.Agent(SampleTrace.QUERIES),
     )
 
+    /** A subagent's conversation, with its role where the composer would be. */
+    @Test
+    fun conversationSubagent() {
+        assumeTrue(appearance == Appearance.PhoneLight)
+        captureAgents(
+            "conversation_subagent",
+            agents = SampleAgents.all + SampleTrace.children,
+            open = Destination.Agent(SampleTrace.QUERIES),
+            under = listOf(Destination.Agent(SampleAgents.READY)),
+            chat = SampleConversation.markdown(),
+        )
+    }
+
     /** Other states of Trace, on a light phone only. */
     private fun captureTrace(
         screen: String,
@@ -292,32 +305,39 @@ class ScreenshotTest(private val appearance: Appearance) {
                     onShowTrace = {},
                     menu = statusMenu(state.agents[agent.id], null),
                 ) {
-                    ConversationBody(
-                        chat = chat,
-                        images = SampleConversation.images,
-                        connectionDown = chrome.connectionDown,
-                        onRetry = {},
-                        onLoadOlder = {},
-                        onLeave = {},
-                        trace = trace?.let { shown ->
-                            {
-                                TraceList(
-                                    trace = shown,
-                                    older = chat.older,
-                                    latestRequests = { 0 },
-                                    images = SampleConversation.images,
-                                    roleTitles = SampleAgents.roleTitles,
-                                    onToggleRow = {},
-                                    onOpenAgent = {},
-                                    onShowCall = {},
-                                    onRevealed = {},
-                                    onRetryChildren = {},
-                                    onLoadOlder = {},
-                                    onLeave = {},
-                                )
-                            }
-                        },
-                    )
+                    // The composer is left out, but a subagent shows its role in its place.
+                    val subagentRole = state.agents[agent.id]?.takeIf { it.parent != null }?.role
+                    WithComposer(
+                        showComposer = subagentRole != null,
+                        composer = { subagentRole?.let { SubagentRole(SampleAgents.roleTitles.getValue(it)) {} } },
+                    ) {
+                        ConversationBody(
+                            chat = chat,
+                            images = SampleConversation.images,
+                            connectionDown = chrome.connectionDown,
+                            onRetry = {},
+                            onLoadOlder = {},
+                            onLeave = {},
+                            trace = trace?.let { shown ->
+                                {
+                                    TraceList(
+                                        trace = shown,
+                                        older = chat.older,
+                                        latestRequests = { 0 },
+                                        images = SampleConversation.images,
+                                        roleTitles = SampleAgents.roleTitles,
+                                        onToggleRow = {},
+                                        onOpenAgent = {},
+                                        onShowCall = {},
+                                        onRevealed = {},
+                                        onRetryChildren = {},
+                                        onLoadOlder = {},
+                                        onLeave = {},
+                                    )
+                                }
+                            },
+                        )
+                    }
                 }
             },
         )

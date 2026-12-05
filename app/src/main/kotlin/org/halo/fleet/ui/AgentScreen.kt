@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
@@ -54,6 +55,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -61,6 +63,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import org.halo.fleet.R
 import org.halo.fleet.SignedInSession
+import org.halo.fleet.sync.AgentMetadata
 import org.halo.fleet.sync.Agents
 import org.halo.fleet.sync.agentTitle
 import org.halo.fleet.sync.newestMetadata
@@ -137,8 +140,10 @@ fun AgentScreen(
             reads = signedIn.actions.reads,
             onMessage = { signedIn.composer.messages.show(it, agent = agent.id) },
             onStallHeld = { signedIn.holdStall(owner, it) },
+            known = signedIn.knownAgents,
         )
     }
+    val knownAgents by signedIn.knownAgents.state.collectAsStateWithLifecycle()
     val actions = signedIn.actions
     val currentChrome by rememberUpdatedState(chrome)
     LaunchedEffect(actions, agent.id) {
@@ -180,6 +185,7 @@ fun AgentScreen(
         roleTitles = roleTitles,
         chrome = chrome,
         onShowTrace = model::showTrace,
+        knownAgents = knownAgents,
         menu = menu,
         menuEnabled = !actions.writing,
         onMenuAction = { action ->
@@ -195,22 +201,28 @@ fun AgentScreen(
             onSnooze = { until -> agents[agent.id]?.let { actions.snoozeUntil(it, until, clock.millis()) } },
         )
         val stallFocus = rememberStallFocus(chat)
-        // Subagents take no messages, and a deleted agent none at all. The composer stays in Trace.
+        val role = newestMetadata(agents[agent.id], chat.metadata)?.role?.ifEmpty { null }
+        val subagent = isSubagent(agents, chat, agent.id)
+        // Subagents take no messages, so their role stands in the composer's place. A deleted agent has neither. Both stay in Trace.
         WithComposer(
-            showComposer = !isSubagent(agents, chat, agent.id) && chat.load != LoadState.Deleted,
+            showComposer = chat.load != LoadState.Deleted && (!subagent || role != null),
             notice = chat.stall?.takeIf { it.notice != null }?.let { stall ->
                 { StallNoticeBar(stall, model::retryStall, stallFocus.modifier, stallFocus.retry) }
             },
             composer = {
-                AgentComposer(
-                    composer = signedIn.composer,
-                    agent = agent.id,
-                    chat = chat,
-                    known = chat.metadata != null || agents[agent.id] != null,
-                    role = chat.metadata?.role?.let(roleTitles::roleTitle),
-                    images = signedIn.images,
-                    onOpenRole = chat.metadata?.role?.let { role -> { chrome.onOpenRole(role) } },
-                )
+                if (subagent) {
+                    role?.let { SubagentRole(roleTitles.roleTitle(it)) { chrome.onOpenRole(it) } }
+                } else {
+                    AgentComposer(
+                        composer = signedIn.composer,
+                        agent = agent.id,
+                        chat = chat,
+                        known = chat.metadata != null || agents[agent.id] != null,
+                        role = role?.let(roleTitles::roleTitle),
+                        images = signedIn.images,
+                        onOpenRole = role?.let { { chrome.onOpenRole(it) } },
+                    )
+                }
             },
         ) {
             // Focus that moves the view, as keys do, is the reader moving too.
@@ -333,6 +345,14 @@ fun WithComposer(
     }
 }
 
+/** A subagent's role title, alone where a root agent's composer would be, which opens the role's page. */
+@Composable
+fun SubagentRole(role: String, onOpenRole: () -> Unit) {
+    Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+        RoleChip(role, onOpenRole)
+    }
+}
+
 /** The composer's own 12 dp margins line its field up with the chat's text. */
 private val MAX_COMPOSER_WIDTH = ReadingWidth + 24.dp
 
@@ -354,6 +374,8 @@ fun AgentScreenContent(
     roleTitles: Map<String, String>,
     chrome: DetailChrome,
     onShowTrace: (Boolean) -> Unit,
+    /** Agents seen outside the list, which name a parent the list does not hold. */
+    knownAgents: Map<String, AgentMetadata> = emptyMap(),
     menu: StatusMenu? = null,
     menuEnabled: Boolean = true,
     onMenuAction: (MenuAction) -> Unit = {},
@@ -362,7 +384,7 @@ fun AgentScreenContent(
     val metadata = newestMetadata(agents[agentId], chat.metadata)
     val parent = metadata?.parent
     val parentTitle = parent?.let { above ->
-        agents[above.agent]?.let { agentTitle(it, roleTitles.roleTitle(it.role)) }
+        newestMetadata(agents[above.agent], knownAgents[above.agent])?.let { agentTitle(it, roleTitles.roleTitle(it.role)) }
             ?: stringResource(R.string.parent_fallback_title, above.agent.takeLast(6))
     }
     val title = metadata?.let { agentTitle(it, roleTitles.roleTitle(it.role)) }

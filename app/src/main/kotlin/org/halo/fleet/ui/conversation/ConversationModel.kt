@@ -39,6 +39,7 @@ import org.halo.fleet.sync.AgentUpdate
 import org.halo.fleet.sync.Conversation
 import org.halo.fleet.sync.Event
 import org.halo.fleet.sync.FleetJson
+import org.halo.fleet.sync.KnownAgents
 import org.halo.fleet.sync.MessageRecord
 import org.halo.fleet.sync.PreviewEvent
 import org.halo.fleet.sync.Resume
@@ -97,6 +98,8 @@ class ConversationModel(
     private val onMessage: (String) -> Unit = {},
     /** Hears the root to keep marked stalled while the notice shows, or null. */
     private val onStallHeld: (root: String?) -> Unit = {},
+    /** Agents seen outside the list: this one as it changes, and a parent the list does not hold, read to name it. */
+    private val known: KnownAgents = KnownAgents(),
     private val decoding: CoroutineDispatcher = Dispatchers.Default,
     private val slowAfter: Duration = 1.seconds,
 ) : ViewModel(scope) {
@@ -124,6 +127,9 @@ class ConversationModel(
 
     /** The collection's generation that the children were read into, or null to read them again. */
     private var childrenRead: Int? = null
+
+    /** The collection's generation when the parent was read, since its title may have changed unseen. */
+    private var parentRead: Int? = null
     private var readingChildren: Job? = null
     private var findingCall: Job? = null
 
@@ -163,7 +169,10 @@ class ConversationModel(
         }
         viewModelScope.launch {
             // A rebuilt collection has lost the children read into it.
-            agents.state.map { it.generation }.distinctUntilChanged().collect { if (trace.showing) loadChildren() }
+            agents.state.map { it.generation }.distinctUntilChanged().collect {
+                if (trace.showing) loadChildren()
+                nameParent(conversation.metadata)
+            }
         }
     }
 
@@ -493,6 +502,7 @@ class ConversationModel(
                 .conflate()
                 .collect { (state, rendered) ->
                     chat.metadata = state.metadata
+                    nameParent(state.metadata)
                     chat.activity = state.activity
                     chat.working = state.activity.turn == Turn.ACTIVE || state.pendingToolCalls.isNotEmpty()
                     chat.history = rendered.history
@@ -641,6 +651,30 @@ class ConversationModel(
             if (preview in open) open = open - preview + row.key
         }
         return open
+    }
+
+    /**
+     * Keeps this agent's metadata known, and reads its parent once for each
+     * rebuild of the collection while the collection does not hold it.
+     */
+    private fun nameParent(metadata: AgentDetails?) {
+        metadata ?: return
+        known.remember(metadata)
+        val parent = metadata.parent?.agent ?: return
+        val list = agents.state.value
+        if (list.agents[parent] != null || parentRead == list.generation || agents.isDeleted(parent)) return
+        parentRead = list.generation
+        viewModelScope.launch {
+            try {
+                val response = read("/agents/$parent")
+                val details = withContext(decoding) { FleetJson.decodeFromJsonElement(AgentDetails.serializer(), response.data ?: JsonNull) }
+                if (!agents.isDeleted(parent)) known.remember(details)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Without it, the parent is named by its ID.
+            }
+        }
     }
 
     private suspend fun readEvents(before: String): EventPage {

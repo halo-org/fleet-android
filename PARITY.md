@@ -1,6 +1,6 @@
 # Parity with Fleet Web
 
-Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the Android app must have. An item is checked only when it is implemented, tested where it can be tested (unit or screenshot test), and verified on a build. The Android note after an item explains how the app adapts it. Where Fleet Web's README and its code disagree, the code wins, and the item says so. Quoted strings are Fleet Web's wording and should be kept unless a note says otherwise.
+Each item is a behavior of Fleet Web (`fleet-web/`, read at 922f6bf) that the Android app must have. An item is checked only when it is implemented, tested where it can be tested (unit or screenshot test), and verified on a build. The Android note after an item explains how the app adapts it. Where Fleet Web's README and its code disagree, the code wins, and the item says so. Quoted strings are Fleet Web's wording and should be kept unless a note says otherwise.
 
 ## Sign-in and session
 
@@ -320,7 +320,7 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 - [x] A draft is restored when its agent is opened (tested: a new process reads drafts back)
 - [x] Subagents have no composer, and their drafts are neither shown nor saved — Android: the agent screen shows no composer for a subagent (`isSubagent`), in chat or Trace, so no draft is made (screenshot of a subagent)
 - [x] A deleted agent's draft is removed (tested)
-- [x] The composer shows the agent's role as a link to its role page — Android: a chip beside the composer's actions that opens the role page over the agent, with the click label “Open role” (tested, screenshot)
+- [x] The composer shows the agent's role title as a link to its role page, from the agent's metadata or else its list summary — Android: a chip beside the composer's actions that opens the role page over the agent, with the click label “Open role” (tested, screenshot)
 - [x] Sending trims the text. Text, images or both may be sent, so image-only messages work (tested, and against the sandbox)
 - [x] Sending is blocked while another send is in progress, while uploads are unfinished, in a subagent, or before the agent has loaded (tested) — Android: a subagent has no composer, and send is disabled until the conversation has loaded
 - [x] A new agent is created with `POST /agents` and `{id, role, parameters, title, message: {id, mode, content}}`. The title is the first message on one line: whitespace and control characters collapse to single spaces, the line is trimmed, and it is cut to 100 characters (code points). It falls back to “Image” for an image-only message and “Message” otherwise (tested)
@@ -448,11 +448,14 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 - [x] An expanded call lists the agents it created under “Agents created”, each with a state dot, title, status and chevron, and links to that agent (tested, screenshot)
 - [x] An agent link's status is its stall status, else “Interrupting…”, “Working” or “Idle”, followed by “ · <relative time>” since its inbox state when not stalled. A stall reason is added on its own line (tested, screenshot)
 - [x] An agent link's dot is stalled, busy or pending (tested)
+- [x] An agent link names the agent's role title after its title, except for an untitled agent, which is already named after its role. Either keeps its full width while the other has room to give. The link reads “<title> · <role> · <status> · <reason>”, and is drawn again once role titles load — Android: the role in a smaller muted label on the title's baseline; role titles are state, so links follow them (tested, screenshot)
 - [x] Agents created by finished calls outside the loaded history appear once those calls load (tested)
 - [x] A child update that arrives before its call is committed does not hide the call's preview row (tested)
 - [x] Opening a subagent shows its ordinary conversation and Trace at any depth, without stacking panels or embedding transcripts — Android: push the child's destination onto the back stack (screenshot of a subagent over its parent) (device: open a subagent's subagent from Trace, then swipe back twice; each step returns to the agent below, at its call)
+- [x] A subagent's role title stands at the bottom of its conversation, where the composer would be, and opens its role page. Back returns to the subagent — Android: a quiet chip like the composer's, with the click label “Open role”, in chat and Trace; the role page opens over the subagent, so the predictive back gesture returns to it (tested, screenshot) (device: open a subagent, tap its role at the bottom, then swipe back; the subagent is back where it was)
 - [x] A subagent has no composer, status menu, title editor or inbox controls (tested: `statusMenu` is null for a subagent from either feed; screenshot of a subagent without a composer) — Android: renaming and inbox controls live only in the status menu
 - [x] The header of a subagent shows a back link with the parent's title (“Back to the creating call in <name>”, read as “Back to <name>'s trace”), which opens the parent at `?call=<call id>` — Android: an up affordance to the parent's call. The system back gesture returns along the back stack — Android status: up with “Back to <name>’s trace” and “Subagent of <name>” under the title (screenshot); up returns to the parent entry when it is below, or replaces the subagent with the parent at the call.
+- [x] A nested subagent's parent is named by its title: from the agent list's summary when the list holds it, or else from its metadata as last seen, newest by `metadata_version`. Without a summary, the parent is read once with `GET /agents/{parent}` for each view and each rebuild of the list, since its title may have changed unseen. Until then, or if the read fails, it is named “Parent agent · <last 6 digits of ID>”. A deleted agent is forgotten — Android: `KnownAgents` in the signed-in session; an open conversation keeps its own metadata there as it changes, rather than when it is left (tested)
 
 ### Parent link back to the creating call
 
@@ -476,7 +479,7 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 - [x] The running list includes calls that Fleet reports as pending and async with no loaded result, ordered with unloaded calls first, then by cursor and block index (tested)
 - [x] A call leaves the list as soon as Fleet reports it resolved or its result loads (tested, and against the sandbox)
 - [x] Each entry shows the tool's name and its argument summary, or “No arguments”, or “Earlier call not loaded”. The summary is left out when every created agent's title repeats it (screenshot)
-- [x] Each entry lists the agents the call created, with their links and live status (tested, screenshot)
+- [x] Each entry lists the agents the call created, with their links, roles and live status. An untitled agent's link leaves its role out, as in Trace's rows (tested, screenshot)
 - [x] Each entry links to the original call (“Show call”). When the call is loaded, it opens in place and is focused. Otherwise the app navigates and loads history until the call is found — Android: the call opens, comes into view and takes focus, loading earlier history first when it is not loaded, without navigating (tested)
 - [x] Focus is kept when entries update. If the focused entry leaves, focus moves to the next link or to the header — Android: entries are keyed; a finished entry passes focus to the first one still running, or to the top app bar (tested)
 - [x] **Stop background work** in the status menu sends `POST /agents/{id}/interrupts` with `{"include_async_tool_calls": true}`, which also stops any running turn (tested)
@@ -608,16 +611,18 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 
 ## Roles
 
-- [x] **Roles** is reached from Settings and from the composer's role link — Android: a destination with predictive back, from the Roles row in Settings and the composer's role chip (tested), and from a Roles action in the new-agent page's top app bar
+- [x] **Roles** is reached from Settings, from the role title in the composer, or at the bottom of a subagent's conversation — Android: a destination with predictive back, from the Roles row in Settings, the composer's role chip and a subagent's role chip (tested), and from a Roles action in the new-agent page's top app bar
 - [x] The role list shows every role, hidden ones included, sorted by title or name. Each entry shows the title, the name in code when the title differs (ignoring case), a “Hidden” badge and the description — Android: segmented list items, sorted with the device language's collator (tested, screenshot)
 - [x] An empty role list says “No roles are defined.” (screenshot)
-- [x] A slow load shows “Loading…” after 500 ms. Failures show “Could not load roles.”, “This role could not be found.” (404) or “This role could not be loaded.”, with the error detail (except for 404) and **Retry** — Android: a reload keeps the page in view (tested, screenshot)
+- [x] A slow load shows “Loading…” after 500 ms. Failures show “Could not load roles.”, “The role <name> could not be found.” (404) or “This role could not be loaded.”, with the error detail (except for 404) and **Retry** (except for 404) — Android: a reload keeps the page in view (tested, screenshot)
+- [x] Opening a role that does not exist, or its editor, offers **New role** instead of **Edit** or **Retry**, since a missing role cannot be loaded or edited. Only a role by name can be missing: the list failing to load is always retried (tested in `role-editor.test.mjs`) — Android: a tonal **New role** button in Retry's place, which opens a blank new-role editor over the page; the page has no Edit action until a role loads (tested, screenshot)
 - [x] Returning to the list from a role focuses that role's entry — Android: the list scrolls to the entry and requests focus on it, which shows only with a keyboard (device: with a keyboard, open a role low in the role list with Enter, press Escape; the list is back where it was with that role focused)
 - [x] The role list header has **New role** and a role page header has **Edit** — Android: **New role** is an extended floating action button, and **Edit** a pencil action in the top app bar (screenshot)
 - [x] A role page (`GET /roles/{name}`) shows the title, the name in code, a “Hidden” badge, the description, and **New agent with this role** (not for hidden roles) — Android: the title and name in a large top app bar (screenshot, hidden role too)
 - [x] The **Model** section shows the model name, a count (“1 setting” or “N settings”) and its configuration on opening (screenshot)
 - [x] The **Tools** section shows each tool by alias alone (or “No tools”), with a settings count, and opens to its provider tool name and configuration (tested, screenshot)
 - [x] The **Toolkits** section is shown only when the role has toolkits, with the same layout (tested, screenshot)
+- [x] A tool or toolkit the role hides from the model is marked **Hidden** beside its alias — Android: the badge hidden roles have (tested, screenshot)
 - [x] The **Workspace** section is shown when set, with its name, ID and configuration (screenshot)
 - [x] The **Parameters** section shows each parameter by title or name, with its target path (such as `tools.<alias>.<path>`) and current value, shortened to 48 characters when long (tested, screenshot)
 - [x] An opened parameter shows its description, its name when it has a title, “Accepts” with the schema in words or “Schema” with the full schema, and the full value when long (tested, screenshot)
@@ -638,7 +643,7 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 
 - [x] The editor opens from **New role** (title “New role”) or a role's **Edit** (title “Edit <title>”) — Android: a full-screen editor with Close and Save in its top app bar (screenshot)
 - [x] Fields: Name (new roles only: “Letters, digits, - and _. It cannot be changed later.”), Title (100 characters at most), Description (2000 characters at most), Hidden switch (“Hidden roles stay usable by name but are not offered for new agents.”) and System prompt (multi-line) (screenshot)
-- [x] Settings have fields for Model (Name “provider:model”, Configuration), Tools and Toolkits by alias (Name, Hidden “Kept in the role, but not shown to the model.”, Configuration), Workspace (Name, ID matching `[0-9]{1,39}`, Configuration), Parameters by name (Title, Description, Target, Schema) and Compaction (Threshold 0 to 4294967295, Instructions). Every setting Fleet stores has a field (tested)
+- [x] Settings have fields for Model (Name “provider:model”, Configuration), Tools and Toolkits by alias (Name, Hidden “Not offered to the model. Other tools of the role can still call it.”, Configuration), Workspace (Name, ID matching `[0-9]{1,39}`, Configuration), Parameters by name (Title, Description, Target, Schema) and Compaction (Threshold 0 to 4294967295, Instructions). Every setting Fleet stores has a field (tested)
 - [x] A Target has Sets (“The model’s configuration”, “A tool’s configuration”, “A toolkit’s configuration”, “The workspace”), Tool, Toolkit and Path (one key per line) (tested)
 - [x] Provider configurations and parameter schemas are JSON fields, because Fleet does not describe their shape (tested)
 - [x] Tools, toolkits and parameters are entries with **Add** and a remove button, using the parameter controls described under New agent (screenshot)

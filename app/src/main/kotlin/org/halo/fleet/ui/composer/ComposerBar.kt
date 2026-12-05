@@ -27,8 +27,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -68,16 +66,12 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.foundation.clickable
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.halo.fleet.R
+import org.halo.fleet.ui.RoleChip
 import org.halo.fleet.api.ImageLimits
 import org.halo.fleet.ui.conversation.BlobImages
 import org.halo.fleet.ui.conversation.QueuedMessage
@@ -279,39 +273,6 @@ fun ComposerBar(
 private fun Modifier.above(): Modifier = layout { measurable, constraints ->
     val placeable = measurable.measure(constraints.copy(minHeight = 0))
     layout(placeable.width, 0) { placeable.place(0, -placeable.height) }
-}
-
-/** The agent's role, beside the composer's actions, which opens the role's page. */
-@Composable
-private fun RoleChip(role: String, onClick: (() -> Unit)?, modifier: Modifier = Modifier) {
-    val description = stringResource(R.string.role_of_agent, role)
-    val openLabel = stringResource(R.string.open_role)
-    Surface(
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-        modifier = modifier
-            .widthIn(max = 200.dp)
-            .then(
-                if (onClick == null) {
-                    Modifier
-                } else {
-                    Modifier
-                        .minimumInteractiveComponentSize()
-                        .clip(CircleShape)
-                        .clickable(onClickLabel = openLabel, role = Role.Button, onClick = onClick)
-                },
-            )
-            .semantics { contentDescription = description },
-    ) {
-        Text(
-            role,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-        )
-    }
 }
 
 private const val MAX_LENGTH = 200_000

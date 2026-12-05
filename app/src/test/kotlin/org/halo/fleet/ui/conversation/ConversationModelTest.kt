@@ -30,6 +30,7 @@ import org.halo.fleet.api.SubscriptionUpdate
 import org.halo.fleet.sync.AgentCollection
 import org.halo.fleet.sync.Event
 import org.halo.fleet.sync.EventPayload
+import org.halo.fleet.sync.KnownAgents
 import org.halo.fleet.sync.input
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -94,6 +95,8 @@ class ConversationModelTest {
 
     private var missing = 0
 
+    private val known = KnownAgents()
+
     private fun TestScope.model(call: String? = null, agents: AgentCollection = agents()) = ConversationModel(
         agent = "7",
         call = call,
@@ -105,6 +108,7 @@ class ConversationModelTest {
         retries = retries,
         scope = backgroundScope,
         onMissing = { missing++ },
+        known = known,
         decoding = UnconfinedTestDispatcher(testScheduler),
     )
 
@@ -385,6 +389,35 @@ class ConversationModelTest {
 
         model.leave(ReadingPosition(end = true))
         assertEquals(ReadingPosition(end = true, oldest = "101"), positions["7"])
+    }
+
+    @Test
+    fun `a parent the list does not hold is read once to name it`() = runTest {
+        fleet.agent(listOf(input("1")))
+        fleet.answer(BASE, "10", buildJsonObject {
+            put("id", "7")
+            put("role", "test")
+            put("metadata_version", "1")
+            putJsonObject("parent") {
+                put("agent", "5")
+                put("call", "call_1")
+            }
+        })
+        fleet.answer("/agents/5", "10", buildJsonObject {
+            put("id", "5")
+            put("title", "Check auth")
+            put("metadata_version", "4")
+        })
+        val model = model()
+        model.start()
+        runCurrent()
+        fleet.update("11", listOf(reply("2", "Hello")))
+        runCurrent()
+
+        assertEquals(1, fleet.reads.count { it == "/agents/5" })
+        assertEquals("Check auth", known["5"]?.title)
+        assertEquals("5", known["7"]?.parent?.agent)
+        assertEquals(listOf("event:1", "event:2"), model.keys)
     }
 
     /** Inputs with cursors [from] to [to], newest first, as a backward page lists them. */

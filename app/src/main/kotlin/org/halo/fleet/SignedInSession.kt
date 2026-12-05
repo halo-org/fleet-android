@@ -32,6 +32,7 @@ import org.halo.fleet.roles.RoleDrafts
 import org.halo.fleet.session.Session
 import org.halo.fleet.sync.AgentCollection
 import org.halo.fleet.sync.Inbox
+import org.halo.fleet.sync.KnownAgents
 import org.halo.fleet.sync.Roles
 import org.halo.fleet.ui.actions.AgentActions
 import org.halo.fleet.ui.conversation.BlobImages
@@ -93,6 +94,9 @@ class SignedInSession(
         isDeleted = agents::isDeleted,
         removals = agents.removals,
     )
+
+    /** Agents seen outside the agent list, to name a nested subagent's parent. */
+    val knownAgents = KnownAgents()
 
     /** Where each agent was left, for when it opens again this session. */
     val positions = ReadingPositions()
@@ -200,6 +204,7 @@ class SignedInSession(
     /** Forgets what this session holds about deleted agents, and closes their notifications. */
     private fun agentsRemoved(removed: List<String>) {
         positions.forget(removed)
+        knownAgents.forget(removed)
         actions.forget(removed)
         notifications.dismiss(removed)
     }
