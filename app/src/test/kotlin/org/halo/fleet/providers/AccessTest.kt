@@ -60,15 +60,18 @@ class AccessTest {
     }
 
     @Test
-    fun `marks running any program, writing roles and managing plugins as high risk`() {
+    fun `marks running any program, writing roles and skills and managing plugins as high risk`() {
         assertEquals(
             listOf(
                 AccessLine("Run any program on the server", risk = true),
                 AccessLine("Read and write roles", risk = true),
+                AccessLine("Read and write skills", risk = true),
                 AccessLine("Manage plugins and providers, with full control of Fleet", risk = true),
             ),
-            accessLines(json("""{"process": true, "roles": true, "registry": true}""")),
+            accessLines(json("""{"process": true, "roles": true, "skills": true, "registry": true}""")),
         )
+        assertEquals(listOf(AccessLine("Read skills")), accessLines(json("""{"skills": "read"}""")))
+        assertEquals(emptyList<AccessLine>(), accessLines(json("""{"skills": false}""")))
     }
 
     @Test
@@ -89,6 +92,10 @@ class AccessTest {
             accessSummary(capabilities),
         )
         assertEquals(listOf(AccessPart("Runs any program", risk = true), AccessPart("Views plugins")), accessSummary(json("""{"process": true, "registry": "read"}""")))
+        assertEquals(
+            listOf(AccessPart("Reads skills"), AccessPart("Writes skills", risk = true)),
+            accessSummary(json("""{"skills": "read"}""")) + accessSummary(json("""{"skills": true}""")),
+        )
         assertEquals(emptyList<AccessPart>(), accessSummary(json("""{"http": [], "blobs": false}""")))
     }
 

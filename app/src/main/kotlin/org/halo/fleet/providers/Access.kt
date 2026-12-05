@@ -41,6 +41,9 @@ private fun access(key: String, value: JsonElement): List<AccessLine> {
             key == "workspaces" && value == TRUE -> AccessLine("Use workspaces")
             key == "roles" && value == TRUE -> AccessLine("Read and write roles", risk = true)
             key == "roles" && value == READ -> AccessLine("Read roles")
+            // Agents follow the skills they load, so writing one changes what those agents do.
+            key == "skills" && value == TRUE -> AccessLine("Read and write skills", risk = true)
+            key == "skills" && value == READ -> AccessLine("Read skills")
             key == "registry" && value == TRUE -> AccessLine("Manage plugins and providers, with full control of Fleet", risk = true)
             key == "registry" && value == READ -> AccessLine("View plugins and providers")
             else -> AccessLine("$key: $value")
@@ -69,6 +72,8 @@ private fun summaryPart(key: String, value: JsonElement): AccessPart {
         key == "workspaces" -> AccessPart("Workspaces")
         key == "roles" && value == READ -> AccessPart("Reads roles")
         key == "roles" && value == TRUE -> AccessPart("Writes roles", risk = true)
+        key == "skills" && value == READ -> AccessPart("Reads skills")
+        key == "skills" && value == TRUE -> AccessPart("Writes skills", risk = true)
         key == "registry" && value == READ -> AccessPart("Views plugins")
         key == "registry" && value == TRUE -> AccessPart("Manages Fleet", risk = true)
         key == "blobs" && value == TRUE -> AccessPart("Attachments")
