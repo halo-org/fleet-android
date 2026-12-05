@@ -9,6 +9,7 @@ import androidx.compose.material3.adaptive.navigation3.rememberListDetailSceneSt
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,7 +59,6 @@ import org.halo.fleet.ui.composer.imageFiles
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
-import androidx.compose.material3.adaptive.layout.PaneScaffoldDirective
 import androidx.compose.material3.adaptive.layout.calculatePaneScaffoldDirective
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.focus.FocusRequester
@@ -108,24 +108,16 @@ fun SignedInApp(signedIn: SignedInSession, container: AppContainer) {
         signedIn.notifications.showing(shownAgent)
         onStopOrDispose { signedIn.notifications.showing(null) }
     }
-    val appContext = LocalContext.current.applicationContext
-    val listPreferences = remember { ListPreferences(appContext) }
-    var listHidden by remember { mutableStateOf(listPreferences.hidden) }
+    val listToggle = rememberListToggle(backStack)
     val twoPane = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo()).maxHorizontalPartitions > 1
     // What Ctrl+B left to show the list on a phone, to return to with it again.
     val hiddenScreens = remember { mutableStateListOf<Destination>() }
-    // On a wide window the list hides and shows beside the open screen, which a new agent fills when nothing else is open.
-    val toggleList = {
-        listHidden = !listHidden
-        listPreferences.hidden = listHidden
-        if (listHidden && backStack.size == 1) backStack.add(Destination.NewAgent)
-    }
     LaunchedEffect(signedIn, twoPane) {
         container.shortcuts.collect { shortcut ->
             when (shortcut) {
                 Shortcut.NewAgent -> backStack.show(Destination.NewAgent)
                 Shortcut.ToggleList -> if (twoPane) {
-                    toggleList()
+                    listToggle.toggle()
                 } else if (backStack.size > 1) {
                     hiddenScreens.clear()
                     hiddenScreens += backStack.drop(1)
@@ -204,9 +196,8 @@ fun SignedInApp(signedIn: SignedInSession, container: AppContainer) {
         onChooseSection = { section = it },
         onLoadSettled = signedIn.agents::loadSettled,
         onRetryConnection = signedIn::retryNow,
-        // The list shows whenever it is the only screen, and hides again once another opens.
-        listHidden = listHidden && twoPane && backStack.size > 1,
-        onToggleList = if (twoPane) toggleList else null,
+        listHidden = twoPane && listToggle.hidden,
+        onToggleList = if (twoPane) listToggle::toggle else null,
         // Like the screen's menu, it does not open while an inbox or pin write runs.
         onAgentActions = { if (!signedIn.actions.writing) listMenu = it },
         agentScreen = { agent, chrome ->
@@ -311,7 +302,7 @@ fun AgentNavigation(
                 .onFocusChanged { appFocused = it.hasFocus },
             onBack = { backStack.removeLastOrNull() },
             entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator(), rememberViewModelStoreNavEntryDecorator()),
-            sceneStrategies = listOf(rememberListDetailSceneStrategy(directive = listDirective(listHidden))),
+            sceneStrategies = listOf(listDetailStrategy(listHidden)),
             entryProvider = entryProvider {
                 entry<Destination.AgentList>(metadata = ListDetailSceneStrategy.listPane()) {
                     AgentListPane(
@@ -331,7 +322,7 @@ fun AgentNavigation(
                     )
                 }
                 entry<Destination.Agent>(metadata = ListDetailSceneStrategy.detailPane()) { key ->
-                    val listShowing = LocalListDetailSceneScope.current != null
+                    val listShowing = LocalListDetailSceneScope.current != null && !listHidden
                     val chrome = DetailChrome(
                         listShowing = listShowing,
                         stalled = content.stalled,
@@ -359,7 +350,7 @@ fun AgentNavigation(
                 entry<Destination.NewAgent>(metadata = ListDetailSceneStrategy.detailPane()) {
                     DetailScreen(
                         title = stringResource(R.string.new_agent),
-                        listShowing = LocalListDetailSceneScope.current != null,
+                        listShowing = LocalListDetailSceneScope.current != null && !listHidden,
                         stalled = content.stalled,
                         connection = pill,
                         live = live,
@@ -387,16 +378,52 @@ fun AgentNavigation(
     }
 }
 
-/** The panes the window has room for, or the open screen alone while the list is hidden. */
+/**
+ * Shows the list beside the open screen where the window has room, or the
+ * open screen alone while the list is hidden.
+ *
+ * On a wide window the list-detail scaffold also lays out the open screen
+ * alone, so hiding the list slides it away instead of moving the screen to
+ * another scene. Moving a screen out of the scaffold's lookahead scope while
+ * its top bar gains a badged button crashes Compose.
+ */
 @OptIn(ExperimentalMaterial3AdaptiveApi::class)
 @Composable
-private fun listDirective(listHidden: Boolean): PaneScaffoldDirective {
+private fun listDetailStrategy(listHidden: Boolean): ListDetailSceneStrategy<Destination> {
     val directive = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo())
-    return if (listHidden) directive.copy(maxHorizontalPartitions = 1) else directive
+    return rememberListDetailSceneStrategy(
+        shouldHandleSinglePaneLayout = directive.maxHorizontalPartitions > 1,
+        directive = if (listHidden) directive.copy(maxHorizontalPartitions = 1) else directive,
+    )
+}
+
+/**
+ * Whether the list hides beside the open screen on a wide window. The choice
+ * is kept across launches, and the list shows whenever it is the only screen.
+ */
+@Stable
+class ListToggle internal constructor(private val preferences: ListPreferences, private val backStack: NavBackStack<Destination>) {
+    private var chosen by mutableStateOf(preferences.hidden)
+
+    val hidden: Boolean
+        get() = chosen && backStack.size > 1
+
+    /** Hides or shows the list. With nothing else open, a new agent fills the window. */
+    fun toggle() {
+        chosen = !chosen
+        preferences.hidden = chosen
+        if (chosen && backStack.size == 1) backStack.add(Destination.NewAgent)
+    }
+}
+
+@Composable
+fun rememberListToggle(backStack: NavBackStack<Destination>): ListToggle {
+    val context = LocalContext.current.applicationContext
+    return remember(backStack) { ListToggle(ListPreferences(context), backStack) }
 }
 
 /** Whether the list pane is hidden on wide windows, kept across launches. */
-private class ListPreferences(context: Context) {
+internal class ListPreferences(context: Context) {
     private val preferences = context.getSharedPreferences("list", Context.MODE_PRIVATE)
 
     var hidden: Boolean
