@@ -13,6 +13,7 @@ import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.github.takahirom.roborazzi.RoborazziComposeCaptureOption
 import com.github.takahirom.roborazzi.RoborazziComposeOptions
+import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.halo.fleet.api.SignInCheck
 import org.halo.fleet.api.ConnectionState
@@ -149,6 +150,8 @@ class ScreenshotTest(private val appearance: Appearance) {
     fun agentListReconnecting() = captureAgents(
         "agent_list_reconnecting",
         connection = ConnectionState(Connectivity.Stage.Slow, Connectivity.Problem.Reconnecting),
+        // Its loading indicator keeps moving, so the frame captured varies.
+        tolerance = 0.001f,
     )
 
     @Test
@@ -279,7 +282,8 @@ class ScreenshotTest(private val appearance: Appearance) {
         trace: TraceState? = null,
         chat: ChatState = if (trace != null) ChatState(load = LoadState.Ready) else SampleConversation.markdown(),
         listHidden: Boolean = false,
-    ) = capture(screen) {
+        tolerance: Float = 0f,
+    ) = capture(screen, tolerance) {
         val list = AgentList().apply { page(agents) }
         val state = AgentListState(list.snapshot, complete = true, settled = settled, status = SubscriptionStatus.Offline)
         val backStack = remember { NavBackStack<Destination>(Destination.AgentList).apply { addAll(under); open?.let(::add) } }
@@ -343,9 +347,11 @@ class ScreenshotTest(private val appearance: Appearance) {
         )
     }
 
-    private fun capture(screen: String, content: @Composable () -> Unit) {
+    /** Captures [content]; [tolerance] is the share of pixels that may differ, for indicators that never rest. */
+    private fun capture(screen: String, tolerance: Float = 0f, content: @Composable () -> Unit) {
         captureRoboImage(
             "src/test/screenshots/${screen}_${appearance.fileSuffix}.png",
+            roborazziOptions = RoborazziOptions(compareOptions = RoborazziOptions.CompareOptions(changeThreshold = tolerance)),
             roborazziComposeOptions = RoborazziComposeOptions { addOption(Settle) },
         ) {
             CompositionLocalProvider(LocalClock provides SampleAgents.clock) {
