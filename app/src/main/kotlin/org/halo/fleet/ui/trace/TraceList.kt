@@ -71,6 +71,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.halo.fleet.R
+import org.halo.fleet.ui.itemMotion
 import org.halo.fleet.sync.agentTitle
 import org.halo.fleet.sync.compareDecimal
 import org.halo.fleet.sync.roleTitle
@@ -90,7 +91,10 @@ import org.halo.fleet.ui.LocalHeaderFocus
  * response in progress, steering messages not yet taken in, what the agent
  * is doing, and the async calls still running. It follows new content like
  * the chat, and opening a row stops following. Each new count from
- * [latestRequests], such as after sending, glides to the end.
+ * [latestRequests], such as after sending, glides to the end. Rows are
+ * keyed and keep their arguments while unchanged, so a live update
+ * recomposes only the rows it changes. [rowContent] draws each row, and is
+ * only replaced by tests.
  */
 @Composable
 fun TraceList(
@@ -107,6 +111,19 @@ fun TraceList(
     onLoadOlder: () -> Unit,
     onLeave: (ReadingPosition) -> Unit,
     modifier: Modifier = Modifier,
+    // It captures nothing: a composable lambda that did would recompose every row whenever Trace does.
+    rowContent: @Composable (
+        row: TraceRow,
+        expanded: Boolean,
+        images: BlobImages,
+        roleTitles: Map<String, String>,
+        onToggle: (String) -> Unit,
+        onOpenAgent: (String) -> Unit,
+        onOpenImage: (String) -> Unit,
+        onRawEvents: (TraceRow) -> Unit,
+    ) -> Unit = { row, expanded, images, roleTitles, onToggle, onOpenAgent, onOpenImage, onRawEvents ->
+        TraceRowView(row, expanded, images, roleTitles, onToggle, onOpenAgent, onOpenImage, onRawEvents)
+    },
 ) {
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -227,27 +244,29 @@ fun TraceList(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 items(rows, key = { it.key }, contentType = { it.kind }) { row ->
-                    TraceRowView(row, row.key in expanded, images, roleTitles, toggle, onOpenAgent, { viewing = it }, { raw = it })
+                    rowContent(row, row.key in expanded, images, roleTitles, toggle, onOpenAgent, { viewing = it }, { raw = it })
                 }
                 items(live, key = { it.key }, contentType = { it.kind }) { row ->
-                    TraceRowView(row, row.key in expanded, images, roleTitles, toggle, onOpenAgent, { viewing = it }, { raw = it })
+                    rowContent(row, row.key in expanded, images, roleTitles, toggle, onOpenAgent, { viewing = it }, { raw = it })
                 }
-                items(pending, key = { it.key }, contentType = { PENDING }) { line -> PendingLineView(line) }
+                // Rows stand in for one another as they stream and commit, and open in place,
+                // so only what is added around them fades.
+                items(pending, key = { it.key }, contentType = { PENDING }) { line -> PendingLineView(line, Modifier.itemMotion(this, move = false)) }
                 if (indicator != null) {
-                    item(key = INDICATOR, contentType = INDICATOR) { IndicatorLine(indicator) }
+                    item(key = INDICATOR, contentType = INDICATOR) { IndicatorLine(indicator, Modifier.itemMotion(this, move = false, fadeOut = false)) }
                 }
                 if (trace.childrenFailed) {
-                    item(key = CHILDREN_FAILED, contentType = CHILDREN_FAILED) { ChildrenFailed(onRetryChildren) }
+                    item(key = CHILDREN_FAILED, contentType = CHILDREN_FAILED) { ChildrenFailed(onRetryChildren, Modifier.itemMotion(this, move = false)) }
                 }
                 if (running.isNotEmpty()) {
-                    item(key = RUNNING, contentType = RUNNING) { RunningHeading() }
+                    item(key = RUNNING, contentType = RUNNING) { RunningHeading(Modifier.itemMotion(this, move = false)) }
                     items(running, key = { "running:${it.id}" }, contentType = { RUNNING_CALL }) { call ->
                         RunningCall(
                             call,
                             roleTitles,
                             onShowCall,
                             onOpenAgent,
-                            Modifier.onFocusChanged {
+                            Modifier.itemMotion(this, move = false).onFocusChanged {
                                 if (it.hasFocus) {
                                     focus.runningCall = call.id
                                 } else if (focus.runningCall == call.id && trace.running.any { running -> running.id == call.id }) {
@@ -297,10 +316,10 @@ internal fun List<TraceRow>.indexOfPosition(position: ReadingPosition): Int? {
 }
 
 @Composable
-private fun PendingLineView(line: PendingLine) {
+private fun PendingLineView(line: PendingLine, modifier: Modifier) {
     val label = stringResource(R.string.trace_pending)
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .heightIn(min = 40.dp)
             .clearAndSetSemantics { contentDescription = "$label: ${line.text}" }
@@ -316,7 +335,7 @@ private fun PendingLineView(line: PendingLine) {
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun IndicatorLine(indicator: TraceIndicator) {
+private fun IndicatorLine(indicator: TraceIndicator, modifier: Modifier) {
     val text = when (indicator) {
         TraceIndicator.Working -> stringResource(R.string.working)
         TraceIndicator.Compacting -> stringResource(R.string.compacting)
@@ -325,7 +344,7 @@ private fun IndicatorLine(indicator: TraceIndicator) {
         is TraceIndicator.RunningTools -> pluralStringResource(R.plurals.trace_running_tools, indicator.count, indicator.count)
     }
     Row(
-        Modifier
+        modifier
             .heightIn(min = 40.dp)
             .padding(horizontal = 12.dp)
             .semantics { liveRegion = LiveRegionMode.Polite },
@@ -338,9 +357,9 @@ private fun IndicatorLine(indicator: TraceIndicator) {
 }
 
 @Composable
-private fun ChildrenFailed(onRetry: () -> Unit) {
+private fun ChildrenFailed(onRetry: () -> Unit, modifier: Modifier) {
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .padding(start = 12.dp)
             .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
@@ -357,10 +376,10 @@ private fun ChildrenFailed(onRetry: () -> Unit) {
 }
 
 @Composable
-private fun RunningHeading() {
+private fun RunningHeading(modifier: Modifier) {
     Text(
         stringResource(R.string.running_in_background),
-        modifier = Modifier
+        modifier = modifier
             .padding(start = 12.dp, top = 20.dp, bottom = 4.dp)
             .semantics { heading() },
         style = MaterialTheme.typography.titleSmall,

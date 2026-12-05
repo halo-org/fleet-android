@@ -35,14 +35,19 @@ sealed interface SectionBody {
     data object None : SectionBody
 }
 
-/** A section of an open row. [copy] is the full content to copy, or null when there is nothing to copy. */
+/**
+ * A section of an open row. [copy] is the full content to copy, made only
+ * when it is copied, or null when there is nothing to copy.
+ */
 @Immutable
-data class DetailSection(
+class DetailSection(
     val kind: SectionKind,
     val body: SectionBody,
-    val copy: String? = null,
+    copy: (() -> String)? = null,
     val images: List<String> = emptyList(),
-)
+) {
+    val copy: Lazy<String>? = copy?.let(::lazy)
+}
 
 /** The sections of an open row, as Fleet Web's trace-render.js builds them. */
 fun detailSections(row: TraceRow): List<DetailSection> {
@@ -56,9 +61,9 @@ fun detailSections(row: TraceRow): List<DetailSection> {
                 if (input.text.isEmpty()) {
                     DetailSection(kind, SectionBody.Note(SectionNote.WaitingForArguments))
                 } else {
-                    DetailSection(kind, SectionBody.Code(input.text), copy = input.text)
+                    DetailSection(kind, SectionBody.Code(input.text), copy = { input.text })
                 }
-            is CallInput.Arguments -> DetailSection(kind, SectionBody.Value(input.value), copy = prettyJson(input.value))
+            is CallInput.Arguments -> DetailSection(kind, SectionBody.Value(input.value), copy = { prettyJson(input.value) })
         }
         val output = (row.result?.payload as? EventPayload.ToolResult)?.output
         if (output != null) {
@@ -74,12 +79,12 @@ fun detailSections(row: TraceRow): List<DetailSection> {
                 sections += DetailSection(
                     if (output.isError) SectionKind.Error else SectionKind.Result,
                     body,
-                    copy = text.ifEmpty { null },
+                    copy = text.ifEmpty { null }?.let { found -> { found } },
                     images = images,
                 )
             }
             if (structured != null) {
-                sections += DetailSection(SectionKind.StructuredOutput, SectionBody.Value(structured), copy = prettyJson(structured))
+                sections += DetailSection(SectionKind.StructuredOutput, SectionBody.Value(structured), copy = { prettyJson(structured) })
             }
         } else if (row.status != TraceStatus.Generating) {
             val note = when (row.status) {
@@ -95,19 +100,19 @@ fun detailSections(row: TraceRow): List<DetailSection> {
         TraceKind.Input -> {
             val content = (row.event?.payload as? EventPayload.Input)?.content.orEmpty()
             val text = contentText(content.filter { it !is ContentBlock.Image })
-            DetailSection(SectionKind.Content, if (text.isEmpty()) SectionBody.None else SectionBody.Prose(text), text.ifEmpty { null }, imageIds(content))
+            DetailSection(SectionKind.Content, if (text.isEmpty()) SectionBody.None else SectionBody.Prose(text), text.ifEmpty { null }?.let { found -> { found } }, imageIds(content))
         }
         TraceKind.ProviderTool -> when {
-            row.text.isNotEmpty() -> DetailSection(SectionKind.Content, SectionBody.Code(row.text), row.text)
+            row.text.isNotEmpty() -> DetailSection(SectionKind.Content, SectionBody.Code(row.text), copy = { row.text })
             else -> DetailSection(SectionKind.Content, SectionBody.Note(if (row.streaming) SectionNote.ProviderRunning else SectionNote.ProviderNoContent))
         }
         TraceKind.Text, TraceKind.Reasoning ->
             if (row.text.isNotEmpty()) {
-                DetailSection(SectionKind.Content, SectionBody.Prose(row.text), row.text)
+                DetailSection(SectionKind.Content, SectionBody.Prose(row.text), copy = { row.text })
             } else {
                 DetailSection(SectionKind.Content, SectionBody.RowSummary(row))
             }
-        TraceKind.Unknown -> DetailSection(SectionKind.Content, SectionBody.Code(row.text), row.text)
+        TraceKind.Unknown -> DetailSection(SectionKind.Content, SectionBody.Code(row.text), copy = { row.text })
         TraceKind.Compaction, TraceKind.TurnEnd, TraceKind.Tool -> DetailSection(SectionKind.Content, SectionBody.RowSummary(row))
     }
     return listOf(section)

@@ -1,5 +1,9 @@
 package org.halo.fleet.ui.trace
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,7 +22,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -34,7 +37,8 @@ import org.halo.fleet.ui.conversation.CopyButton
 @Composable
 fun RawEventsDialog(events: List<Event>, onClose: () -> Unit) {
     val title = stringResource(R.string.trace_events, events.joinToString(", ") { it.cursor })
-    val json = remember(events) { rawEventsJson(events) }
+    // Events can be large, so their JSON is written off the main thread.
+    val json by produceState<String?>(null, events) { value = withContext(Dispatchers.Default) { rawEventsJson(events) } }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
@@ -46,7 +50,9 @@ fun RawEventsDialog(events: List<Event>, onClose: () -> Unit) {
                             Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.close_event))
                         }
                     },
-                    actions = { CopyButton(json, stringResource(R.string.trace_copy_events)) },
+                    actions = {
+                        json?.let { text -> CopyButton({ text }, stringResource(R.string.trace_copy_events), iconSize = 24.dp) }
+                    },
                 )
             },
         ) { padding ->
@@ -58,7 +64,7 @@ fun RawEventsDialog(events: List<Event>, onClose: () -> Unit) {
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
             ) {
                 Text(
-                    json,
+                    json.orEmpty(),
                     modifier = Modifier.padding(16.dp),
                     style = MaterialTheme.typography.bodySmall.monospace(),
                 )

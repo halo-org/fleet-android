@@ -1,6 +1,7 @@
 package org.halo.fleet.ui.conversation
 
 import android.content.ClipData
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -16,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -57,6 +59,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
@@ -218,7 +221,7 @@ private fun CodeBlock(code: String, language: String?) {
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
         Column {
-            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     language.orEmpty(),
                     modifier = Modifier.weight(1f),
@@ -227,7 +230,7 @@ private fun CodeBlock(code: String, language: String?) {
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                CopyButton(code, stringResource(R.string.copy_code))
+                CopyButton({ code }, stringResource(R.string.copy_code))
             }
             Text(
                 code,
@@ -322,9 +325,9 @@ private fun TableView(table: MarkdownBlock.Table) {
     }
 }
 
-/** Copies [text], then shows a check and says “Copied” for 1.5 s. */
+/** Copies [text], made only when pressed, then shows a check and says “Copied” for 1.5 s. */
 @Composable
-fun CopyButton(text: String, label: String, modifier: Modifier = Modifier) {
+fun CopyButton(text: () -> String, label: String, modifier: Modifier = Modifier, iconSize: Dp = CopyIconSize) {
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     var copied by remember { mutableStateOf(false) }
@@ -344,7 +347,7 @@ fun CopyButton(text: String, label: String, modifier: Modifier = Modifier) {
         onClick = {
             scope.launch {
                 try {
-                    clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(label, text)))
+                    clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(label, text())))
                     copied = true
                 } catch (e: CancellationException) {
                     throw e
@@ -354,14 +357,23 @@ fun CopyButton(text: String, label: String, modifier: Modifier = Modifier) {
             }
         },
         modifier = modifier,
+        colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
     ) {
-        Icon(
-            painterResource(if (copied) R.drawable.ic_check else R.drawable.ic_content_copy),
-            contentDescription = description,
-            modifier = Modifier.size(20.dp),
-        )
+        Crossfade(copied, animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(), label = "copied") { done ->
+            Icon(
+                painterResource(if (done) R.drawable.ic_check else R.drawable.ic_content_copy),
+                contentDescription = description,
+                modifier = Modifier.size(iconSize),
+            )
+        }
     }
 }
+
+/** A quiet action's glyph, small beside text. */
+val CopyIconSize = 18.dp
+
+/** How far a [CopyButton]'s glyph sits in from its edges, to line it up with text. */
+val CopyGlyphInset = (48.dp - CopyIconSize) / 2
 
 private val MAX_CELL_WIDTH = 280.dp
 private val QUOTE_BAR = 4.dp

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -85,6 +86,7 @@ import kotlinx.coroutines.launch
 import org.halo.fleet.R
 import org.halo.fleet.ui.EmptyState
 import org.halo.fleet.ui.LocalHeaderFocus
+import org.halo.fleet.ui.itemMotion
 import org.halo.fleet.sync.compareDecimal
 
 /**
@@ -160,8 +162,9 @@ internal fun ChatList(
     onLoadOlder: () -> Unit,
     onLeave: (ReadingPosition) -> Unit,
     modifier: Modifier = Modifier,
-    itemContent: @Composable LazyItemScope.(item: ChatItem, rise: Boolean, onOpenImage: (String) -> Unit) -> Unit =
-        { item, rise, onOpenImage -> ChatItemView(item, images, onOpenImage, Modifier.riseIn(rise)) },
+    // It captures nothing: a composable lambda that did would recompose every item whenever the chat does.
+    itemContent: @Composable LazyItemScope.(item: ChatItem, images: BlobImages, rise: Boolean, onOpenImage: (String) -> Unit) -> Unit =
+        { item, images, rise, onOpenImage -> ChatItemView(item, images, onOpenImage, Modifier.riseIn(rise)) },
 ) {
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -247,25 +250,27 @@ internal fun ChatList(
                 ),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
+                // Messages swap in for the reply in progress and the steering they were, so
+                // they neither fade nor move; those that arrive live rise into place instead.
                 items(history, key = { it.key }, contentType = { it.contentType }) { item ->
-                    itemContent(item, item.key in rising) { viewing = it }
+                    itemContent(item, images, item.key in rising) { viewing = it }
                 }
                 if (showPreview) {
                     item(key = ChatItem.PREVIEW, contentType = REPLY) {
-                        chat.preview?.let { ChatItemView(it, images, onOpenImage = {}) }
+                        chat.preview?.let { ChatItemView(it, images, onOpenImage = {}, Modifier.itemMotion(this, move = false, fadeOut = false)) }
                     }
                 }
                 items(pending, key = { it.key }, contentType = { it.contentType }) { item ->
-                    itemContent(item, item.key in rising) { viewing = it }
+                    itemContent(item, images, item.key in rising) { viewing = it }
                 }
                 status.indicator?.let { indicator ->
-                    item(key = INDICATOR, contentType = INDICATOR) { WorkingIndicator(indicator) }
+                    item(key = INDICATOR, contentType = INDICATOR) { WorkingIndicator(indicator, Modifier.itemMotion(this, move = false, fadeOut = false)) }
                 }
                 if (status.background) {
-                    item(key = BACKGROUND, contentType = BACKGROUND) { BackgroundHint() }
+                    item(key = BACKGROUND, contentType = BACKGROUND) { BackgroundHint(Modifier.itemMotion(this, move = false)) }
                 }
                 if (status.empty) {
-                    item(key = EMPTY, contentType = EMPTY) { NoMessages() }
+                    item(key = EMPTY, contentType = EMPTY) { NoMessages(Modifier.itemMotion(this, move = false, fadeOut = false)) }
                 }
             }
         }
@@ -346,10 +351,14 @@ private fun AgentReply(reply: ChatItem.AgentReply, modifier: Modifier) {
     val label = stringResource(if (reply.streaming) R.string.agent_response_in_progress else R.string.agent_response)
     Column(modifier.fillMaxWidth().semantics { contentDescription = label }) {
         SelectionContainer { MarkdownBlocks(reply.blocks) }
-        reply.copyText?.let { text ->
-            // A quiet row of actions under the reply, its first glyph in line with the text.
-            Row(Modifier.offset(x = (-12).dp)) {
-                CopyButton(text, stringResource(R.string.copy_response))
+        // A quiet row of actions under the reply, its first glyph in line with the text. A
+        // reply in progress keeps its place, so the finished reply that replaces it does not jump.
+        val text = reply.copyText
+        if (text == null) {
+            Spacer(Modifier.height(ACTIONS_HEIGHT))
+        } else {
+            Row(Modifier.height(ACTIONS_HEIGHT).offset(x = -CopyGlyphInset), verticalAlignment = Alignment.CenterVertically) {
+                CopyButton({ text }, stringResource(R.string.copy_response))
             }
         }
     }
@@ -396,9 +405,9 @@ private fun Marker(kind: MarkerKind, modifier: Modifier) {
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun WorkingIndicator(indicator: Indicator) {
+private fun WorkingIndicator(indicator: Indicator, modifier: Modifier) {
     Row(
-        Modifier
+        modifier
             .heightIn(min = STATUS_HEIGHT)
             .semantics { liveRegion = LiveRegionMode.Polite },
         verticalAlignment = Alignment.CenterVertically,
@@ -421,9 +430,9 @@ private fun WorkingIndicator(indicator: Indicator) {
 
 /** Says that async tool calls run on after the turn, without saying what they are. */
 @Composable
-private fun BackgroundHint() {
+private fun BackgroundHint(modifier: Modifier) {
     Row(
-        Modifier
+        modifier
             .heightIn(min = STATUS_HEIGHT)
             .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
         verticalAlignment = Alignment.CenterVertically,
@@ -441,8 +450,8 @@ private fun BackgroundHint() {
 }
 
 @Composable
-private fun NoMessages() {
-    EmptyState(R.drawable.ic_chat, stringResource(R.string.no_messages), Modifier.padding(vertical = 48.dp))
+private fun NoMessages(modifier: Modifier) {
+    EmptyState(R.drawable.ic_chat, stringResource(R.string.no_messages), modifier.padding(vertical = 48.dp))
 }
 
 /** Earlier history loading, or failing with **Retry**, floating over the top of the chat or Trace. */
@@ -522,6 +531,7 @@ private const val BACKGROUND = "background"
 private const val EMPTY = "empty"
 private const val OLDER_AHEAD = 3
 private val STATUS_HEIGHT = 32.dp
+private val ACTIONS_HEIGHT = 48.dp
 private val STATUS_MARK = 28.dp
 private val UserBubble = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomEnd = 8.dp, bottomStart = 24.dp)
 

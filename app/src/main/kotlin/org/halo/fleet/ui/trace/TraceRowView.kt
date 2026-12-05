@@ -1,7 +1,11 @@
 package org.halo.fleet.ui.trace
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -11,6 +15,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -49,6 +54,7 @@ import org.halo.fleet.sync.EventPayload
 import org.halo.fleet.ui.conversation.BlobImage
 import org.halo.fleet.ui.conversation.BlobImages
 import org.halo.fleet.ui.conversation.CopyButton
+import org.halo.fleet.ui.conversation.CopyGlyphInset
 
 /**
  * One row of Trace: a dense line that opens in place into its details,
@@ -72,20 +78,22 @@ fun TraceRowView(
         MaterialTheme.motionScheme.defaultEffectsSpec(),
         label = "row",
     )
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()),
-        shape = MaterialTheme.shapes.large,
-        color = container,
-    ) {
+    val motion = MaterialTheme.motionScheme
+    Surface(modifier = modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = container) {
         Column {
             if (row.kind == TraceKind.TurnEnd || row.kind == TraceKind.Compaction) {
                 MarkerLine(row, expanded, onToggle)
             } else {
                 RowLine(row, expanded, onToggle)
             }
-            if (expanded) RowDetails(row, images, roleTitles, onOpenAgent, onOpenImage, onRawEvents)
+            // The details unfold downward from the line, so nothing above it moves.
+            AnimatedVisibility(
+                visible = expanded,
+                enter = expandVertically(motion.defaultSpatialSpec(), expandFrom = Alignment.Top) + fadeIn(motion.defaultEffectsSpec()),
+                exit = shrinkVertically(motion.fastSpatialSpec(), shrinkTowards = Alignment.Top) + fadeOut(motion.fastEffectsSpec()),
+            ) {
+                RowDetails(row, images, roleTitles, onOpenAgent, onOpenImage, onRawEvents)
+            }
         }
     }
 }
@@ -253,7 +261,8 @@ private fun Section(row: TraceRow, section: DetailSection, images: BlobImages, o
                     SectionKind.StructuredOutput -> R.string.trace_copy_structured_output
                     SectionKind.Content -> R.string.trace_copy_content
                 }
-                CopyButton(text, stringResource(copy))
+                // Its glyph lines up with the end of the details.
+                CopyButton({ text.value }, stringResource(copy), Modifier.offset(x = CopyGlyphInset))
             }
         }
         when (val body = section.body) {

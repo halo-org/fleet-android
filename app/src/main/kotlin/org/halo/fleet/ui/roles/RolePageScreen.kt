@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -50,6 +51,7 @@ import org.halo.fleet.R
 import org.halo.fleet.roles.ToolLookup
 import org.halo.fleet.roles.ToolkitTool
 import org.halo.fleet.ui.conversation.CopyButton
+import org.halo.fleet.ui.conversation.CopyGlyphInset
 import org.halo.fleet.ui.conversation.MarkdownBlocks
 import org.halo.fleet.ui.trace.ValueView
 import org.halo.fleet.ui.trace.monospace
@@ -387,7 +389,7 @@ private fun LazyListScope.prompt(page: RolePage) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             SectionHeading(stringResource(R.string.role_section_system_prompt), Modifier.weight(1f))
             if (page.systemPrompt.isNotEmpty()) {
-                CopyButton(page.systemPrompt, stringResource(R.string.copy_system_prompt), Modifier.padding(top = 16.dp))
+                CopyButton({ page.systemPrompt }, stringResource(R.string.copy_system_prompt), Modifier.padding(top = 16.dp).offset(x = CopyGlyphInset))
             }
         }
     }
@@ -396,7 +398,7 @@ private fun LazyListScope.prompt(page: RolePage) {
         item(key = "prompt:empty", contentType = "empty") { EmptyNote(stringResource(R.string.role_no_system_prompt)) }
         return
     }
-    itemsIndexed(blocks, contentType = { _, block -> block::class }) { index, block ->
+    itemsIndexed(blocks, key = { index, _ -> "prompt:$index" }, contentType = { _, block -> block::class }) { index, block ->
         val first = index == 0
         val last = index == blocks.lastIndex
         val corner = 20.dp
