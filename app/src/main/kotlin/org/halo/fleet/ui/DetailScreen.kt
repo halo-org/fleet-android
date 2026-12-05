@@ -8,9 +8,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
@@ -18,10 +20,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import org.halo.fleet.ui.agents.BackToAgentsButton
 import org.halo.fleet.ui.agents.ShowAgentListButton
 import org.halo.fleet.ui.connection.ConnectionPill
@@ -33,7 +37,8 @@ import org.halo.fleet.ui.connection.ConnectionPillState
  * status, which the list shows otherwise. A [navigationIcon] of its own,
  * such as a subagent's way up to its parent, takes the way back's place.
  * Where the list was hidden on a wide window, [onShowList] brings it back.
- * Content finds the screen's [HeaderFocus] in [LocalHeaderFocus].
+ * [belowBar], such as tabs, sits directly under the bar. Content finds the
+ * screen's [HeaderFocus] in [LocalHeaderFocus].
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -50,6 +55,7 @@ fun DetailScreen(
     navigationIcon: (@Composable () -> Unit)? = null,
     onShowList: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
+    belowBar: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit = {},
 ) {
     // Keyboard focus goes to the way back when the connection's button goes away.
@@ -72,21 +78,26 @@ fun DetailScreen(
             .onFocusChanged { header.screenFocused = it.hasFocus },
         topBar = {
             val barModifier = Modifier.focusRequester(header.requester).onFocusChanged { header.focused = it.hasFocus }
-            if (subtitle == null) {
-                TopAppBar(
-                    title = { Text(title, Modifier.semantics { heading() }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    modifier = barModifier,
-                    navigationIcon = navigation,
-                    actions = actions,
-                )
-            } else {
-                TopAppBar(
-                    title = { Text(title, Modifier.semantics { heading() }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    subtitle = subtitle,
-                    modifier = barModifier,
-                    navigationIcon = navigation,
-                    actions = actions,
-                )
+            val heading: @Composable () -> Unit = {
+                Text(title, Modifier.semantics { heading() }, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Column {
+                if (subtitle == null) {
+                    TopAppBar(title = heading, modifier = barModifier, navigationIcon = navigation, actions = actions)
+                } else {
+                    // Large text needs a taller bar for the title and the line under it.
+                    val typography = MaterialTheme.typography
+                    val lines = with(LocalDensity.current) { typography.titleLarge.lineHeight.toDp() + typography.labelMedium.lineHeight.toDp() }
+                    TopAppBar(
+                        title = heading,
+                        subtitle = subtitle,
+                        modifier = barModifier,
+                        navigationIcon = navigation,
+                        actions = actions,
+                        expandedHeight = maxOf(TopAppBarDefaults.TopAppBarExpandedHeight, lines + BAR_PADDING),
+                    )
+                }
+                belowBar?.invoke()
             }
         },
     ) { padding ->
@@ -96,3 +107,5 @@ fun DetailScreen(
         }
     }
 }
+
+private val BAR_PADDING = 16.dp

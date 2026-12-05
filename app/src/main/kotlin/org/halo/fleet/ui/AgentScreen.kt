@@ -1,5 +1,11 @@
 package org.halo.fleet.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +20,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -68,6 +75,8 @@ import org.halo.fleet.ui.conversation.reporting
 import org.halo.fleet.ui.trace.TraceList
 import org.halo.fleet.ui.trace.TraceState
 import org.halo.fleet.ui.trace.ViewSwitch
+import org.halo.fleet.ui.trace.ViewTabs
+import org.halo.fleet.ui.trace.viewTabsWanted
 
 /** What a screen beside or over the agent list shows around its content, and where it can go. */
 @Stable
@@ -182,7 +191,7 @@ fun AgentScreen(
         // Subagents take no messages, and a deleted agent none at all. The composer stays in Trace.
         WithComposer(
             showComposer = !isSubagent(agents, chat, agent.id) && chat.load != LoadState.Deleted,
-            notice = chat.stall?.let { stall ->
+            notice = chat.stall?.takeIf { it.notice != null }?.let { stall ->
                 { StallNoticeBar(stall, model::retryStall, stallFocus.modifier, stallFocus.retry) }
             },
             composer = {
@@ -282,7 +291,13 @@ fun WithComposer(
     notice: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
-    val below = showComposer || notice != null
+    // The notice keeps its last content while it leaves, and makes or gives back its room as it goes.
+    var shown by remember { mutableStateOf(notice) }
+    if (notice != null) shown = notice
+    val noticeState = remember { MutableTransitionState(notice != null) }
+    noticeState.targetState = notice != null
+    val below = showComposer || noticeState.currentState || noticeState.targetState
+    val motion = MaterialTheme.motionScheme
     Column(Modifier.fillMaxSize()) {
         Box(
             Modifier
@@ -297,7 +312,13 @@ fun WithComposer(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Column(Modifier.widthIn(max = MAX_COMPOSER_WIDTH)) {
-                    notice?.invoke()
+                    AnimatedVisibility(
+                        visibleState = noticeState,
+                        enter = expandVertically(motion.defaultSpatialSpec(), expandFrom = Alignment.Bottom) + fadeIn(motion.defaultEffectsSpec()),
+                        exit = shrinkVertically(motion.fastSpatialSpec(), shrinkTowards = Alignment.Bottom) + fadeOut(motion.fastEffectsSpec()),
+                    ) {
+                        shown?.invoke()
+                    }
                     if (showComposer) composer()
                 }
             }
@@ -347,6 +368,7 @@ fun AgentScreenContent(
         }
         else -> null
     }
+    val tabs = viewTabsWanted()
     DetailScreen(
         title = title,
         listShowing = chrome.listShowing,
@@ -367,8 +389,13 @@ fun AgentScreenContent(
             }
         },
         actions = {
-            if (metadata != null) ViewSwitch(trace.showing, onShowTrace)
+            if (metadata != null && !tabs) ViewSwitch(trace.showing, onShowTrace)
             if (menu != null) StatusMenuButton(menu, title, menuEnabled, onMenuAction)
+        },
+        belowBar = if (metadata != null && tabs) {
+            { ViewTabs(trace.showing, onShowTrace) }
+        } else {
+            null
         },
         content = content,
     )
