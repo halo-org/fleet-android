@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -334,8 +335,8 @@ private fun AgentListContent.itemIndex(id: String): Int? {
  * beside it. Choosing a section lists its agents in place of the ready
  * ones, and choosing it again returns to them. The buttons keep their
  * places and sizes. Where the pane's [width] leaves too little room for
- * their names beside their counts, the names go under icons, and with
- * large text the icons show alone.
+ * their names beside their counts, the names go under icons, as in a
+ * navigation bar, and with large text the icons show alone.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -349,10 +350,14 @@ private fun SectionToolbar(
     width: Dp,
     modifier: Modifier = Modifier,
 ) {
-    val room = ((width - TOOLBAR_CHROME) / 3).coerceAtMost(SECTION_WIDTH)
+    val room = (width - TOOLBAR_CHROME) / 3
     val iconsOnly = LocalDensity.current.fontScale > LARGE_TEXT
     val stacked = !iconsOnly && room < SECTION_WIDTH
-    val itemWidth = if (iconsOnly) room.coerceIn(48.dp, COMPACT_SECTION_WIDTH) else room
+    val itemWidth = when {
+        iconsOnly -> room.coerceIn(48.dp, COMPACT_SECTION_WIDTH)
+        stacked -> room.coerceIn(56.dp, STACKED_SECTION_WIDTH)
+        else -> SECTION_WIDTH
+    }
     val colors = MaterialTheme.colorScheme
     val toggleColors = ToggleButtonDefaults.colors(
         containerColor = Color.Transparent,
@@ -375,51 +380,54 @@ private fun SectionToolbar(
         colors = FloatingToolbarDefaults.standardFloatingToolbarColors(),
     ) {
         val sections = listOf(Section.Working to working, Section.Snoozed to snoozed, Section.Settled to null)
-        for ((choice, count) in sections) {
-            val checked = section == choice
-            ToggleButton(
-                checked = checked,
-                onCheckedChange = { onChoose(if (it) choice else Section.Ready) },
-                modifier = Modifier
-                    .width(itemWidth)
-                    .focusRequester(focus.getValue(choice)),
-                colors = toggleColors,
-                contentPadding = PaddingValues(horizontal = 8.dp),
-            ) {
-                val badge = @Composable {
-                    if (count != null && count > 0) {
-                        Badge(
-                            containerColor = if (checked) colors.onPrimary else colors.secondaryContainer,
-                            contentColor = if (checked) colors.primary else colors.onSecondaryContainer,
-                        ) { Text(count.toString()) }
-                    }
-                }
-                if (iconsOnly || stacked) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        // A count over a small icon stays small with large text, so that it does not hide the icon.
-                        val density = LocalDensity.current
-                        val badgeDensity = Density(density.density, minOf(density.fontScale, BADGE_TEXT_SCALE))
-                        BadgedBox(badge = { CompositionLocalProvider(LocalDensity provides badgeDensity) { badge() } }) {
-                            Icon(
-                                painterResource(choice.icon),
-                                contentDescription = if (iconsOnly) stringResource(choice.label) else null,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                        if (stacked) {
-                            Text(
-                                stringResource(choice.label),
-                                style = MaterialTheme.typography.labelSmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+        Row(horizontalArrangement = Arrangement.spacedBy(SECTION_GAP), verticalAlignment = Alignment.CenterVertically) {
+            for ((choice, count) in sections) {
+                val checked = section == choice
+                ToggleButton(
+                    checked = checked,
+                    onCheckedChange = { onChoose(if (it) choice else Section.Ready) },
+                    modifier = Modifier
+                        .width(itemWidth)
+                        .then(if (stacked) Modifier.heightIn(min = STACKED_SECTION_HEIGHT) else Modifier)
+                        .focusRequester(focus.getValue(choice)),
+                    colors = toggleColors,
+                    contentPadding = PaddingValues(horizontal = if (stacked) 4.dp else 8.dp),
+                ) {
+                    val badge = @Composable {
+                        if (count != null && count > 0) {
+                            Badge(
+                                containerColor = if (checked) colors.onPrimary else colors.secondaryContainer,
+                                contentColor = if (checked) colors.primary else colors.onSecondaryContainer,
+                            ) { Text(count.toString()) }
                         }
                     }
-                } else {
-                    Text(stringResource(choice.label), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    if (count != null && count > 0) {
-                        Spacer(Modifier.width(6.dp))
-                        badge()
+                    if (iconsOnly || stacked) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            // A count over a small icon stays small with large text, so that it does not hide the icon.
+                            val density = LocalDensity.current
+                            val badgeDensity = Density(density.density, minOf(density.fontScale, BADGE_TEXT_SCALE))
+                            BadgedBox(badge = { CompositionLocalProvider(LocalDensity provides badgeDensity) { badge() } }) {
+                                Icon(
+                                    painterResource(choice.icon),
+                                    contentDescription = if (iconsOnly) stringResource(choice.label) else null,
+                                    modifier = Modifier.size(24.dp),
+                                )
+                            }
+                            if (stacked) {
+                                Text(
+                                    stringResource(choice.label),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    } else {
+                        Text(stringResource(choice.label), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        if (count != null && count > 0) {
+                            Spacer(Modifier.width(6.dp))
+                            badge()
+                        }
                     }
                 }
             }
@@ -468,13 +476,16 @@ private val LIST_TOP = 4.dp
 private const val EMPTY_HEIGHT = 0.8f
 private const val LARGE_TEXT = 1.3f
 private val SECTION_WIDTH = 96.dp
+private val SECTION_GAP = 4.dp
 
-/** What the floating toolbar takes besides its buttons: margins, its own padding, the gap and the button. */
-private val TOOLBAR_CHROME = 16.dp * 2 + 8.dp * 2 + 8.dp + 56.dp
+/** What the floating toolbar takes besides its buttons: margins, its own padding, the gaps and the button. */
+private val TOOLBAR_CHROME = 16.dp * 2 + 8.dp * 2 + SECTION_GAP * 2 + 8.dp + 56.dp
+private val STACKED_SECTION_WIDTH = 72.dp
+private val STACKED_SECTION_HEIGHT = 56.dp
 private val COMPACT_SECTION_WIDTH = 56.dp
 
-/** The floating toolbar's height and the space around it. */
-private val TOOLBAR_ROOM = 64.dp + 32.dp
+/** The floating toolbar's height, with names under icons, and the space around it. */
+private val TOOLBAR_ROOM = 72.dp + 32.dp
 private const val AGENT = "agent"
 private const val PINNED_HEADING = "pinned-heading"
 private const val PINNED_GAP = "pinned-gap"
