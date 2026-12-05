@@ -122,6 +122,18 @@ class FleetApi(
         create: Boolean = false,
         timeout: Duration = READ_TIMEOUT,
         headers: Map<String, String> = emptyMap(),
+    ): ApiResponse = send(session, path, method, requestBody(method, body), key, version, create, timeout, headers)
+
+    private suspend fun send(
+        session: Session,
+        path: String,
+        method: String,
+        body: RequestBody?,
+        key: String?,
+        version: String?,
+        create: Boolean,
+        timeout: Duration,
+        headers: Map<String, String> = emptyMap(),
     ): ApiResponse = withContext(Dispatchers.IO) {
         val request = Request.Builder()
             .url(session.server.endpoint(path))
@@ -133,7 +145,7 @@ class FleetApi(
                 if (create) header("If-None-Match", "*")
                 headers.forEach { (name, value) -> header(name, value) }
             }
-            .method(method, requestBody(method, body))
+            .method(method, body)
             .build()
         val call = requestClient.newCall(request)
         call.timeout().timeout(timeout.inWholeMilliseconds, TimeUnit.MILLISECONDS)
@@ -151,9 +163,19 @@ class FleetApi(
      * @throws ApiError when Fleet answers with an error status.
      * @throws IOException when there is no answer or the blob is too large.
      */
-    suspend fun blob(session: Session, id: String): ByteArray = withContext(Dispatchers.IO) {
+    suspend fun blob(session: Session, id: String): ByteArray = download(session, "/blobs/$id").bytes
+
+    /**
+     * Reads the bytes at [path], such as a skill's file, with the `ETag`
+     * they were read at. Anything over 10 MiB, the most Fleet stores in a
+     * blob or a skill file, is refused rather than held.
+     *
+     * @throws ApiError when Fleet answers with an error status.
+     * @throws IOException when there is no answer or the file is too large.
+     */
+    suspend fun download(session: Session, path: String): Download = withContext(Dispatchers.IO) {
         val request = Request.Builder()
-            .url(session.server.endpoint("/blobs/$id"))
+            .url(session.server.endpoint(path))
             .header("Authorization", "Bearer ${session.token}")
             .build()
         val call = requestClient.newCall(request)
@@ -162,10 +184,10 @@ class FleetApi(
             call.cancelWith {
                 if (!response.isSuccessful) throw apiError(session, response.code, response.body.string())
                 val length = response.body.contentLength()
-                if (length > MAX_BLOB_BYTES) throw IOException("The blob is too large")
+                if (length > MAX_BLOB_BYTES) throw IOException("The file is too large")
                 val source = response.body.source()
-                if (source.request(MAX_BLOB_BYTES + 1)) throw IOException("The blob is too large")
-                source.readByteArray()
+                if (source.request(MAX_BLOB_BYTES + 1)) throw IOException("The file is too large")
+                Download(source.readByteArray(), response.header("ETag"))
             }
         }
     }
@@ -206,18 +228,30 @@ class FleetApi(
      * Sends a prepared write, retrying a failure that may be temporary. Every
      * attempt repeats the operation exactly, so Fleet applies it at most once.
      */
-    suspend fun write(session: Session, operation: WriteOperation): ApiResponse {
-        var attempt = 0
+    suspend fun write(session: Session, operation: WriteOperation): ApiResponse = retrying {
+        with(operation) { request(session, path, method, body, key, version, create, WRITE_TIMEOUT) }
+    }
+
+    /** Sends a prepared write of a file's bytes, retrying as [write] does. */
+    suspend fun write(session: Session, operation: FileWrite): ApiResponse = retrying {
+        with(operation) {
+            val body = content?.toRequestBody(OCTET_STREAM) ?: requestBody(method, null)
+            send(session, path, method, body, key, version, create, WRITE_TIMEOUT)
+        }
+    }
+
+    private suspend fun retrying(attempt: suspend () -> ApiResponse): ApiResponse {
+        var count = 0
         while (true) {
             try {
-                return with(operation) { request(session, path, method, body, key, version, create, WRITE_TIMEOUT) }
+                return attempt()
             } catch (e: ApiError) {
-                if (attempt == LAST_WRITE_ATTEMPT || e.status < 500) throw e
+                if (count == LAST_WRITE_ATTEMPT || e.status < 500) throw e
             } catch (e: IOException) {
-                if (attempt == LAST_WRITE_ATTEMPT) throw e
+                if (count == LAST_WRITE_ATTEMPT) throw e
             }
-            delay(WRITE_RETRY_DELAY * (1 shl attempt))
-            attempt++
+            delay(WRITE_RETRY_DELAY * (1 shl count))
+            count++
         }
     }
 
@@ -417,6 +451,7 @@ class FleetApi(
         val METHODS_WITH_BODY = setOf("POST", "PUT", "PATCH")
         val LINE_BREAKS = "\r\n".encodeUtf8()
         val JSON = "application/json".toMediaType()
+        val OCTET_STREAM = "application/octet-stream".toMediaType()
         val json = Json { ignoreUnknownKeys = true }
     }
 }

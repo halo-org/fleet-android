@@ -30,5 +30,18 @@ fun prepareWrite(
     create: Boolean = false,
 ) = WriteOperation(path, method, body, version, create, key = UUID.randomUUID().toString())
 
+/**
+ * A write of a file's [content] as it is, rather than JSON, prepared once
+ * as [WriteOperation] is. A DELETE has no content.
+ */
+class FileWrite(
+    val path: String,
+    val method: String,
+    val content: ByteArray?,
+    val version: String?,
+    val create: Boolean,
+    val key: String = UUID.randomUUID().toString(),
+)
+
 /** A new ID for something the app creates, as Fleet expects: a random 128-bit number in decimal. */
 fun newId(): String = BigInteger(UUID.randomUUID().toString().replace("-", ""), 16).toString()
