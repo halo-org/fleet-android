@@ -27,6 +27,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.navigation3.runtime.NavBackStack
 import androidx.test.core.app.ActivityScenario
 import com.github.takahirom.roborazzi.captureScreenRoboImage
+import org.halo.fleet.ui.actions.statusMenu
 import org.halo.fleet.api.ConnectionState
 import org.halo.fleet.api.Connectivity
 import org.halo.fleet.api.SubscriptionStatus
@@ -121,7 +122,7 @@ class InsetsScreenshotTest(private val device: Device) {
             onLoadSettled = {},
             onRetryConnection = {},
             agentScreen = { agent, chrome ->
-                AgentScreenContent(chat, trace ?: remember { TraceState() }, agent.id, list.agents, SampleAgents.roleTitles, chrome, onShowTrace = {}) {
+                AgentScreenContent(chat, trace ?: remember { TraceState() }, agent.id, list.agents, SampleAgents.roleTitles, chrome, onShowTrace = {}, menu = statusMenu(list.agents[agent.id], null)) {
                     WithComposer(showComposer = true, composer = { Composer() }) {
                         ConversationBody(
                             chat,

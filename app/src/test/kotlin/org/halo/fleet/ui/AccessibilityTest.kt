@@ -9,15 +9,16 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsOff
-import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.navigation3.runtime.NavBackStack
+import org.halo.fleet.ui.actions.statusMenu
 import org.halo.fleet.api.ConnectionState
 import org.halo.fleet.api.Connectivity
 import org.halo.fleet.api.SubscriptionStatus
@@ -98,7 +99,7 @@ class AccessibilityTest {
             onLoadSettled = {},
             onRetryConnection = {},
             agentScreen = { agent, chrome ->
-                AgentScreenContent(chat, trace ?: remember { TraceState() }, agent.id, list.agents, SampleAgents.roleTitles, chrome, onShowTrace = {}) {
+                AgentScreenContent(chat, trace ?: remember { TraceState() }, agent.id, list.agents, SampleAgents.roleTitles, chrome, onShowTrace = {}, menu = statusMenu(list.agents[agent.id], null)) {
                     ConversationBody(
                         chat = chat,
                         images = SampleConversation.images,
@@ -157,11 +158,10 @@ class AccessibilityTest {
     }
 
     @Test
-    fun `Chat, Trace and the list's sections say which is on, and rows say whether they are open`() {
+    fun `Trace and the list's sections say which is on, and rows say whether they are open`() {
         show { Agents(ChatState(load = LoadState.Ready), SampleTrace.details()) }
 
-        compose.onNode(hasText("Trace") and isToggleable()).assertIsOn()
-        compose.onNode(hasText("Chat") and isToggleable()).assertIsOff()
+        compose.onNodeWithText("Trace").assertExists()
         // A narrow list pane shows the sections as icons, named by their descriptions.
         compose.onNode(named("Working") and hasText("2") and isToggleable()).assertIsOff()
         compose.onNode(named("Settled") and isToggleable()).assertIsOff()

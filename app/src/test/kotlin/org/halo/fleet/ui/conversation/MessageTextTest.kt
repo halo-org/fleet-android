@@ -1,18 +1,25 @@
 package org.halo.fleet.ui.conversation
 
 import android.content.ClipboardManager
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Text
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
@@ -89,15 +96,62 @@ class MessageTextTest {
         assertTrue(compose.onNodeWithText("Row 2").getUnclippedBoundsInRoot().top < row.top)
     }
 
+    private fun finished(key: String, text: String) = ChatItem.AgentReply(key, parseMarkdown(text), copyText = text)
+
+    private fun clip() = RuntimeEnvironment.getApplication().getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.text
+
     @Test
-    fun `a reply's text can be selected`() {
-        show { ChatItemView(ChatItem.AgentReply("event:1", parseMarkdown("Deploy notes for the release"), copyText = null), images, onOpenImage = {}) }
-        assertEquals(1, compose.onAllNodes(isRoot()).fetchSemanticsNodes().size)
+    fun `only the latest reply shows its copy button`() {
+        show {
+            Column {
+                ChatItemView(finished("event:1", "Earlier notes"), images, onOpenImage = {})
+                ChatItemView(finished("event:2", "Latest notes"), images, onOpenImage = {}, latest = true)
+            }
+        }
+
+        assertEquals(1, compose.onAllNodesWithContentDescription("Copy response").fetchSemanticsNodes().size)
+        compose.onNodeWithContentDescription("Copy response").performClick()
+        compose.waitForIdle()
+        assertEquals("Latest notes", clip())
+    }
+
+    @Test
+    fun `a long-press copies any reply`() {
+        show { ChatItemView(finished("event:1", "Earlier **notes**"), images, onOpenImage = {}) }
+
+        compose.onNodeWithText("Earlier notes").performTouchInput { longClick() }
+        compose.onNodeWithText("Copy").performClick()
+        compose.waitForIdle()
+
+        assertEquals("Earlier **notes**", clip())
+        compose.onNodeWithText("Copy").assertDoesNotExist()
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun `screen readers can copy a reply as an action on it`() {
+        show { ChatItemView(finished("event:1", "Earlier notes"), images, onOpenImage = {}) }
+
+        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.CustomActions))
+            .performCustomAccessibilityActionWithLabel("Copy response")
+        compose.waitForIdle()
+
+        assertEquals("Earlier notes", clip())
+    }
+
+    @Test
+    fun `Select text shows the reply on its own to select from`() {
+        show { ChatItemView(finished("event:1", "Deploy notes for the release"), images, onOpenImage = {}) }
 
         compose.onNodeWithText("Deploy notes for the release").performTouchInput { longClick() }
+        compose.onNodeWithText("Select text").performClick()
+        compose.waitForIdle()
+        val roots = compose.onAllNodes(isRoot()).fetchSemanticsNodes().size
+
+        compose.onAllNodesWithText("Deploy notes for the release")[1].performTouchInput { longClick() }
         compose.waitForIdle()
 
         // A selected word shows a handle at each end, each in a popup of its own.
-        assertEquals(3, compose.onAllNodes(isRoot()).fetchSemanticsNodes().size)
+        assertEquals(roots + 2, compose.onAllNodes(isRoot()).fetchSemanticsNodes().size)
     }
 }

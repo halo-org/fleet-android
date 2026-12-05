@@ -58,8 +58,8 @@ class ChatListTest {
     private val counts = mutableMapOf<String, Int>()
 
     // Made once, outside composition, so that it is the same lambda however often the chat recomposes.
-    private val countingItem: @Composable LazyItemScope.(ChatItem, BlobImages, Boolean, (String) -> Unit) -> Unit =
-        { item, images, _, onOpenImage ->
+    private val countingItem: @Composable LazyItemScope.(ChatItem, BlobImages, Boolean, Boolean, (String) -> Unit) -> Unit =
+        { item, images, _, _, onOpenImage ->
             counts.merge(item.key, 1, Int::plus)
             ChatItemView(item, images, onOpenImage)
         }
@@ -176,7 +176,7 @@ class ChatListTest {
         val grown = mutableStateOf(0.dp)
         compose.setContent {
             FleetTheme(lightColorScheme()) {
-                ChatList(chat, images, onLoadOlder = {}, onLeave = {}, itemContent = { item, images, _, onOpenImage ->
+                ChatList(chat, images, onLoadOlder = {}, onLeave = {}, itemContent = { item, images, _, _, onOpenImage ->
                     Column {
                         ChatItemView(item, images, onOpenImage)
                         if (item.key == "event:30") Spacer(Modifier.height(grown.value))

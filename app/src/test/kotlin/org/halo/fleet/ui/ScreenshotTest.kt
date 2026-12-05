@@ -23,6 +23,7 @@ import org.halo.fleet.sync.AgentListState
 import org.halo.fleet.sync.AgentSummary
 import org.halo.fleet.sync.Inbox
 import org.halo.fleet.sync.SettledPages
+import org.halo.fleet.ui.actions.statusMenu
 import org.halo.fleet.ui.agents.LocalClock
 import org.halo.fleet.ui.agents.Section
 import org.halo.fleet.ui.signin.SignInProblem
@@ -163,6 +164,14 @@ class ScreenshotTest(private val appearance: Appearance) {
         connection = ConnectionState(Connectivity.Stage.Slow, Connectivity.Problem.Reconnecting),
     )
 
+    /** A long reply, for the spacing of its Markdown and of the messages around it. */
+    @Test
+    fun agentReading() = captureAgents("agent_reading", open = Destination.Agent(SampleAgents.READY), chat = SampleConversation.reading())
+
+    /** The end of the same conversation, where only the latest reply shows its copy button. */
+    @Test
+    fun conversationEnd() = captureConversation("conversation_end", SampleConversation.reading().apply { restore = null })
+
     /** A tablet with the list hidden, which a button in the open agent's top bar shows again. */
     @Test
     fun agentListHidden() {
@@ -273,7 +282,16 @@ class ScreenshotTest(private val appearance: Appearance) {
             listHidden = listHidden,
             onToggleList = if (appearance.wide) ({}) else null,
             agentScreen = { agent, chrome ->
-                AgentScreenContent(chat, trace ?: remember { TraceState() }, agent.id, state.agents, SampleAgents.roleTitles, chrome, onShowTrace = {}) {
+                AgentScreenContent(
+                    chat,
+                    trace ?: remember { TraceState() },
+                    agent.id,
+                    state.agents,
+                    SampleAgents.roleTitles,
+                    chrome,
+                    onShowTrace = {},
+                    menu = statusMenu(state.agents[agent.id], null),
+                ) {
                     ConversationBody(
                         chat = chat,
                         images = SampleConversation.images,

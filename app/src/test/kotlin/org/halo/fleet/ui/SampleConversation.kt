@@ -58,6 +58,39 @@ See [the runbook](https://example.com/runbook) for details. <b>Raw HTML</b> stay
 
 That's all."""
 
+    private const val LONG_REPLY = """# Rollout plan
+
+We can ship 2.4 this week. The risky part is the billing migration, so it goes last and stays behind a flag until the numbers look right.
+
+The other two changes are small and already ran on staging for two days without a single error.
+
+## Order of changes
+
+1. Deploy the API with the new retry policy.
+   - Watch the error rate for an hour.
+   - Roll back if it rises above 0.5%.
+2. Turn on the cold-boot cache for 10% of devices.
+3. Run the billing migration in the evening window.
+
+### Before each step
+
+- Dashboards are green
+- On-call knows the plan
+  - Primary: Ana
+  - Secondary: Raj
+
+Turn the flag on with:
+
+```sh
+fleet flags set billing.v2 --percent 10
+```
+
+> If anything looks off, stop and page the on-call engineer before going on.
+
+## After the release
+
+Close the tracking issue and post a short summary in the release channel, with anything that surprised us so the next rollout goes more smoothly."""
+
     private fun reply(cursor: String, text: String) =
         ChatItem.AgentReply("event:$cursor", parseMarkdown(text), copyText = text)
 
@@ -72,6 +105,18 @@ That's all."""
             reply("2", REPLY),
             ChatItem.ToolImages("event:4", listOf("2", BROKEN_IMAGE)),
             user("5", "Thanks!"),
+        ),
+        restore = ReadingPosition(end = false, key = "event:1"),
+    )
+
+    /** A long, varied reply between short messages, read from its top, for the rhythm of text. */
+    fun reading() = ChatState(
+        load = LoadState.Ready,
+        history = listOf(
+            user("1", "How should we roll out 2.4?"),
+            reply("2", LONG_REPLY),
+            user("3", "Sounds good. Go ahead with the first step."),
+            reply("4", "Deploying the API now. I'll report the error rate in an hour."),
         ),
         restore = ReadingPosition(end = false, key = "event:1"),
     )

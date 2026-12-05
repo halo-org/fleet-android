@@ -54,6 +54,7 @@ For each, swipe back slowly, cancel, then swipe again and complete. → The pred
 - [ ] Open the agent actions sheet, the role chooser and the snooze date and time pickers. → Back closes each, with the sheet following the gesture.
 - [ ] Open an image full size. → It shrinks with the gesture and closes.
 - [ ] Open a subagent's subagent from Trace, then go back twice. → Each step returns to the agent below, at its call.
+- [ ] Open Trace from an agent's ⋮ menu (**Show trace**), then go back. → Trace eases away under the gesture and chat returns; the next back leaves the agent.
 - [ ] Open a notification for an agent, then go back. → It returns to the list.
 
 ## Composer and keyboard (IME)
@@ -92,7 +93,7 @@ For each, swipe back slowly, cancel, then swipe again and complete. → The pred
 - [ ] Open and close the agent actions sheet on a phone, the actions menu on a tablet, and **Rename…**. → Each moves quickly and smoothly with Material's motion, without stutter.
 - [ ] Drag the agent actions sheet down slowly. → Released before a third it settles back, past a third it closes. A quick flick closes it from anywhere.
 - [ ] Turn on **Remove animations** in accessibility settings, then open sheets, menus, an agent, a GIF and Settings. → Things appear without movement, and GIFs hold their first frame.
-- [ ] Toggle **Notify when agents finish**, switch Chat and Trace, and send a message. → A light tick is felt for each.
+- [ ] Toggle **Notify when agents finish**, long-press an agent reply, and send a message. → A tick is felt for each.
 - [ ] Press and hold an agent row, a Trace row and send. → Each shows a ripple, and send squares its corners while held.
 - [ ] Tap a button. → No focus ring. Press Tab on a keyboard. → A focus ring shows.
 

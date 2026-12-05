@@ -204,7 +204,7 @@ class ActionsScreenshotTest(private val appearance: Appearance) {
         val summary = summary(id)
         Agent(id) {
             StatusMenuSheet(
-                statusMenu(summary, details(id), background = background)!!,
+                statusMenu(summary, details(id), background = background)!!.copy(trace = false),
                 agentTitle(summary, SampleAgents.roleTitles.roleTitle(summary.role)),
                 onDismiss = {},
                 onAction = {},
