@@ -44,34 +44,34 @@ fun QueuedStack(queued: List<QueuedMessage>, modifier: Modifier = Modifier) {
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         queued.forEachIndexed { index, message ->
-            key(message.id) { QueuedLine(message, first = index == 0, last = index == queued.lastIndex) }
+            key(message.id) { QueuedLine(message, first = index == 0) }
         }
     }
 }
 
 @Composable
-private fun QueuedLine(message: QueuedMessage, first: Boolean, last: Boolean) {
+private fun QueuedLine(message: QueuedMessage, first: Boolean) {
     val extras = listOfNotNull(
         message.images.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.images_count, it, it) },
         message.others.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.attachments_count, it, it) },
     ).joinToString(", ")
     val text = message.text.ifEmpty { extras }
     val description = stringResource(R.string.queued_message, listOf(message.text, extras).filter(String::isNotEmpty).joinToString(", "))
-    // Grouped lines share outer corners, as Material lists do.
+    // Grouped lines share rounded outer corners, and the last one meets the composer below.
     val outer = 16.dp
     val inner = 4.dp
     Surface(
         shape = RoundedCornerShape(
             topStart = if (first) outer else inner,
             topEnd = if (first) outer else inner,
-            bottomStart = if (last) outer else inner,
-            bottomEnd = if (last) outer else inner,
+            bottomStart = inner,
+            bottomEnd = inner,
         ),
         color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = description },
     ) {
         Row(
-            Modifier.heightIn(min = 40.dp).padding(horizontal = 14.dp, vertical = 8.dp),
+            Modifier.heightIn(min = 36.dp).padding(horizontal = 14.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {

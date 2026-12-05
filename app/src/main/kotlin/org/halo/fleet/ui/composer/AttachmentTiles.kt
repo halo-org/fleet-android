@@ -3,25 +3,20 @@ package org.halo.fleet.ui.composer
 import android.util.Size
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.produceState
@@ -36,22 +31,27 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.halo.fleet.R
 import org.halo.fleet.ui.conversation.BlobImages
-import kotlin.math.roundToInt
 
 /**
- * A draft's images as a row of tiles: a preview, then “Uploading N%”, the
- * error with **Retry**, or the image's name, and a remove button. While
- * sending, the tiles cannot be used.
+ * A draft's images as a row of rounded thumbnails, each with a remove
+ * button on its corner. An upload shows its progress over the thumbnail,
+ * and a failed one an error mark that retries it, with the error in words
+ * below the row. While sending, the tiles cannot be used.
  */
 @Composable
 fun AttachmentTiles(
@@ -62,13 +62,22 @@ fun AttachmentTiles(
     onRemove: (Attachment) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    LazyRow(
-        modifier.semantics { liveRegion = LiveRegionMode.Polite },
-        contentPadding = PaddingValues(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        items(attachments, key = { it.key }) { attachment ->
-            AttachmentTile(attachment, images, enabled, onRetry, onRemove, Modifier.animateItem())
+    val failures = attachments.mapNotNull { (it.status as? AttachmentStatus.Failed)?.message }.distinct()
+    Column(modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
+        LazyRow(contentPadding = PaddingValues(start = 12.dp, end = 4.dp)) {
+            items(attachments, key = { it.key }) { attachment ->
+                AttachmentTile(attachment, images, enabled, onRetry, onRemove, Modifier.animateItem())
+            }
+        }
+        if (failures.isNotEmpty()) {
+            Text(
+                failures.joinToString(" "),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.error,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp),
+            )
         }
     }
 }
@@ -84,56 +93,88 @@ private fun AttachmentTile(
     modifier: Modifier,
 ) {
     val status = attachment.status
-    Surface(
-        modifier = modifier.width(TILE_WIDTH).height(TILE_HEIGHT),
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-    ) {
-        Row(Modifier.padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
+    val colors = MaterialTheme.colorScheme
+    val shape = MaterialTheme.shapes.large
+    val retry = stringResource(R.string.retry)
+    val progress = (status as? AttachmentStatus.Uploading)?.progress ?: 0f
+    val state = when (status) {
+        AttachmentStatus.Queued, is AttachmentStatus.Uploading -> stringResource(R.string.uploading_percent, (progress * 100).roundToInt())
+        is AttachmentStatus.Failed -> status.message
+        is AttachmentStatus.Ready -> null
+    }
+    // The corner's remove button reaches past the thumbnail, into the room kept above and beside it.
+    Box(modifier.padding(top = CORNER_ROOM, end = CORNER_ROOM)) {
+        Box(
+            Modifier
+                .size(TILE_SIZE)
+                .clip(shape)
+                .background(colors.surfaceContainerHighest)
+                .semantics(mergeDescendants = true) { if (state != null) stateDescription = state },
+            contentAlignment = Alignment.Center,
+        ) {
             Preview(attachment, images)
-            Column(Modifier.weight(1f).padding(start = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                when (status) {
-                    AttachmentStatus.Queued, is AttachmentStatus.Uploading -> {
-                        val progress = (status as? AttachmentStatus.Uploading)?.progress ?: 0f
-                        StatusText(stringResource(R.string.uploading_percent, (progress * 100).roundToInt()))
-                        LinearWavyProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+            when (status) {
+                AttachmentStatus.Queued, is AttachmentStatus.Uploading -> Box(
+                    Modifier.matchParentSize().background(colors.surfaceContainerHighest.copy(alpha = SCRIM)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator(
+                        progress = { progress },
+                        modifier = Modifier.size(40.dp),
+                        trackColor = colors.surfaceContainerLowest,
+                        strokeWidth = 4.dp,
+                    )
+                    Text(
+                        "${(progress * 100).roundToInt()}%",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onSurface,
+                        modifier = Modifier.clearAndSetSemantics {},
+                    )
+                }
+                is AttachmentStatus.Failed -> Box(
+                    Modifier
+                        .matchParentSize()
+                        .background(colors.errorContainer.copy(alpha = SCRIM))
+                        .clickable(enabled = enabled, role = Role.Button, onClickLabel = retry) { onRetry(attachment) }
+                        .semantics { contentDescription = retry },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(Modifier.size(36.dp).background(colors.error, CircleShape), contentAlignment = Alignment.Center) {
+                        Icon(painterResource(R.drawable.ic_refresh), contentDescription = null, tint = colors.onError, modifier = Modifier.size(20.dp))
                     }
-                    is AttachmentStatus.Failed -> StatusText(status.message, error = true)
-                    is AttachmentStatus.Ready -> StatusText(attachment.name)
                 }
+                is AttachmentStatus.Ready -> Unit
             }
-            if (status is AttachmentStatus.Failed) {
-                IconButton(onClick = { onRetry(attachment) }, enabled = enabled) {
-                    Icon(painterResource(R.drawable.ic_refresh), contentDescription = stringResource(R.string.retry), modifier = Modifier.size(20.dp))
-                }
-            }
-            IconButton(onClick = { onRemove(attachment) }, enabled = enabled) {
-                Icon(
-                    painterResource(R.drawable.ic_close),
-                    contentDescription = stringResource(R.string.remove_attachment, attachment.name),
-                    modifier = Modifier.size(20.dp),
-                )
+        }
+        val removeLabel = stringResource(R.string.remove_attachment, attachment.name)
+        Box(
+            Modifier
+                .align(Alignment.TopEnd)
+                .offset(x = CORNER_ROOM, y = -CORNER_ROOM)
+                .size(REMOVE_TARGET)
+                .clip(CircleShape)
+                .clickable(enabled = enabled, role = Role.Button) { onRemove(attachment) }
+                .semantics { contentDescription = removeLabel },
+            contentAlignment = Alignment.TopEnd,
+        ) {
+            Box(
+                Modifier
+                    .padding(4.dp)
+                    .size(22.dp)
+                    .background(if (enabled) colors.inverseSurface else colors.onSurface.copy(alpha = 0.38f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(painterResource(R.drawable.ic_close), contentDescription = null, tint = colors.inverseOnSurface, modifier = Modifier.size(14.dp))
             }
         }
     }
-}
-
-@Composable
-private fun StatusText(text: String, error: Boolean = false) {
-    Text(
-        text,
-        style = MaterialTheme.typography.labelMedium,
-        color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis,
-    )
 }
 
 /** The picked file's thumbnail, or Fleet's copy for an image restored from a draft. */
 @Composable
 private fun Preview(attachment: Attachment, images: BlobImages) {
     val context = LocalContext.current
-    val pixels = with(LocalDensity.current) { PREVIEW_SIZE.roundToPx() }
+    val pixels = with(LocalDensity.current) { TILE_SIZE.roundToPx() }
     val source = attachment.source
     val blob = attachment.blobId
     val bitmap = produceState<ImageBitmap?>(null, source, blob) {
@@ -151,29 +192,25 @@ private fun Preview(attachment: Attachment, images: BlobImages) {
             null
         }
     }.value
-    val shape = RoundedCornerShape(12.dp)
     if (bitmap != null) {
         Image(
             bitmap,
             contentDescription = attachment.name,
             contentScale = ContentScale.Crop,
-            modifier = Modifier.size(PREVIEW_SIZE).clip(shape),
+            modifier = Modifier.size(TILE_SIZE),
         )
     } else {
-        Box(
-            Modifier.size(PREVIEW_SIZE).clip(shape).background(MaterialTheme.colorScheme.surfaceContainerLow),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                painterResource(if (attachment.status is AttachmentStatus.Failed) R.drawable.ic_error else R.drawable.ic_add_photo),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp),
-            )
-        }
+        Icon(
+            painterResource(R.drawable.ic_add_photo),
+            contentDescription = attachment.name,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(24.dp),
+        )
     }
 }
 
-private val TILE_WIDTH = 224.dp
-private val TILE_HEIGHT = 64.dp
-private val PREVIEW_SIZE = 52.dp
+private val TILE_SIZE = 72.dp
+private val REMOVE_TARGET = 48.dp
+/** How far the remove button's touch target reaches past the thumbnail's corner. */
+private val CORNER_ROOM = 12.dp
+private const val SCRIM = 0.72f

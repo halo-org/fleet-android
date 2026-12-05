@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -163,9 +162,10 @@ fun ComposerBar(
     Column(modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 8.dp)) {
         // Short messages float above the composer rather than pushing the conversation up.
         ShortMessageHost(messages, Modifier.above())
-        QueuedStack(queued, Modifier.padding(start = 4.dp, end = 4.dp, bottom = 8.dp))
+        // Queued messages sit on the composer's top edge, as tabs on a folder.
+        QueuedStack(queued, Modifier.padding(horizontal = 20.dp).padding(bottom = 2.dp))
         Surface(
-            shape = RoundedCornerShape(28.dp),
+            shape = MaterialTheme.shapes.extraLarge,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             border = if (dropping) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
             modifier = Modifier
@@ -181,7 +181,7 @@ fun ComposerBar(
                         enabled = attachEnabled,
                         onRetry = onRetry,
                         onRemove = onRemove,
-                        modifier = Modifier.padding(top = 12.dp),
+                        modifier = Modifier.padding(top = 4.dp),
                     )
                 }
                 TextField(
