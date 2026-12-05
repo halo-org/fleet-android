@@ -189,6 +189,9 @@ class ProviderForm(
     /** The review, while nothing it was made from has changed. */
     val reviewed: AccessReview? get() = review?.takeIf { reviewStamp == stamp }
 
+    /** Whether the review is open, which a new review opens. */
+    var reviewing by mutableStateOf(false)
+
     var busy by mutableStateOf(false)
         private set
 
@@ -267,6 +270,7 @@ class ProviderForm(
         review = AccessReview(requirements, provider?.capabilities, editing, providerNames)
         reviewedConfig = config
         reviewStamp = stamp
+        reviewing = true
         armed = false
         return ProviderSubmit.Reviewed
     }

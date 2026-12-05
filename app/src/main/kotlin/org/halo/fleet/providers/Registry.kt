@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import java.text.Collator
 
 /**
@@ -46,6 +47,15 @@ data class PluginRecord(
     val bundled: Boolean get() = source == BUNDLED
     val loaded: Boolean get() = status == LOADED
     val failed: Boolean get() = status == FAILED
+
+    /** The title its config schema gives, which names the kind of provider it makes, or its name. */
+    val title: String get() = schemaText("title") ?: name
+
+    /** What its config schema says it is, if anything. */
+    val description: String? get() = schemaText("description")
+
+    private fun schemaText(key: String): String? =
+        (schema?.get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content?.lineSequence()?.firstOrNull()?.trim()?.ifEmpty { null }
 }
 
 /**
@@ -175,6 +185,24 @@ data class RegistryLists(
     val unmanageable: Boolean get() = plugins == null && warning == null
 
     val groups: List<PluginGroup> by lazy { providerGroups(providers, plugins.orEmpty()) }
+
+    /** The providers by name, as the provider list shows them. */
+    val sorted: List<ProviderRecord> by lazy {
+        val collator = Collator.getInstance()
+        providers.sortedWith { a, b -> collator.compare(a.name, b.name) }
+    }
+
+    /** The plugins by name, each with its providers, as the plugin list shows them. */
+    val pluginGroups: List<PluginGroup> by lazy {
+        val collator = Collator.getInstance()
+        groups.filter { it.name != null }.sortedWith { a, b -> collator.compare(a.name, b.name) }
+    }
+
+    /** The plugins new providers can be made from: those loaded, by title. */
+    val available: List<PluginRecord> by lazy {
+        val collator = Collator.getInstance()
+        pluginGroups.mapNotNull { group -> group.plugin?.takeIf { it.loaded } }.sortedWith { a, b -> collator.compare(a.title, b.title) }
+    }
 
     fun provider(name: String): ProviderRecord? = providers.find { it.name == name }
 

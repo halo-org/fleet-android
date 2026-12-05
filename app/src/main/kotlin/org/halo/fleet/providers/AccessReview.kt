@@ -18,6 +18,10 @@ class MountField(val guest: String, val readOnly: Boolean) {
     var text by mutableStateOf("")
         internal set
 
+    /** Why it can't be saved yet, until it is edited. */
+    var problem: String? by mutableStateOf(null)
+        internal set
+
     val focus = FocusRequester()
 }
 
@@ -52,6 +56,7 @@ class ChoiceFields(requirements: JsonObject?, capabilities: JsonObject, names: L
 
     fun editMount(mount: MountField, text: String) {
         mount.text = text
+        mount.problem = null
         onChange(ChoicePatch(mounts = mapOf(mount.guest to text.trim())))
     }
 
@@ -145,7 +150,9 @@ class AccessReview(val requirements: JsonObject?, val current: JsonObject?, priv
         val field = choices.mount(missing)
         if (field == null) showJson = true
         focusRequest = FocusRequest(field?.focus ?: jsonFocus)
-        throw FormProblem("Choose a server directory for $missing.")
+        val problem = "Choose a server directory for $missing."
+        field?.problem = problem
+        throw FormProblem(problem)
     }
 }
 

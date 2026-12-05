@@ -48,6 +48,38 @@ private fun access(key: String, value: JsonElement): List<AccessLine> {
     )
 }
 
+/** One part of an access summary, and whether it gives high-risk access. */
+data class AccessPart(val text: String, val risk: Boolean = false)
+
+/**
+ * A provider's access in a few words, a part to each kind of grant, such
+ * as “Runs programs · 2 directories”. The parts keep the order of the
+ * grants, and high-risk ones are marked, as their lines are.
+ */
+fun accessSummary(capabilities: JsonObject?): List<AccessPart> =
+    capabilities.orEmpty().mapNotNull { (key, value) -> if (value.isNothing()) null else summaryPart(key, value) }.distinct()
+
+private fun summaryPart(key: String, value: JsonElement): AccessPart {
+    val count = (value as? JsonArray)?.size
+    return when {
+        key == "process" && value == TRUE -> AccessPart("Runs any program", risk = true)
+        key == "process" -> AccessPart(if (count == 1) "Runs a program" else "Runs programs")
+        key == "http" && count != null -> AccessPart(if (count == 1) "1 web address" else "$count web addresses")
+        key == "filesystem" && count != null -> AccessPart(if (count == 1) "1 directory" else "$count directories")
+        key == "workspaces" -> AccessPart("Workspaces")
+        key == "roles" && value == READ -> AccessPart("Reads roles")
+        key == "roles" && value == TRUE -> AccessPart("Writes roles", risk = true)
+        key == "registry" && value == READ -> AccessPart("Views plugins")
+        key == "registry" && value == TRUE -> AccessPart("Manages Fleet", risk = true)
+        key == "blobs" && value == TRUE -> AccessPart("Attachments")
+        key == "workers" && value == TRUE -> AccessPart("Workers")
+        key == "credentials" && value == TRUE -> AccessPart("Sign-ins")
+        key == "agents" && value == TRUE -> AccessPart("Agents")
+        key == "tool_calls" && value == TRUE -> AccessPart("Other tool calls")
+        else -> AccessPart(key)
+    }
+}
+
 private fun mount(entry: JsonObject): AccessLine {
     val host = entry["host_path"]?.takeIf { it.truthy }?.let(::words) ?: "a directory"
     val readOnly = if (entry["read_only"].truthy) " read-only" else ""

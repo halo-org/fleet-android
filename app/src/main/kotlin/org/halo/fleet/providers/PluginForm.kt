@@ -50,7 +50,10 @@ class ProviderChange(val entry: UpgradeEntry, private val stored: ProviderRecord
     /** The access to give it, unless a mount still needs a directory, which takes focus. */
     fun toGrant(): JsonObject {
         val missing = missingMounts(next).firstOrNull() ?: return next
-        throw MissingDirectory("Choose a server directory for $missing in ${entry.name}.", choiceFields?.mount(missing)?.focus)
+        val field = choiceFields?.mount(missing)
+        val problem = "Choose a server directory for $missing in ${entry.name}."
+        field?.problem = "Choose a server directory for $missing."
+        throw MissingDirectory(problem, field?.focus)
     }
 
     class MissingDirectory(message: String, val focus: FocusRequester?) : Exception(message)
@@ -91,6 +94,9 @@ class PluginForm(val plugin: PluginRecord?, message: String? = null) {
 
     var checked: PluginCheck? by mutableStateOf(null)
         private set
+
+    /** Whether the check is open to review, which a new check opens. */
+    var reviewing by mutableStateOf(false)
 
     private var edits = 0
 
@@ -174,6 +180,7 @@ class PluginForm(val plugin: PluginRecord?, message: String? = null) {
         val names = providers.map { it.name }
         val changes = preview.providers.orEmpty().map { entry -> ProviderChange(entry, providers.find { it.name == entry.name }, names) }
         checked = PluginCheck(address, preview, providers, changes)
+        reviewing = true
         armed = false
         return PluginSubmit.Checked
     }
