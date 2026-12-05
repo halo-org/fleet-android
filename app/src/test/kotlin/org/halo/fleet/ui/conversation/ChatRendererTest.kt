@@ -6,6 +6,7 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import org.halo.fleet.sync.Activity
+import org.halo.fleet.sync.AgentDetails
 import org.halo.fleet.sync.ConversationState
 import org.halo.fleet.sync.Event
 import org.halo.fleet.sync.MessageRecord
@@ -18,6 +19,7 @@ import org.halo.fleet.sync.Turn
 import org.halo.fleet.sync.deleted
 import org.halo.fleet.sync.event
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -191,6 +193,19 @@ class ChatRendererTest {
             putJsonObject("output") { putJsonArray("content") {} }
         }
         assertEquals(ChatStatus(), renderer.render(state(listOf(input("1"), result), tools = listOf(async)), null).status)
+    }
+
+    @Test
+    fun `async calls alone leave nothing to interrupt, and a synchronous call or an active turn does`() {
+        val agent = AgentDetails(id = "7")
+        val async = ToolCallRecord(RecordStatus.PENDING, "c1", tool = "watch", isAsync = true)
+        val sync = ToolCallRecord(RecordStatus.PENDING, "c2", tool = "read")
+        fun interruptible(activity: Activity, tools: List<ToolCallRecord>) =
+            ChatRenderer().render(ConversationState(agent, activity, listOf(input("1")), emptyList(), tools), null).turn.interruptible
+
+        assertFalse(interruptible(Activity(), listOf(async)))
+        assertTrue(interruptible(Activity(), listOf(async, sync)))
+        assertTrue(interruptible(Activity(turn = Turn.ACTIVE), listOf(async)))
     }
 
     @Test

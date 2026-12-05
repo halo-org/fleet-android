@@ -1,5 +1,6 @@
 package org.halo.fleet.ui.conversation
 
+import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -45,6 +46,45 @@ class GlideTest {
         compose.mainClock.advanceTimeByFrame()
         compose.mainClock.advanceTimeByFrame()
         return compose.runOnIdle { scroll.distanceFromEnd() }
+    }
+
+    @Test
+    fun `a stopped glide leaves the view where it was`() {
+        lateinit var scroll: ChatScroll
+        lateinit var scope: CoroutineScope
+        compose.setContent {
+            val list = rememberLazyListState()
+            scope = rememberCoroutineScope { Scale(1f) }
+            scroll = remember { ChatScroll(list, scope, margin = 0f, latestDistance = 0f, response = { null }) }
+            LazyColumn(state = list, modifier = Modifier.height(400.dp)) {
+                items(100) { Text("Row $it", Modifier.height(50.dp)) }
+            }
+        }
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        compose.runOnUiThread { scope.launch { scroll.toLatest(smooth = true) } }
+        compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.advanceTimeByFrame()
+
+        compose.runOnUiThread { scroll.stopGlide() }
+        val stopped = compose.runOnIdle { scroll.distanceFromEnd() }
+        compose.mainClock.advanceTimeBy(500)
+
+        assertEquals(stopped, compose.runOnIdle { scroll.distanceFromEnd() }, 0.5f)
+        assertTrue(stopped > 100f)
+    }
+
+    @Test
+    fun `focus that moves the view stops following, and focus already in view does not`() {
+        var moved = 0
+        val spec = object : BringIntoViewSpec {
+            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) = if (offset < 0f) offset else 0f
+        }.reporting { moved++ }
+
+        assertEquals(0f, spec.calculateScrollDistance(10f, 50f, 400f))
+        assertEquals(0, moved)
+        assertEquals(-20f, spec.calculateScrollDistance(-20f, 50f, 400f))
+        assertEquals(1, moved)
     }
 
     @Test

@@ -2,6 +2,7 @@ package org.halo.fleet.ui.providers
 
 import android.os.Looper
 import androidx.navigation3.runtime.NavBackStack
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -18,6 +19,7 @@ import org.halo.fleet.providers.ProviderRegistry
 import org.halo.fleet.providers.RegistryLists
 import org.halo.fleet.ui.Destination
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
@@ -300,6 +302,26 @@ class ProviderModelsTest {
         assertEquals(TextRange(2), redrawn.selection)
         assertEquals("", page.keyField(connection.copy(id = "work:other"), key).text.toString())
         assertEquals("", page.keyField(connection, key.copy(name = "token")).text.toString())
+    }
+
+    @Test
+    fun `a page says it is loading only after half a second`() {
+        val answer = CompletableDeferred<Unit>()
+        val waiting = ProviderRegistry(CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)) { request ->
+            answer.await()
+            ApiResponse(Json.parseToJsonElement(if (request.path == "/providers") providers else "[]"), null)
+        }
+        val load = ListsLoad(waiting, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
+        load.open()
+        idle(499)
+        assertFalse(load.slow)
+        idle(1)
+        assertTrue(load.slow)
+
+        answer.complete(Unit)
+        idle()
+        assertFalse(load.slow)
+        assertTrue(load.loaded)
     }
 
     @Test

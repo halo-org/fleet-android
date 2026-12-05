@@ -192,6 +192,38 @@ class StallModelTest {
     }
 
     @Test
+    fun `the search runs again when the activity changes`() = runTest {
+        agent(activity(below = 1))
+        fun children(stalled: Boolean) = answer(
+            "/agents?parent=7&limit=100",
+            "11",
+            buildJsonObject {
+                putJsonArray("agents") {
+                    add(
+                        buildJsonObject {
+                            put("id", "8")
+                            putJsonObject("parent") { put("agent", "7"); put("call", "c") }
+                            if (stalled) putJsonObject("stalled") { put("kind", "role_not_found"); put("role", "gone") }
+                        },
+                    )
+                }
+            },
+        )
+        children(stalled = false)
+        val model = model()
+        model.start()
+        runCurrent()
+        assertNull(model.chat.stall!!.notice!!.reason)
+
+        children(stalled = true)
+        update("12", buildJsonObject { put("activity", activity(below = 1)) })
+        runCurrent()
+
+        assertEquals(2, reads.count { it == "/agents?parent=7&limit=100" })
+        assertEquals(StallReason("role_not_found", role = "gone"), model.chat.stall!!.notice!!.reason)
+    }
+
+    @Test
     fun `a failed search keeps the general line`() = runTest {
         agent(activity(below = 2))
         answers["/agents?parent=7&limit=100"] = { throw IOException("unreachable") }

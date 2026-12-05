@@ -1,0 +1,126 @@
+package org.halo.fleet.ui
+
+import android.os.Looper
+import androidx.navigation3.runtime.NavBackStack
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import org.halo.fleet.api.ApiResponse
+import org.halo.fleet.sync.AgentSummary
+import org.halo.fleet.sync.Agents
+import org.halo.fleet.sync.Inbox
+import org.halo.fleet.sync.Roles
+import org.halo.fleet.ui.newagent.LastRole
+import org.halo.fleet.ui.newagent.NewAgentPage
+import org.halo.fleet.ui.newagent.NewAgentViewModel
+import org.halo.fleet.ui.roles.closeEditor
+import org.halo.fleet.ui.roles.newAgentWithRole
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+
+/** Where the app goes after creating, settling or deleting something. */
+@RunWith(RobolectricTestRunner::class)
+class NavigationTest {
+
+    private fun stack(vararg destinations: Destination) = NavBackStack<Destination>(Destination.AgentList, *destinations)
+
+    @Test
+    fun `New agent with this role chooses the role and opens the new-agent page in place of the role screens`() {
+        val roles = Roles(
+            read = { ApiResponse(Json.parseToJsonElement("""[{"name": "writer"}, {"name": "reviewer"}]"""), "1") },
+            decoding = Dispatchers.Unconfined,
+        )
+        runBlocking { roles.load() }
+        val newAgent = NewAgentViewModel(roles, LastRole(RuntimeEnvironment.getApplication(), "https://roles.example.com/"))
+        val backStack = stack(Destination.Agent("1"), Destination.Role("reviewer"))
+
+        backStack.newAgentWithRole("reviewer", newAgent)
+
+        assertEquals(listOf(Destination.AgentList, Destination.NewAgent), backStack.toList())
+        repeat(200) {
+            shadowOf(Looper.getMainLooper()).idle()
+            (newAgent.page(roles.list.value) as? NewAgentPage.Ready)?.let { page ->
+                assertEquals("reviewer", page.role.name)
+                return
+            }
+            Thread.sleep(5)
+        }
+        error("The page did not load")
+    }
+
+    @Test
+    fun `a saved role opens its page, and a deleted one returns to the role list`() {
+        val edited = stack(Destination.Roles, Destination.Role("writer"), Destination.EditRole("writer"))
+        edited.closeEditor(Destination.Role("writer"))
+        assertEquals(listOf(Destination.AgentList, Destination.Roles, Destination.Role("writer")), edited.toList())
+
+        val created = stack(Destination.Roles, Destination.EditRole(null))
+        created.closeEditor(Destination.Role("editor"))
+        assertEquals(listOf(Destination.AgentList, Destination.Roles, Destination.Role("editor")), created.toList())
+
+        val deleted = stack(Destination.Roles, Destination.Role("writer"), Destination.EditRole("writer"))
+        deleted.closeEditor(Destination.Roles, deleted = "writer")
+        assertEquals(listOf(Destination.AgentList, Destination.Roles), deleted.toList())
+    }
+
+    @Test
+    fun `a created agent opens in place of the new-agent page`() {
+        val backStack = stack(Destination.NewAgent)
+        backStack.openCreated("7")
+        assertEquals(listOf(Destination.AgentList, Destination.Agent("7")), backStack.toList())
+
+        // Someone who moved on meanwhile stays where they went.
+        val moved = stack(Destination.Settings)
+        moved.openCreated("8")
+        assertEquals(listOf(Destination.AgentList, Destination.Settings), moved.toList())
+    }
+
+    @Test
+    fun `settling the open agent opens the next ready one, pins first, or else the list or a new agent`() {
+        val agents = Agents(
+            listOf(
+                AgentSummary(id = "1", inbox = Inbox.PENDING, position = "pending:1:1"),
+                AgentSummary(id = "2", inbox = Inbox.PENDING, position = "pending:2:2"),
+                AgentSummary(id = "3", inbox = Inbox.BUSY, pinned = 5L),
+                AgentSummary(id = "4", inbox = Inbox.PENDING, pinned = 9L),
+            ),
+            emptySet(),
+        )
+        val pinFirst = stack(Destination.Agent("2"))
+        pinFirst.leftInbox("2", agents, listShowing = false)
+        assertEquals(Destination.Agent("4"), pinFirst.last())
+
+        val none = Agents(listOf(AgentSummary(id = "2", inbox = Inbox.SETTLED)), emptySet())
+        val phone = stack(Destination.Agent("2"))
+        phone.leftInbox("2", none, listShowing = false)
+        assertEquals(listOf(Destination.AgentList), phone.toList())
+        val tablet = stack(Destination.Agent("2"))
+        tablet.leftInbox("2", none, listShowing = true)
+        assertEquals(listOf(Destination.AgentList, Destination.NewAgent), tablet.toList())
+
+        // An agent no longer on screen moves nothing.
+        val elsewhere = stack(Destination.Agent("1"))
+        elsewhere.leftInbox("2", agents, listShowing = false)
+        assertEquals(Destination.Agent("1"), elsewhere.last())
+    }
+
+    @Test
+    fun `an agent deleted elsewhere says so, and one this client deleted does not`() {
+        val elsewhere = stack(Destination.Agent("1"), Destination.Agent("2"))
+        assertTrue(elsewhere.closeRemoved(listOf("1", "2")) { false })
+        assertEquals(listOf(Destination.AgentList), elsewhere.toList())
+
+        val here = stack(Destination.Agent("1"))
+        assertFalse(here.closeRemoved(listOf("1")) { it == "1" })
+
+        val below = stack(Destination.Agent("1"), Destination.Settings)
+        assertFalse(below.closeRemoved(listOf("1")) { false })
+        assertEquals(listOf(Destination.AgentList, Destination.Settings), below.toList())
+    }
+}

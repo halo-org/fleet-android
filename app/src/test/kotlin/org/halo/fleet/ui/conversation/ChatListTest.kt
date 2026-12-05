@@ -2,7 +2,23 @@ package org.halo.fleet.ui.conversation
 
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -29,6 +45,12 @@ class ChatListTest {
     private fun messages(range: IntRange): List<ChatItem> = range.map { ChatItem.UserMessage("event:$it", "Message $it", emptyList()) }
 
     private val showing = mutableStateOf(true)
+
+    /** A list scrolled as far down as it goes. */
+    private fun hasScrollToEnd() = SemanticsMatcher("is at its end") { node ->
+        val range = node.config[SemanticsProperties.VerticalScrollAxisRange]
+        range.value() >= range.maxValue() - 2f
+    }
 
     private fun show(chat: ChatState, counts: MutableMap<String, Int>? = null, positions: MutableList<ReadingPosition>? = null) {
         compose.setContent {
@@ -106,6 +128,67 @@ class ChatListTest {
         compose.onNodeWithText("Token 20").assertIsDisplayed()
         assertEquals(settled, counts)
         assertEquals(1, counts["event:5"])
+    }
+
+    @Test
+    fun `scrolling up stops following, and coming back to the end resumes it`() {
+        val chat = ChatState(load = LoadState.Ready, history = messages(1..60))
+        show(chat)
+
+        compose.onNode(hasScrollAction()).performTouchInput { swipeDown() }
+        chat.history = messages(1..61)
+        compose.waitForIdle()
+        compose.onNodeWithText("Message 61").assertIsNotDisplayed()
+
+        compose.onNode(hasScrollAction()).performScrollToNode(hasText("Message 61"))
+        compose.onNode(hasScrollAction()).performTouchInput { swipeUp() }
+        chat.history = messages(1..62)
+        compose.waitForIdle()
+        compose.onNodeWithText("Message 62").assertIsDisplayed()
+    }
+
+    @Test
+    fun `an item that grows while following, as an image loads, keeps the end in view`() {
+        val chat = ChatState(load = LoadState.Ready, history = messages(1..30))
+        val grown = mutableStateOf(0.dp)
+        compose.setContent {
+            FleetTheme(lightColorScheme()) {
+                ChatList(chat, images, onLoadOlder = {}, onLeave = {}, itemContent = { item, _, onOpenImage ->
+                    Column {
+                        ChatItemView(item, images, onOpenImage)
+                        if (item.key == "event:30") Spacer(Modifier.height(grown.value))
+                    }
+                })
+            }
+        }
+        compose.waitForIdle()
+
+        grown.value = 300.dp
+        compose.waitForIdle()
+
+        compose.onNode(hasScrollAction()).assert(hasScrollToEnd())
+    }
+
+    @Test
+    fun `the latest button and sending both glide to the end and follow again`() {
+        val chat = ChatState(load = LoadState.Ready, history = messages(1..60))
+        show(chat)
+        compose.onNode(hasScrollAction()).performTouchInput { swipeDown() }
+        compose.waitForIdle()
+
+        compose.onNodeWithContentDescription("Scroll to latest").performClick()
+        compose.waitForIdle()
+        chat.history = messages(1..61)
+        compose.waitForIdle()
+        compose.onNodeWithText("Message 61").assertIsDisplayed()
+
+        compose.onNode(hasScrollAction()).performTouchInput { swipeDown() }
+        compose.waitForIdle()
+        chat.showLatest()
+        compose.waitForIdle()
+        chat.history = messages(1..62)
+        compose.waitForIdle()
+        compose.onNodeWithText("Message 62").assertIsDisplayed()
     }
 
     @Test

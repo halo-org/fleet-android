@@ -162,6 +162,13 @@ class ScreenshotTest(private val appearance: Appearance) {
         connection = ConnectionState(Connectivity.Stage.Slow, Connectivity.Problem.Reconnecting),
     )
 
+    /** A tablet with the list hidden, which a button in the open agent's top bar shows again. */
+    @Test
+    fun agentListHidden() {
+        assumeTrue(appearance == Appearance.TabletLight)
+        captureAgents("agent_list_hidden", listHidden = true)
+    }
+
     @Test
     fun conversationStreaming() = captureConversation("conversation_streaming", SampleConversation.streaming())
 
@@ -247,6 +254,7 @@ class ScreenshotTest(private val appearance: Appearance) {
         under: List<Destination> = emptyList(),
         trace: TraceState? = null,
         chat: ChatState = if (trace != null) ChatState(load = LoadState.Ready) else SampleConversation.markdown(),
+        listHidden: Boolean = false,
     ) = capture(screen) {
         val list = AgentList().apply { page(agents) }
         val state = AgentListState(list.snapshot, complete = true, settled = settled, status = SubscriptionStatus.Offline)
@@ -261,6 +269,9 @@ class ScreenshotTest(private val appearance: Appearance) {
             onChooseSection = {},
             onLoadSettled = {},
             onRetryConnection = {},
+            // As in the app, the list hides only where it shows beside the open screen.
+            listHidden = listHidden,
+            onToggleList = if (appearance.wide) ({}) else null,
             agentScreen = { agent, chrome ->
                 AgentScreenContent(chat, trace ?: remember { TraceState() }, agent.id, state.agents, SampleAgents.roleTitles, chrome, onShowTrace = {}) {
                     ConversationBody(

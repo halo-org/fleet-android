@@ -366,7 +366,7 @@ class ConversationModelTest {
         // It opens in Trace, with the call's row open and in view.
         assertTrue(model.trace.showing)
         assertEquals(setOf("tool:call-1"), model.trace.expanded)
-        assertEquals(ReadingPosition(end = false, key = "tool:call-1"), model.trace.restore)
+        assertEquals(ReadingPosition(end = false, key = "tool:call-1", focusRow = true), model.trace.restore)
         assertTrue(model.trace.rows.any { it.key == "tool:call-1" })
     }
 

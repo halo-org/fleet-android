@@ -54,6 +54,23 @@ class AgentListContentTest {
     }
 
     @Test
+    fun `each root agent is known by the section that lists it, so focus can follow a row that moves`() {
+        val state = state(
+            agent("1", Inbox.PENDING),
+            agent("2", Inbox.BUSY) { copy(pinned = 5) },
+            agent("3", Inbox.BUSY),
+            agent("4", Inbox.SNOOZED) { copy(stalled = StallReason("role_not_found", role = "gone")) },
+            agent("5", Inbox.SETTLED),
+            agent("6", Inbox.PENDING) { copy(parent = AgentParent("1", "c")) },
+        )
+
+        assertEquals(
+            mapOf("1" to Section.Ready, "2" to Section.Ready, "3" to Section.Working, "4" to Section.Ready, "5" to Section.Settled),
+            state.show(Section.Working).sections,
+        )
+    }
+
+    @Test
     fun `a snoozed pin leaves the pins and returns to them when it wakes`() {
         val list = AgentList()
         list.page(

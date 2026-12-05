@@ -164,6 +164,35 @@ class RequestTest {
     }
 
     @Test
+    fun `each upload request times out after 30 s`() = runTest {
+        val timeouts = mutableListOf<Pair<String, Long>>()
+        val api = FleetApi(
+            lazyOf(
+                OkHttpClient.Builder()
+                    .addInterceptor(
+                        Interceptor { chain ->
+                            val request = chain.request()
+                            timeouts += "${request.method} ${request.url.encodedPath}" to chain.call().timeout().timeoutNanos()
+                            when {
+                                request.method == "HEAD" -> request.reply(200).newBuilder().header("Upload-Offset", "0").build()
+                                request.method == "PATCH" -> request.reply(204).newBuilder().header("Upload-Offset", "4").build()
+                                request.url.encodedPath.endsWith("/complete") -> request.reply(200, """{"blob_id": "9"}""")
+                                else -> request.reply(201)
+                            }
+                        },
+                    )
+                    .build(),
+            ),
+        )
+        val file = ImageFile("image.png", "image/png", 4) { ByteArray(4).inputStream() }
+
+        assertEquals("9", api.upload(session, ImageUpload(file, "5")))
+
+        assertEquals(listOf("POST /api/uploads", "HEAD /api/uploads/5", "PATCH /api/uploads/5", "POST /api/uploads/5/complete"), timeouts.map { it.first })
+        assertTrue(timeouts.all { it.second == 30_000_000_000L })
+    }
+
+    @Test
     fun `makes 128-bit decimal IDs`() {
         val ids = List(100) { newId() }
         assertTrue(ids.all { it.matches(Regex("[0-9]+")) && BigInteger(it).bitLength() <= 128 })

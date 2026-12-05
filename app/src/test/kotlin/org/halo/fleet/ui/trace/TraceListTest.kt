@@ -2,11 +2,14 @@ package org.halo.fleet.ui.trace
 
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import kotlinx.coroutines.Dispatchers
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.halo.fleet.sync.AgentParent
 import org.halo.fleet.sync.AgentSummary
 import org.halo.fleet.sync.Inbox
@@ -87,6 +90,48 @@ class TraceListTest {
         compose.onNodeWithContentDescription("Tool call · read · Running · public/render.js · 1 agent").assertIsDisplayed()
         compose.onNodeWithContentDescription("Check auth · Working", substring = true).performClick()
         assertEquals(listOf("20"), opened)
+    }
+
+    @Test
+    fun `Raw events shows a row's events as received, as pretty JSON titled by their cursors`() {
+        val trace = TraceState()
+        trace.rows = traceRows(listOf(response("2", call("a")), result("3", "a", text = "The notes say hello")))
+        trace.expanded = setOf("tool:a")
+        show(trace)
+
+        compose.onNodeWithText("Raw events").performClick()
+
+        compose.onNodeWithText("Events 2, 3").assertIsDisplayed()
+        compose.onNodeWithText("\"type\": \"tool_result\"", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("\"call_id\": \"a\"", substring = true).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Copy events").assertIsDisplayed()
+    }
+
+    @Test
+    fun `long text inside a value shows an excerpt until asked for all of it`() {
+        compose.setContent {
+            FleetTheme(lightColorScheme()) {
+                ValueView(JsonObject(mapOf("log" to JsonPrimitive("x".repeat(13_000)), "status" to JsonPrimitive("ok"))))
+            }
+        }
+
+        compose.onNodeWithText("x".repeat(12_000)).assertExists()
+        compose.onNodeWithText("Show all 13,000 characters").performClick()
+        compose.onNodeWithText("x".repeat(13_000)).assertExists()
+    }
+
+    @Test
+    fun `opening a row stops following new activity`() {
+        val trace = TraceState()
+        trace.rows = traceRows((1..40).map { input("$it", "Message $it") })
+        show(trace)
+
+        compose.onNodeWithContentDescription("Your message · Message 40").performClick()
+        trace.rows = traceRows((1..60).map { input("$it", "Message $it") })
+        compose.waitForIdle()
+
+        compose.onNodeWithContentDescription("Your message · Message 40").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Your message · Message 60").assertIsNotDisplayed()
     }
 
     @Test

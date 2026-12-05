@@ -2,6 +2,8 @@ package org.halo.fleet.ui.trace
 
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.halo.fleet.sync.Activity
 import org.halo.fleet.sync.ContentBlock
 import org.halo.fleet.sync.ConversationState
@@ -99,6 +101,23 @@ class TraceRendererTest {
         assertEquals(SectionBody.Code("Two"), sections[1].body)
         assertEquals(listOf("7"), sections[1].images)
         assertEquals("{\n  \"n\": 2\n}", sections[2].copy)
+    }
+
+    @Test
+    fun `other open rows show their text as prose, and provider rows say what they lack`() {
+        fun body(row: TraceRow) = detailSections(row).single().body
+        assertEquals(SectionBody.Prose("First line\nSecond line"), body(traceRows(listOf(input("1", "First line\nSecond line"))).single()))
+        assertEquals(SectionBody.Prose("Done.\n\nNext"), body(traceRows(listOf(response("2", text("Done.\n\nNext")))).single()))
+        assertEquals(SectionBody.Prose("Weighing it"), body(traceRows(listOf(response("3", reasoning("Weighing it")))).single()))
+
+        val streaming = traceRows(emptyList(), preview = preview("1", PreviewBlock(0, "provider_tool_call", callId = "p", name = "web_search"))).single()
+        assertEquals(SectionBody.Note(SectionNote.ProviderRunning), body(streaming))
+        val empty = buildJsonObject {
+            put("type", "provider_tool_call")
+            put("call_id", "p")
+            put("name", "web_search")
+        }
+        assertEquals(SectionBody.Note(SectionNote.ProviderNoContent), body(traceRows(listOf(response("4", empty))).single()))
     }
 
     @Test

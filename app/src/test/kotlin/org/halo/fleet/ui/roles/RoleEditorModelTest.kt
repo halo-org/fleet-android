@@ -82,6 +82,22 @@ class RoleEditorModelTest {
     }
 
     @Test
+    fun `Discard on a restored draft drops it and loads the role again`() {
+        runBlocking { drafts.put("reviewer", RoleDraft(roleFields(role).copy(description = "Kept from before."), "12")) }
+        reads = mutableListOf({ role }, { newer })
+        val model = open()
+        assertTrue(model.editing.restored)
+
+        model.discardRestored()
+        idle()
+
+        assertFalse(model.editing.restored)
+        assertEquals((role.getValue("description") as JsonPrimitive).content, model.editing.edit.fields.description)
+        assertEquals("13", model.editing.edit.version)
+        assertNull(runBlocking { drafts["reviewer"] })
+    }
+
+    @Test
     fun `each change is kept as a draft, and undoing it drops the draft`() {
         val model = open()
         model.type("Reviews quickly.")
