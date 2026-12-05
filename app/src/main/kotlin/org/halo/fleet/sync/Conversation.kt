@@ -90,8 +90,9 @@ class Conversation {
         for (event in page) setEvent(event, revision)
         val oldest = page.minOfWithOrNull(DecimalOrder) { it.cursor } ?: "0"
         loadedRanges += LoadedRange(oldest, until, revision)
-        discardCommittedPreview()
+        // The events first, so that a reader never sees the preview gone before what replaced it.
         publish()
+        discardCommittedPreview()
     }
 
     /** Merges an update from the agent's subscription. */
@@ -124,8 +125,8 @@ class Conversation {
                 setEvent(event, revision)
             }
         }
-        discardCommittedPreview()
         publish()
+        discardCommittedPreview()
     }
 
     /** Applies an event of the preview subscription. */
