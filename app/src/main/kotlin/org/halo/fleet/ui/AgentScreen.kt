@@ -6,6 +6,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Box
@@ -444,6 +445,7 @@ fun AgentScreenContent(
         else -> null
     }
     var backProgress by remember { mutableFloatStateOf(0f) }
+    val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     PredictiveBackHandler(enabled = inTrace) { progress ->
         try {
             progress.collect { backProgress = it.progress }
@@ -462,7 +464,14 @@ fun AgentScreenContent(
         onRetryConnection = chrome.onRetryConnection,
         subtitle = subtitle,
         onShowList = chrome.onShowList,
-        navigationIcon = if (parent == null || parentTitle == null) {
+        navigationIcon = if (inTrace && (parent != null || (!chrome.listShowing && chrome.onShowList == null))) {
+            {
+                // The same as system back, which closes open details before Trace.
+                IconButton(onClick = { backDispatcher?.onBackPressed() }) {
+                    Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = stringResource(R.string.back_to_chat))
+                }
+            }
+        } else if (parent == null || parentTitle == null) {
             null
         } else {
             {

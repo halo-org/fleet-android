@@ -80,6 +80,17 @@ class AgentViewTest {
     }
 
     @Test
+    fun `in Trace the bar's back arrow leaves Trace like system back`() {
+        trace.showing = true
+        show(SampleAgents.READY)
+
+        compose.onNodeWithContentDescription("Back to chat").performClick()
+        compose.waitForIdle()
+        assertFalse(trace.showing)
+        compose.onNodeWithContentDescription("Back to agents").assertExists()
+    }
+
+    @Test
     fun `in Trace the menu offers chat again`() {
         trace.showing = true
         show(SampleAgents.READY)

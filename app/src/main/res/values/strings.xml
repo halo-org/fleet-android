@@ -100,6 +100,7 @@
     <string name="agent_interrupting">Interrupting…</string>
     <string name="agent_fallback_title">Agent · %1$s</string>
     <string name="back_to_agents">Back to agents</string>
+    <string name="back_to_chat">Back to chat</string>
     <plurals name="back_to_agents_stalled">
         <item quantity="one">Back to agents, %1$d stalled</item>
         <item quantity="other">Back to agents, %1$d stalled</item>
