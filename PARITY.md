@@ -1,6 +1,6 @@
 # Parity with Fleet Web
 
-Each item is a behavior of Fleet Web (`fleet-web/`, read at 922f6bf) that the Android app must have. An item is checked only when it is implemented, tested where it can be tested (unit or screenshot test), and verified on a build. The Android note after an item explains how the app adapts it. Where Fleet Web's README and its code disagree, the code wins, and the item says so. Quoted strings are Fleet Web's wording and should be kept unless a note says otherwise.
+Each item is a behavior of Fleet Web (`fleet-web/`) that the Android app must have. The list follows fleet-web at f3cc637. An item is checked only when it is implemented, tested where it can be tested (unit or screenshot test), and verified on a build. The Android note after an item explains how the app adapts it. Where Fleet Web's README and its code disagree, the code wins, and the item says so. Quoted strings are Fleet Web's wording and should be kept unless a note says otherwise.
 
 ## Sign-in and session
 
@@ -672,6 +672,73 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at 922f6bf) that the An
 - [x] A successful delete discards the draft, refreshes the picker and returns to the role list (tested)
 - [x] The editor focuses Save, or **Load current version** during a conflict, when focus is lost — Android: when a row loses focus because the form locked, focus goes to Save, or to **Load current version** during a conflict, once it can take it (tested)
 
+## Skills
+
+### List
+
+- [x] **Skills**, under Settings, lists the skills stored in Fleet (`GET /skills`) by name with their descriptions, sorted by name (tested, screenshot) — Android: a destination with predictive back, beside the agent list on wide screens. Segmented list items sorted with the device language's collator, the description in two lines
+- [x] A slow load shows “Loading…” after 500 ms. A failure shows “Could not load skills.” with the detail and **Retry**. A 404 from `/skills` says “This Fleet doesn’t store skills.” (tested) — Android: the role list's loading and failure states, and a reload keeps the list in view
+- [x] An empty list says “No skills yet.” (screenshot)
+- [x] **New skill** in the list's header asks for a name: “Name”, with “Up to 64 letters, digits, - and _. It cannot be changed later.” and **Continue** — Android: an extended floating action button opens a dialog with the help, the field and **Continue** (“Checking…” while asked) (screenshot)
+- [x] A name must match `^[\w-]+$` and be at most 64 characters: “Skill names have up to 64 ASCII letters, digits, - and _.” A name in use reads “A skill named <name> already exists.”, checked with `GET /skills/{name}`, where only `skill_not_found` means it is free. Another 404 reads “This Fleet doesn’t store skills.” A name changed while it was checked is checked again when sent (tested)
+- [x] A free name opens a new `SKILL.md` with frontmatter to fill in: `---`, `name: <name>`, `description: `, `---` (tested) — Android: the full-screen editor over the list
+- [x] Returning to the list from a skill focuses that skill's entry — Android: the list scrolls to the entry and requests focus on it, as Roles does (device: with a keyboard, open a skill low in the list with Enter, press Escape; that skill is focused)
+
+### Skill and file pages
+
+- [x] A skill's page (`GET /skills/{name}` and `GET /skills/{name}/SKILL.md` together) shows its name, its description, the instructions in its `SKILL.md` as Markdown without the frontmatter, and its other files with their sizes (tested, screenshot) — Android: the name in a large top app bar, the description under it, then **Instructions** and **Files** sections
+- [x] The instructions render as Markdown in literal mode, as a system prompt does, or say “No instructions” (screenshot) — Android: their first three lines as a preview row that opens a full-screen reader (screenshot)
+- [x] Frontmatter is a first line `---` up to the next line `---`, with `\r\n` or `\n`. Text without it is all instructions (tested)
+- [x] Files other than `SKILL.md` are listed by path with their size, or “No other files”, and each opens its page (screenshot) — Android: segmented rows, the path in monospace and the size at the end
+- [x] Sizes are in decimal units with up to one decimal: “912 bytes”, “4.8 kB”, “1.2 MB” (screenshot) — Android: “1 byte” and “<n> bytes” from plurals, and the device's number format
+- [x] Failures show “Could not load this skill.” or “Could not load this file.” with the detail and **Retry**. A 404 shows “This skill could not be found.” or “This file could not be found.” without Retry (tested)
+- [x] A file's page is titled by its path with its size, and shows UTF-8 as text, PNG, JPEG, GIF and WebP images as images, and other files by their size alone: “This file isn’t text or an image, so it isn’t shown.” An empty file says “This file is empty.” (tested, screenshot) — Android: the size as the top app bar's subtitle. Text is monospace, selectable and laid out in chunks of lines as it scrolls. Images are decoded off the main thread at most 2048 px on a side, with the path as their description, and show their first frame
+- [x] Images are recognised by their first bytes before text, since a small image can also be UTF-8. Text is strict UTF-8 and keeps a byte order mark (tested)
+- [x] File reads keep the skill's version from the `ETag` (tested) — Android: refused over 10 MiB, the most a skill file can be
+- [x] A skill's page header has **Edit**, which opens its `SKILL.md`. A text file's page has **Edit**, which opens that file. Other files have none (screenshot) — Android: a pencil action read as “Edit” in the top app bar
+- [x] Each page has its own address, and back leaves forms for the page they came from (tested) — Android: destinations for the list, a skill, a file and the editor, with predictive back. Paths are kept whole, and names and paths go into Fleet's API one percent-encoded segment at a time (tested)
+- [x] Names and paths with `.` or `..` between slashes are refused before anything is sent: “Names and paths can’t have . or .. between slashes.” (tested) — Android: OkHttp, like a browser, would resolve them to another address
+
+### Editing
+
+- [x] **Edit** opens a skill's `SKILL.md`, or the text file on screen, as plain text, titled “Edit <path>”. A new skill's is titled “New skill” and says “Its frontmatter names the skill and describes what it does and when to use it.” A file that is not text says “This file isn’t text, so it can’t be edited here.” (tested, screenshot) — Android: a full-screen editor with Close and Save in its top app bar and the text in monospace on the whole window, above the keyboard, with no autocorrection
+- [x] Saving sends `PUT /skills/{name}/{path}` with the text as `application/octet-stream`, an `Idempotency-Key`, and `If-Match` the version it was read at, or `If-None-Match: *` for a new skill (tested, also against the sandbox)
+- [x] Fleet checks each file as it is saved, and its message says why it refused one (tested against the sandbox)
+- [x] Save reads “Save” or “Create skill”, then “Saving…”, then “Retry save” after an uncertain failure, which keeps the exact request and says “Could not confirm the save. Your changes are kept. Retry to confirm it.” The text cannot change while that request is held (tested, screenshot)
+- [x] A 412 when creating reads “A skill named <name> already exists.” (tested)
+- [x] A 412 when editing loads the skill's current version and keeps the text: “This skill changed while you were editing. Your changes are kept. Save again to replace the file, or cancel to keep the current version.” If that load fails: “Could not load the current skill. Your changes are kept. Load it before saving again.” with **Load current version**, or “This skill was deleted while you were editing.” (tested, also against the sandbox; screenshot) — Android: the message and **Load current version** stay in view above the keyboard, as in the role editor
+- [x] After saving, a new skill opens its page in place of the editor, and an edit returns to the page it came from: the skill for `SKILL.md`, the file otherwise (tested) — Android: the editor closes back to that page where it is below, and otherwise takes the editor's place
+- [x] A form is discarded when you leave it — Android: Close and back ask “Discard changes?” (“Your unsaved changes to this file will be lost.”) when the text changed, and leave at once otherwise (device: edit a file, change it and swipe back slowly; the predictive animation starts and “Discard changes?” asks)
+
+### Files
+
+- [x] **Upload files** adds or replaces files at the paths given, which start as their names (tested) — Android: the system document picker (several at once, no storage permission), then a full-screen **Upload files** page with a row for each file, its path in monospace over its name and size. A row opens a dialog to change the path, and **Upload** is in the top app bar (screenshot)
+- [x] Every file needs a path: “Enter a path for each file.” Uploading reads “Uploading <n> of <total>…” (tested)
+- [x] Files leave the form as they are uploaded. A failure lists those uploaded: “Uploaded <paths>. Could not upload <path>. <message>” (tested)
+- [x] An upload whose result is uncertain is repeated as it was, unless its path changes: “Could not confirm that <path> was uploaded. Upload again to retry it.” (tested)
+- [x] Closing the form after some files were uploaded shows them on the skill's page (tested)
+- [x] **New file** asks for a path (“references/notes.md” as its placeholder) and adds an empty file there with **Create**, unless the skill has one: “<path> already exists in this skill.” An empty path reads “Enter a path.” The new file opens in the editor (tested, also against the sandbox) — Android: a dialog with the path field and its problem
+- [x] A new file whose result is uncertain says “Could not confirm that <path> was created. Create it again to retry.”, and creating it again repeats the request, unless the path changed (tested)
+- [x] Files are written one at a time, each at the version read with `GET /skills/{name}` just before it, since Fleet does not return the version a write gives a skill (tested, also against the sandbox)
+- [x] Files other than `SKILL.md` have **Delete file** (screenshot) — Android: a quiet text button in the error color at the end of the file's page
+- [x] Skills have **Delete skill** (screenshot) — Android: a quiet text button in the error color at the end of the skill's page
+- [x] Deleting asks first: “Delete <path or name>?”, with “It is removed from <name>.” or “Its files are deleted too, and agents can no longer load it.” (screenshot)
+- [x] Deleting sends `DELETE` with `If-Match` the version the page loaded and an `Idempotency-Key`. The button reads “Deleting…”, then “Retry delete” after an uncertain failure with “Could not confirm the deletion. Retry to confirm it.”, which keeps the same key and version (tested, also against the sandbox)
+- [x] A 412 closes the confirmation and shows the page again with “This skill changed since it was loaded. Check the file before deleting it.” or “… Check it before deleting it.” (tested)
+- [x] A deleted file returns to its skill, and a deleted skill to the list (tested) — Android: the page closes back to it where it is below, and otherwise takes its place
+
+### Import from zip
+
+- [x] **Import from zip** creates a skill from a zip archive with its files at the top level or in a single folder, leaving out macOS's `__MACOSX` folder (tested) — Android: a text button at the end of the list opens the system document picker for a `.zip`. The archive is read off the main thread, refusing one over 64 MiB (“The archive is larger than 64 MiB, more than a skill can hold.”) rather than holding it
+- [x] The archive is read on the device from its central directory. Entries may be stored or deflated and are checked against their CRC-32 and size, and inflating stops once a file holds more than it said: “This zip archive is damaged.” (tested) — Android: `java.util.zip`'s `Inflater` and `CRC32`, with no new dependency
+- [x] Encrypted (“Encrypted zip archives can’t be imported.”) and ZIP64 (“ZIP64 archives can’t be imported.”) archives, names that are not UTF-8 (“The archive has a file name that is not UTF-8.”), other compression (“<path> is compressed in a way that can’t be read. Use deflate or none.”) and files that are not zip archives (“This file is not a zip archive.”) are refused (tested)
+- [x] The end of the central directory is found past a comment that looks like it (tested)
+- [x] Skills beyond Fleet's limits are refused before anything is written: “The archive has no SKILL.md at its top level or in a single folder.”, “The archive has more than one <path>.”, “A skill can have at most 256 files.”, “<path> is larger than 10 MiB, the most a skill file can be.” and “The files add up to more than 40 MiB, the most a skill can hold.” (tested)
+- [x] The skill's name comes from the `name` line of the `SKILL.md` frontmatter, unquoted and without a comment, or “SKILL.md has no name in its frontmatter.” (tested)
+- [x] `SKILL.md` is written first with `If-None-Match: *`, so an existing skill of that name is left as it is: “A skill named <name> already exists.” (tested)
+- [x] Importing reads “Importing <name>: <n> of <total> files…”, and opens the new skill when done (tested) — Android: “Reading the archive…” first, announced politely under the button
+- [x] If a file fails, the files before it stay in the new skill and the error names them: “Imported <paths> to <name>. Could not import <path>. <message>”, or “… Could not confirm that <path> was imported.” The list reloads to show the skill (tested, screenshot)
+
 ## Providers and plugins
 
 ### List
@@ -779,6 +846,8 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at 922f6bf) that the An
 - [x] `process` entries read “Run: <program args…>” with “(in <cwd>, setting <env>, with Fleet’s environment)” and shell-style quoting, and `process: true` reads “Run any program on the server” (high risk) (tested)
 - [x] `workspaces` read “Use workspaces from <name>”, or “Use workspaces” (tested)
 - [x] `roles: "read"` reads “Read roles”, and `roles: true` reads “Read and write roles” (high risk) (tested)
+- [x] `skills: "read"` reads “Read skills”, and `skills: true` reads “Read and write skills” (high risk), since agents follow the skills they load (tested) — Android: an Access row sums them up as “Reads skills” or “Writes skills”, the second marked high risk (tested)
+- [x] Running any program, writing roles or skills and managing plugins and providers are the high-risk grants, and `skills: false` lists nothing (tested)
 - [x] `registry: "read"` reads “View plugins and providers”, and `registry: true` reads “Manage plugins and providers, with full control of Fleet” (high risk) (tested)
 - [x] Unknown capabilities read “<key>: <JSON>”, and false, null and empty values are skipped (tested)
 - [x] High-risk lines are marked “(high risk)” and styled as a caution (tested, screenshot) — Android: in the error color with a warning icon
@@ -842,9 +911,10 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at 922f6bf) that the An
 ## Settings
 
 - [x] Settings is reached from the gear at the foot of the agent list — Android: a settings destination from the list pane — Android: the gear in the list pane's top app bar; Settings opens beside the list on wide screens (screenshot)
-- [x] Settings has rows for **Roles**, **Providers**, **Notify when agents finish**, the keyboard shortcuts and **Sign out** (screenshot) — Android: grouped rows with icons and short hints, and the server's address
+- [x] Settings has rows for **Roles**, **Skills**, **Providers**, **Notify when agents finish**, the keyboard shortcuts and **Sign out** (screenshot) — Android: grouped rows with icons and short hints, and the server's address
+- [x] The **Skills** row shows only when Fleet has `GET /skills` (Fleet #76). Fleet is asked when the app starts and again each time Settings opens while the row is hidden (tested) — Android: asked when Settings opens until a list succeeds, and kept for the session; a 404 from `GET /skills` hides the row (tested, screenshot)
 - [x] During a connection problem other than being offline, Settings explains that Fleet is unreachable — Android: name the configured server address and suggest checking it, rather than the web's port 1337 and FLEET_API_URL wording (screenshot)
-- [x] Choosing Roles or Providers closes Settings and opens that page — Android: they open over Settings, so back returns to it (tested: the rows open their pages)
+- [x] Choosing Roles, Skills or Providers closes Settings and opens that page — Android: they open over Settings, so back returns to it (tested: the rows open their pages)
 - [x] The server address and token can be changed — Android: an addition required by direct connection. Changing the server signs out first: the Server row asks “Change server?” and signs out, and the sign-in form keeps the address to edit, also after a restart (tested)
 
 ## Errors, offline and loading states
