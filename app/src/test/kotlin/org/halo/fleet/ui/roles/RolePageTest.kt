@@ -44,6 +44,16 @@ class RolePageTest {
     }
 
     @Test
+    fun `a tool or toolkit the role hides from the model is marked hidden`() {
+        val page = RolePage(SampleRole.reviewer)
+
+        val tools = page.sections[1].rows.map { it as SelectionRow }
+        assertEquals(listOf("search"), tools.filter { it.hidden }.map { it.name })
+        val toolkits = RolePage(json("""{"name": "r", "toolkits": {"linear": {"name": "linear:default", "hidden": true}}}""")).sections[2]
+        assertTrue((toolkits.rows.single() as SelectionRow).hidden)
+    }
+
+    @Test
     fun `parameters say where they point, what they accept and their value`() {
         val parameters = RolePage(SampleRole.reviewerWithNotes).sections.first { it.kind == SectionKind.Parameters }.rows.map { it as ParameterRow }
         val effort = parameters.first { it.key == "parameter:effort" }

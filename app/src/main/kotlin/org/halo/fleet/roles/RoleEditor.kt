@@ -99,7 +99,7 @@ private fun selection(title: String, item: String) = """
       "type": "object", "required": ["name"], "additionalProperties": false,
       "properties": {
         "name": {"type": "string", "title": "$title", "description": "A provider and its $item, as provider:$item."},
-        "hidden": {"type": "boolean", "title": "Hidden", "description": "Kept in the role, but not shown to the model."},
+        "hidden": {"type": "boolean", "title": "Hidden", "description": "Not offered to the model. Other tools of the role can still call it."},
         "config": $CONFIG
       }
     }

@@ -74,6 +74,7 @@ fun RolePageScreen(
     onNewAgent: () -> Unit,
     onToggle: (RoleRow) -> Unit,
     onRetry: () -> Unit,
+    onNewRole: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val page = (state as? PageLoad.Loaded)?.value
@@ -91,13 +92,7 @@ fun RolePageScreen(
         },
     ) { padding ->
         if (page == null) {
-            val failed = (state as? PageLoad.Failed)?.notFound == true
-            PageStatus(
-                state,
-                stringResource(if (failed) R.string.role_not_found else R.string.role_load_failed),
-                onRetry,
-                Modifier.padding(padding),
-            )
+            PageStatus(state, roleFailedMessage(name, state), onRetry, Modifier.padding(padding), onNewRole)
             return@RoleScaffold
         }
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -245,13 +240,14 @@ private fun SelectionRowView(
             horizontalArrangement = Arrangement.SpaceBetween,
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                breakableName(row.name),
-                fontFamily = FontFamily.Monospace,
-                modifier = Modifier
-                    .padding(end = 8.dp)
-                    .semantics { contentDescription = row.name },
-            )
+            Row(Modifier.padding(end = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    breakableName(row.name),
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.weight(1f, fill = false).semantics { contentDescription = row.name },
+                )
+                if (row.hidden) HiddenBadge()
+            }
             count?.let { Text(it, style = MaterialTheme.typography.labelMedium) }
         }
     }

@@ -88,6 +88,8 @@ class RoleEditorActions(
     val onDismissDelete: () -> Unit,
     val onDelete: () -> Unit,
     val onRetry: () -> Unit,
+    /** Opens a new role's editor, offered when the role being edited does not exist. */
+    val onNewRole: () -> Unit = {},
 )
 
 /**
@@ -97,7 +99,14 @@ class RoleEditorActions(
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RoleEditorScreen(isNew: Boolean, state: PageLoad<RoleEditing>, actions: RoleEditorActions, modifier: Modifier = Modifier) {
+fun RoleEditorScreen(
+    isNew: Boolean,
+    state: PageLoad<RoleEditing>,
+    actions: RoleEditorActions,
+    modifier: Modifier = Modifier,
+    /** The role being edited, for saying when it is missing. */
+    name: String = "",
+) {
     val editing = (state as? PageLoad.Loaded)?.value
     val edit = editing?.edit
     var askingDiscard by rememberSaveable { mutableStateOf(false) }
@@ -137,13 +146,7 @@ fun RoleEditorScreen(isNew: Boolean, state: PageLoad<RoleEditing>, actions: Role
         bottomBar = { editing?.let { StatusBar(it, actions.onReload, reloadFocus) } },
     ) { padding ->
         if (editing == null) {
-            val failed = (state as? PageLoad.Failed)?.notFound == true
-            PageStatus(
-                state,
-                stringResource(if (failed) R.string.role_not_found else R.string.role_load_failed),
-                actions.onRetry,
-                Modifier.padding(padding),
-            )
+            PageStatus(state, roleFailedMessage(name, state), actions.onRetry, Modifier.padding(padding), actions.onNewRole)
         } else {
             Box(
                 Modifier

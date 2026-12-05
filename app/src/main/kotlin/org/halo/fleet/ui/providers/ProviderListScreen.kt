@@ -76,7 +76,7 @@ fun ProviderListScreen(
 
 /** What a page that has no lists yet shows: “Loading…” once slow, or why they failed. */
 fun listsStatus(load: ListsLoad): PageLoad<Nothing> =
-    load.failure?.let { PageLoad.Failed(notFound = false, detail = it) } ?: PageLoad.Loading(slow = load.slow)
+    load.failure?.let { PageLoad.Failed(missing = false, detail = it) } ?: PageLoad.Loading(slow = load.slow)
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable

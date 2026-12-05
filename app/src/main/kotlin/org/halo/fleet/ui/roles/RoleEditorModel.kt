@@ -60,7 +60,7 @@ class RoleEditorModel(
     private val drafts: RoleDrafts,
     private val onChanged: (name: String) -> Unit,
 ) : ViewModel() {
-    private val loader = PageLoader(viewModelScope) {
+    private val loader = PageLoader(viewModelScope, { roleLoadError(name, it) }) {
         val role = name?.let { read("/roles/${pathSegment(it)}").data as JsonObject }
         val draft = drafts[name.orEmpty()]
         val edit = RoleEdit(role, draft, write, read)

@@ -56,6 +56,7 @@ fun RoleDestination(
                 onNewAgent = { backStack.newAgentWithRole(destination.name, newAgent) },
                 onToggle = model::toggle,
                 onRetry = model::load,
+                onNewRole = { backStack.add(Destination.EditRole(null)) },
             )
         }
         is Destination.EditRole -> {
@@ -72,6 +73,7 @@ fun RoleDestination(
             }
             RoleEditorScreen(
                 isNew = destination.name == null,
+                name = destination.name.orEmpty(),
                 state = model.state,
                 actions = RoleEditorActions(
                     onEdit = model::edit,
@@ -85,6 +87,7 @@ fun RoleDestination(
                     onDismissDelete = model::dismissDelete,
                     onDelete = model::delete,
                     onRetry = model::retry,
+                    onNewRole = { backStack.add(Destination.EditRole(null)) },
                 ),
             )
         }

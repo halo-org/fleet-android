@@ -4,7 +4,7 @@
     <string name="roles_title">Roles</string>
     <string name="new_role">New role</string>
     <string name="roles_empty">No roles are defined.</string>
-    <string name="role_not_found">This role could not be found.</string>
+    <string name="role_missing">The role %1$s could not be found.</string>
     <string name="role_load_failed">This role could not be loaded.</string>
     <string name="role_hidden_badge">Hidden</string>
     <string name="edit_role">Edit</string>

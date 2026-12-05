@@ -11,7 +11,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.io.IOException
 
-/** Pages say they are loading only once it takes a while, and keep what they show through a reload. */
+/** Pages say they are loading only once it takes a while, keep what they show through a reload, and say when a role is missing. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class PageLoaderTest {
 
@@ -35,15 +35,24 @@ class PageLoaderTest {
     @Test
     fun `a missing role needs no detail, other failures give one`() = runTest {
         var failure: Exception = ApiError(404, "role_not_found", "Role not found")
-        val loader = PageLoader<String>(this) { throw failure }
+        val loader = PageLoader<String>(this, { roleLoadError("reviewer", it) }) { throw failure }
         loader.load()
         advanceUntilIdle()
-        assertEquals(PageLoad.Failed(notFound = true, detail = null), loader.state)
+        assertEquals(PageLoad.Failed(missing = true, detail = null), loader.state)
 
         failure = IOException("offline")
         loader.load()
         advanceUntilIdle()
-        assertEquals(PageLoad.Failed(notFound = false, detail = "Could not reach Fleet."), loader.state)
+        assertEquals(PageLoad.Failed(missing = false, detail = "Could not reach Fleet."), loader.state)
+    }
+
+    @Test
+    fun `a missing role is not retried, while a failed load is`() {
+        assertEquals(PageLoad.Failed(missing = true, detail = null), roleLoadError("reviewer", ApiError(404, null, "Not found")))
+        assertEquals(PageLoad.Failed(missing = false, detail = "Bad gateway"), roleLoadError("reviewer", ApiError(502, null, "Bad gateway")))
+        assertEquals(false, roleLoadError("reviewer", IOException("Failed to fetch")).missing)
+        // Only a role by name can be missing. The list failing to load is always retried.
+        assertEquals(false, roleLoadError(null, ApiError(404, null, "")).missing)
     }
 
     @Test

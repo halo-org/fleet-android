@@ -86,6 +86,7 @@ class RoleScreenshotTest(private val appearance: Appearance) {
                     onNewAgent = {},
                     onToggle = {},
                     onRetry = {},
+                    onNewRole = {},
                 )
             },
         )
@@ -108,17 +109,17 @@ class RoleScreenshotTest(private val appearance: Appearance) {
             """{"name": "helper", "version": "3", "title": "Helper", "description": "Shares its parent's workspace.", "hidden": true,
                 "model": {"name": "sandbox:scripted"}, "workspace": {"name": "agents:parent"}, "system_prompt": ""}""",
         ) as JsonObject
-        RolePageScreen("helper", PageLoad.Loaded(RolePage(role)), emptyMap(), emptyMap(), {}, {}, {}, {}, {})
+        RolePageScreen("helper", PageLoad.Loaded(RolePage(role)), emptyMap(), emptyMap(), {}, {}, {}, {}, {}, {})
     }
 
     @Test
     fun roleListFailed() = capture("role_list_failed", only = Appearance.PhoneLight) {
-        RoleListScreen(PageLoad.Failed(notFound = false, "Could not reach Fleet."), from = null, onBack = {}, onOpenRole = {}, onNewRole = {}, onRetry = {})
+        RoleListScreen(PageLoad.Failed(missing = false, "Could not reach Fleet."), from = null, onBack = {}, onOpenRole = {}, onNewRole = {}, onRetry = {})
     }
 
     @Test
     fun roleNotFound() = capture("role_not_found", only = Appearance.PhoneLight) {
-        RolePageScreen("gone", PageLoad.Failed(notFound = true, null), emptyMap(), emptyMap(), {}, {}, {}, {}, {})
+        RolePageScreen("gone", PageLoad.Failed(missing = true, null), emptyMap(), emptyMap(), {}, {}, {}, {}, {}, onNewRole = {})
     }
 
     @Test

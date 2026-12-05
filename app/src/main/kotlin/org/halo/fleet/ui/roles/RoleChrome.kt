@@ -3,14 +3,19 @@ package org.halo.fleet.ui.roles
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
@@ -121,18 +126,35 @@ fun SectionHeading(text: String, modifier: Modifier = Modifier) {
     )
 }
 
-/** A page that has not loaded: “Loading…” once it is slow, or why it failed with **Retry**. */
+/**
+ * A page that has not loaded: “Loading…” once it is slow, or why it failed
+ * with **Retry**. What is missing offers [onNewRole] instead, when given.
+ */
 @Composable
-fun PageStatus(state: PageLoad<*>, failedMessage: String, onRetry: () -> Unit, modifier: Modifier = Modifier) {
+fun PageStatus(
+    state: PageLoad<*>,
+    failedMessage: String,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+    onNewRole: (() -> Unit)? = null,
+) {
     val fill = modifier.fillMaxSize()
     when (state) {
         is PageLoad.Loading -> if (state.slow) EmptyState(null, stringResource(R.string.loading), fill)
         is PageLoad.Failed -> EmptyState(
-            if (state.notFound) R.drawable.ic_search else R.drawable.ic_error,
+            if (state.missing) R.drawable.ic_search else R.drawable.ic_error,
             failedMessage,
             fill,
             detail = state.detail,
-            action = { RetryButton(onRetry) },
+            action = when {
+                !state.missing -> {
+                    { RetryButton(onRetry) }
+                }
+                onNewRole != null -> {
+                    { NewRoleButton(onNewRole) }
+                }
+                else -> null
+            },
         )
         is PageLoad.Loaded -> Unit
     }
@@ -140,3 +162,19 @@ fun PageStatus(state: PageLoad<*>, failedMessage: String, onRetry: () -> Unit, m
 
 /** How wide a role page's content grows on large screens. */
 val RoleContentWidth = 720.dp
+
+/** The tonal **New role** a missing role offers in place of **Retry**. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun NewRoleButton(onClick: () -> Unit) {
+    FilledTonalButton(onClick = onClick, shapes = ButtonDefaults.shapes()) {
+        Icon(painterResource(R.drawable.ic_add), contentDescription = null, Modifier.size(ButtonDefaults.IconSize))
+        Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+        Text(stringResource(R.string.new_role))
+    }
+}
+
+/** What a role's page or editor says when its role did not load. */
+@Composable
+fun roleFailedMessage(name: String, state: PageLoad<*>): String =
+    if ((state as? PageLoad.Failed)?.missing == true) stringResource(R.string.role_missing, name) else stringResource(R.string.role_load_failed)

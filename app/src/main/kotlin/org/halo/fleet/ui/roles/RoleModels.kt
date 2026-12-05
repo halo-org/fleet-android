@@ -33,19 +33,20 @@ sealed interface PageLoad<out T> {
     /** Loading, and [slow] once that has taken long enough to say so. */
     data class Loading(val slow: Boolean = false) : PageLoad<Nothing>
 
-    /** It could not load, or Fleet has [notFound] it, with Fleet's [detail] when that helps. */
-    data class Failed(val notFound: Boolean, val detail: String?) : PageLoad<Nothing>
+    /** It could not load, with Fleet's [detail] when that helps, or what it shows is [missing] and loading again cannot help. */
+    data class Failed(val missing: Boolean, val detail: String?) : PageLoad<Nothing>
 
     data class Loaded<T>(val value: T) : PageLoad<T>
 }
 
 /**
- * Loads a page's content with [fetch], saying so only after [SLOW_MILLIS].
- * Loading again keeps what was loaded in view until the new content arrives,
- * and keeps it if that fails.
+ * Loads a page's content with [fetch], saying so only after [SLOW_MILLIS],
+ * and why it did not load as [failure] says. Loading again keeps what was
+ * loaded in view until the new content arrives, and keeps it if that fails.
  */
 internal class PageLoader<T>(
     private val scope: CoroutineScope,
+    private val failure: (Exception) -> PageLoad.Failed = { PageLoad.Failed(missing = false, failureMessage(it)) },
     private val fetch: suspend () -> T,
 ) {
     var state: PageLoad<T> by mutableStateOf(PageLoad.Loading())
@@ -67,7 +68,7 @@ internal class PageLoader<T>(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                shown ?: failed(e)
+                shown ?: failure(e)
             } finally {
                 slow?.cancel()
             }
@@ -81,7 +82,7 @@ internal class PageLoader<T>(
 
 /** Every role, hidden ones included, sorted by title as the list shows them. */
 class RoleListModel(private val read: suspend (path: String) -> ApiResponse) : ViewModel() {
-    private val loader = PageLoader(viewModelScope) {
+    private val loader = PageLoader(viewModelScope, { roleLoadError(null, it) }) {
         val roles = FleetJson.decodeFromJsonElement(ListSerializer(RoleSummary.serializer()), read("/roles").data!!)
         sortedRoles(roles)
     }
@@ -103,7 +104,7 @@ fun sortedRoles(roles: List<RoleSummary>): List<RoleSummary> {
  * stack.
  */
 class RolePageModel(private val name: String, private val read: suspend (path: String) -> ApiResponse) : ViewModel() {
-    private val loader = PageLoader(viewModelScope) {
+    private val loader = PageLoader(viewModelScope, { roleLoadError(name, it) }) {
         val role = read("/roles/${pathSegment(name)}").data as JsonObject
         withContext(Dispatchers.Default) { RolePage(role) }
     }
@@ -129,6 +130,14 @@ class RolePageModel(private val name: String, private val read: suspend (path: S
     }
 }
 
-/** A failed load. A missing role needs no more said. */
-internal fun failed(e: Exception): PageLoad.Failed =
-    if (e is ApiError && e.status == 404) PageLoad.Failed(notFound = true, detail = null) else PageLoad.Failed(notFound = false, failureMessage(e))
+/**
+ * Why the role [name], or the role list when it is null, did not load. A
+ * role that does not exist cannot be loaded or edited, so it is missing
+ * rather than retried, and needs no more said.
+ */
+fun roleLoadError(name: String?, e: Exception): PageLoad.Failed =
+    if (name != null && e is ApiError && e.status == 404) {
+        PageLoad.Failed(missing = true, detail = null)
+    } else {
+        PageLoad.Failed(missing = false, failureMessage(e))
+    }

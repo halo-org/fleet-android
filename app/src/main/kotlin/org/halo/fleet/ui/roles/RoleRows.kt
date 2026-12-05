@@ -46,7 +46,8 @@ sealed interface RoleRow {
 /**
  * A model, tool, toolkit or workspace by the one [name] the role knows it
  * by. Opening it shows what its provider says of it, when it has a
- * [lookUp], then its other names as [facts] and its configuration.
+ * [lookUp], then its other names as [facts] and its configuration. A tool
+ * or toolkit the role hides from the model is [hidden].
  */
 data class SelectionRow(
     override val key: String,
@@ -54,6 +55,7 @@ data class SelectionRow(
     val facts: List<Pair<String, String>>,
     val config: JsonObject,
     val lookUp: ToolKey?,
+    val hidden: Boolean = false,
 ) : RoleRow {
     val settings: Int get() = config.size
     override val opens: Boolean get() = lookUp != null || facts.isNotEmpty() || config.isNotEmpty()
@@ -122,7 +124,8 @@ private fun selection(prefix: String, kind: SelectionKind, alias: String, value:
     val selection = value as? JsonObject
     val name = selection?.string("name").orEmpty()
     val label = if (kind == SelectionKind.Tool) "Tool" else "Toolkit"
-    return SelectionRow("$prefix:$alias", alias, listOf(label to name), selection.config(), ToolKey(kind, name))
+    val hidden = (selection?.get("hidden") as? JsonPrimitive)?.content == "true"
+    return SelectionRow("$prefix:$alias", alias, listOf(label to name), selection.config(), ToolKey(kind, name), hidden)
 }
 
 private fun parameter(role: JsonObject, name: String, parameter: JsonObject): ParameterRow {
