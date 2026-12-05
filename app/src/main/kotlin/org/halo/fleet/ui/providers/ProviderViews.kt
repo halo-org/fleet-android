@@ -13,7 +13,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.ListItemShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -43,6 +42,7 @@ import org.halo.fleet.providers.Attention
 import org.halo.fleet.providers.Connection
 import org.halo.fleet.providers.ProviderRecord
 import org.halo.fleet.providers.providerStatus
+import org.halo.fleet.ui.DeleteButton
 import org.halo.fleet.ui.trace.monospace
 
 /**
@@ -262,17 +262,8 @@ fun RemovalDialog(removal: Removal, onConfirm: () -> Unit, onDismiss: () -> Unit
             }
         },
         confirmButton = {
-            TextButton(
-                onClick = onConfirm,
-                enabled = !removal.busy,
-                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-            ) { Text(label) }
+            DeleteButton(label, onConfirm, enabled = !removal.busy)
         },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !removal.busy) { Text(stringResource(R.string.cancel)) } },
     )
 }
-
-/** The rounded shapes of the [index]th of [count] rows in a group. */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-fun rowShapes(index: Int, count: Int): ListItemShapes = ListItemDefaults.segmentedShapes(index, count)

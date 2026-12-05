@@ -65,8 +65,9 @@ import org.halo.fleet.ui.roles.RoleContentWidth
 /**
  * A full-screen form: Close and its [action] in the top app bar, its
  * content scrolling above the keyboard, and its [error] kept in view at the
- * end, above the keyboard. Closing or going back with [changed] content asks
- * before discarding it.
+ * end, above the keyboard. A [status], such as [FormStatus], takes the
+ * content's place while there is no form. Closing or going back with
+ * [changed] content asks before discarding it.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -79,6 +80,7 @@ fun FormScaffold(
     onClose: () -> Unit,
     error: String?,
     modifier: Modifier = Modifier,
+    status: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     var askingDiscard by rememberSaveable { mutableStateOf(false) }
@@ -110,18 +112,22 @@ fun FormScaffold(
         bottomBar = { error?.let { ErrorBar(it) } },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
-            Column(
-                Modifier
-                    .widthIn(max = RoleContentWidth)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .imePadding()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                    .padding(bottom = 24.dp)
-                    .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-                content = content,
-            )
+            if (status != null) {
+                status()
+            } else {
+                Column(
+                    Modifier
+                        .widthIn(max = RoleContentWidth)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .imePadding()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .padding(bottom = 24.dp)
+                        .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    content = content,
+                )
+            }
         }
     }
     if (askingDiscard) {
@@ -142,11 +148,11 @@ fun FormScaffold(
 
 /** A form page with no form: why it can't be shown, or the lists' load. */
 @Composable
-fun FormStatus(missing: String?, load: ListsLoad, onRetry: () -> Unit, padding: PaddingValues = PaddingValues()) {
+fun FormStatus(missing: String?, load: ListsLoad, onRetry: () -> Unit) {
     if (missing != null) {
-        Missing(missing, load.alert, padding)
+        Missing(missing, load.alert, PaddingValues(), icon = R.drawable.ic_hub)
     } else {
-        PageStatus(listsStatus(load), stringResource(R.string.providers_failed), onRetry, Modifier.padding(padding))
+        PageStatus(listsStatus(load), stringResource(R.string.providers_failed), onRetry)
     }
 }
 

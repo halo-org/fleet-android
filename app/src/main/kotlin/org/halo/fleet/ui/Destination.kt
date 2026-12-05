@@ -3,7 +3,7 @@ package org.halo.fleet.ui
 import androidx.navigation3.runtime.NavKey
 import kotlinx.serialization.Serializable
 
-/** The places the signed-in app can show. [Settings] has no screen yet. */
+/** The places the signed-in app can show. */
 @Serializable
 sealed interface Destination : NavKey {
     @Serializable

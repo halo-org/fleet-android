@@ -1,8 +1,6 @@
 package org.halo.fleet.ui.roles
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,12 +13,10 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeFlexibleTopAppBar
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -28,15 +24,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.halo.fleet.R
+import org.halo.fleet.ui.EmptyState
+import org.halo.fleet.ui.RetryButton
 import org.halo.fleet.ui.trace.monospace
 
 /**
@@ -66,19 +61,23 @@ fun RoleScaffold(
             .semantics { paneTitle = title },
         containerColor = background,
         topBar = {
-            LargeFlexibleTopAppBar(
-                title = { Text(title, Modifier.semantics { heading() }, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                subtitle = subtitle?.let {
-                    {
-                        val style = MaterialTheme.typography.titleSmall
-                        Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis, style = if (subtitleCode) style.monospace() else style)
-                    }
-                },
-                navigationIcon = { BackButton(onBack) },
-                actions = actions,
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = background, scrolledContainerColor = background),
-                scrollBehavior = scrollBehavior,
-            )
+            // On a wide pane the title lines up with the content's column.
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                LargeFlexibleTopAppBar(
+                    title = { Text(title, Modifier.semantics { heading() }, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                    subtitle = subtitle?.let {
+                        {
+                            val style = MaterialTheme.typography.titleSmall
+                            Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis, style = if (subtitleCode) style.monospace() else style)
+                        }
+                    },
+                    navigationIcon = { BackButton(onBack) },
+                    actions = actions,
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = background, scrolledContainerColor = background),
+                    scrollBehavior = scrollBehavior,
+                    modifier = Modifier.widthIn(max = RoleContentWidth),
+                )
+            }
         },
         floatingActionButton = floatingActionButton,
         content = content,
@@ -123,41 +122,19 @@ fun SectionHeading(text: String, modifier: Modifier = Modifier) {
 }
 
 /** A page that has not loaded: “Loading…” once it is slow, or why it failed with **Retry**. */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun PageStatus(state: PageLoad<*>, failedMessage: String, onRetry: () -> Unit, modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-        when (state) {
-            is PageLoad.Loading -> if (state.slow) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    LoadingIndicator()
-                    Text(
-                        stringResource(R.string.loading),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    )
-                }
-            }
-            is PageLoad.Failed -> Column(
-                Modifier.widthIn(max = 480.dp).semantics { liveRegion = LiveRegionMode.Assertive },
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(failedMessage, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
-                state.detail?.let {
-                    Text(
-                        it,
-                        style = MaterialTheme.typography.bodySmall.monospace(),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                TextButton(onClick = onRetry) { Text(stringResource(R.string.retry)) }
-            }
-            is PageLoad.Loaded -> Unit
-        }
+    val fill = modifier.fillMaxSize()
+    when (state) {
+        is PageLoad.Loading -> if (state.slow) EmptyState(null, stringResource(R.string.loading), fill)
+        is PageLoad.Failed -> EmptyState(
+            if (state.notFound) R.drawable.ic_search else R.drawable.ic_error,
+            failedMessage,
+            fill,
+            detail = state.detail,
+            action = { RetryButton(onRetry) },
+        )
+        is PageLoad.Loaded -> Unit
     }
 }
 

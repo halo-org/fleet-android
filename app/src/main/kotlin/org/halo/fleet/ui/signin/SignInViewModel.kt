@@ -19,6 +19,11 @@ import org.halo.fleet.session.SessionState
 import org.halo.fleet.session.SessionStore
 import org.halo.fleet.session.tokenProblem
 
+/**
+ * The sign-in form's state. It checks the address and token with Fleet
+ * before saving them, and shows the saved address and why a session ended
+ * after a sign-out.
+ */
 class SignInViewModel(private val api: FleetApi, private val sessions: SessionStore) : ViewModel() {
 
     val server = TextFieldState()

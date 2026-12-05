@@ -31,6 +31,7 @@ import org.halo.fleet.providers.ProviderRecord
 import org.halo.fleet.providers.RegistryLists
 import org.halo.fleet.providers.accessLines
 import org.halo.fleet.ui.Destination
+import org.halo.fleet.ui.EmptyState
 import org.halo.fleet.ui.roles.PageStatus
 import org.halo.fleet.ui.roles.RoleContentWidth
 import org.halo.fleet.ui.roles.RoleScaffold
@@ -173,16 +174,12 @@ fun PageColumn(padding: PaddingValues, content: LazyListScope.() -> Unit) {
     }
 }
 
-/** A page whose subject is gone, or that can't be shown, saying why. */
+/** A page whose subject is gone, or that can't be shown, saying why under the lists' [alert]. */
 @Composable
-fun Missing(message: String, alert: String?, padding: PaddingValues) {
-    Column(
-        Modifier.fillMaxSize().padding(padding).padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
+fun Missing(message: String, alert: String?, padding: PaddingValues, icon: Int = R.drawable.ic_search) {
+    Column(Modifier.fillMaxSize().padding(padding).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         alert?.let { AlertCard(it) }
-        Text(message, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        EmptyState(icon, message, Modifier.weight(1f))
     }
 }
 

@@ -10,8 +10,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -20,12 +18,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -51,6 +46,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.halo.fleet.R
 import org.halo.fleet.sync.RoleSummary
+import org.halo.fleet.ui.EmptyState
+import org.halo.fleet.ui.RetryButton
 import org.halo.fleet.ui.form.FieldList
 
 /**
@@ -143,35 +140,17 @@ fun NewAgentContent(
 private val WideMinWidth = 600.dp
 private val MaxContentWidth = 640.dp
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun PageBody(page: NewAgentPage, roleFocus: FocusRequester, onOpenPicker: () -> Unit, onRetry: () -> Unit) {
     when (page) {
-        NewAgentPage.Loading -> {
-            LoadingIndicator()
-            Spacer(Modifier.height(12.dp))
-            Notice(stringResource(R.string.roles_loading))
-        }
-        NewAgentPage.Failed -> {
-            Notice(stringResource(R.string.roles_failed))
-            TextButton(onClick = onRetry) { Text(stringResource(R.string.retry)) }
-        }
-        NewAgentPage.NoRoles -> Notice(stringResource(R.string.roles_none))
+        NewAgentPage.Loading -> EmptyState(null, stringResource(R.string.roles_loading))
+        NewAgentPage.Failed -> EmptyState(R.drawable.ic_error, stringResource(R.string.roles_failed), action = { RetryButton(onRetry) })
+        NewAgentPage.NoRoles -> EmptyState(R.drawable.ic_badge, stringResource(R.string.roles_none))
         is NewAgentPage.Ready -> {
             RoleButton(page.role, onOpenPicker, Modifier.focusRequester(roleFocus))
             FieldList(page.form, Modifier.fillMaxWidth().padding(top = 24.dp), color = MaterialTheme.colorScheme.surfaceContainer)
         }
     }
-}
-
-@Composable
-private fun Notice(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        textAlign = TextAlign.Center,
-    )
 }
 
 /**

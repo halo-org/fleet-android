@@ -51,19 +51,20 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
-import org.halo.fleet.R
-import org.halo.fleet.sync.Agents
-import org.halo.fleet.sync.Inbox
-import org.halo.fleet.sync.MAX_TITLE_LENGTH
-import org.halo.fleet.sync.agentTitle
-import org.halo.fleet.sync.roleTitle
-import org.halo.fleet.ui.agents.LocalClock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import org.halo.fleet.R
+import org.halo.fleet.sync.Agents
+import org.halo.fleet.sync.Inbox
+import org.halo.fleet.sync.MAX_TITLE_LENGTH
+import org.halo.fleet.sync.agentTitle
+import org.halo.fleet.sync.roleTitle
+import org.halo.fleet.ui.DeleteButton
+import org.halo.fleet.ui.agents.LocalClock
 
 /**
  * The open dialog of [actions], when it belongs here: in the screen of
@@ -319,24 +320,17 @@ fun DeleteDialog(
             }
         },
         confirmButton = {
-            Button(
-                onClick = onDelete,
-                enabled = !deletion.deleting,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.error,
-                    contentColor = MaterialTheme.colorScheme.onError,
+            DeleteButton(
+                stringResource(
+                    when (deletion.label) {
+                        DeleteLabel.Delete -> R.string.delete_agent
+                        DeleteLabel.Deleting -> R.string.delete_deleting
+                        DeleteLabel.Retry -> R.string.delete_retry
+                    },
                 ),
-            ) {
-                Text(
-                    stringResource(
-                        when (deletion.label) {
-                            DeleteLabel.Delete -> R.string.delete_agent
-                            DeleteLabel.Deleting -> R.string.delete_deleting
-                            DeleteLabel.Retry -> R.string.delete_retry
-                        },
-                    ),
-                )
-            }
+                onDelete,
+                enabled = !deletion.deleting,
+            )
         },
         dismissButton = {
             TextButton(onClick = onDismiss, enabled = !deletion.deleting, modifier = Modifier.focusRequester(cancel)) {

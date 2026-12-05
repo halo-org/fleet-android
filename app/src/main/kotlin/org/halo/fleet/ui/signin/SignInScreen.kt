@@ -61,6 +61,10 @@ import org.halo.fleet.api.SignInCheck.Unreachable.Reason
 import org.halo.fleet.session.ServerAddress
 import org.halo.fleet.session.TokenProblem
 
+/**
+ * Asks for the server's address and admin token, warning when an `http://`
+ * address would send the token in the clear, and says why a sign-in failed.
+ */
 @Composable
 fun SignInScreen(
     server: TextFieldState,

@@ -141,7 +141,9 @@ private fun Pill(state: ConnectionPillState, onRetry: () -> Unit, onRetryFocused
             if (quiet) {
                 LoadingIndicator(Modifier.size(24.dp))
             } else {
-                Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.tertiary, CircleShape))
+                // Fleet out of reach is a problem; the phone being offline is only a state.
+                val dot = if (state.problem == Connectivity.Problem.Lost) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outline
+                Box(Modifier.size(8.dp).background(dot, CircleShape))
             }
             Text(
                 stringResource(state.problem.message),

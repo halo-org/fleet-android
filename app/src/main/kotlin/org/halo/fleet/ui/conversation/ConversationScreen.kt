@@ -38,7 +38,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -76,7 +75,6 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
@@ -85,6 +83,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.halo.fleet.R
 import org.halo.fleet.ui.EmptyState
+import org.halo.fleet.ui.RetryButton
 import org.halo.fleet.ui.LocalHeaderFocus
 import org.halo.fleet.ui.itemMotion
 import org.halo.fleet.sync.compareDecimal
@@ -114,40 +113,24 @@ fun ConversationBody(
     CompositionLocalProvider(LocalUriHandler provides links) {
         when (val load = chat.load) {
             is LoadState.Loading -> if (load.slow && !connectionDown) {
-                Notice(stringResource(R.string.loading), modifier, progress = true)
+                Notice(null, stringResource(R.string.loading), modifier)
             }
             is LoadState.Failed -> Notice(
+                if (load.notFound) R.drawable.ic_search else R.drawable.ic_error,
                 stringResource(if (load.notFound) R.string.conversation_not_found else R.string.conversation_failed),
                 modifier,
                 onRetry = onRetry,
             )
-            LoadState.Deleted -> Notice(stringResource(R.string.conversation_deleted), modifier)
+            LoadState.Deleted -> Notice(R.drawable.ic_delete, stringResource(R.string.conversation_deleted), modifier)
             LoadState.Ready -> if (trace != null) Box(modifier) { trace() } else ChatList(chat, images, onLoadOlder, onLeave, modifier)
         }
     }
 }
 
-/** A message in place of the conversation, with **Retry** when there is something to retry. */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+/** Says why the conversation is not showing, with **Retry** when there is something to retry. */
 @Composable
-private fun Notice(text: String, modifier: Modifier, progress: Boolean = false, onRetry: (() -> Unit)? = null) {
-    Column(
-        modifier
-            .fillMaxSize()
-            .padding(24.dp)
-            .semantics { liveRegion = LiveRegionMode.Polite },
-        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        if (progress) LoadingIndicator()
-        Text(
-            text,
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-        if (onRetry != null) Button(onClick = onRetry) { Text(stringResource(R.string.retry)) }
-    }
+private fun Notice(icon: Int?, text: String, modifier: Modifier, onRetry: (() -> Unit)? = null) {
+    EmptyState(icon, text, modifier.fillMaxSize(), action = onRetry?.let { { RetryButton(it) } })
 }
 
 /**
@@ -270,7 +253,9 @@ internal fun ChatList(
                     item(key = BACKGROUND, contentType = BACKGROUND) { BackgroundHint(Modifier.itemMotion(this, move = false)) }
                 }
                 if (status.empty) {
-                    item(key = EMPTY, contentType = EMPTY) { NoMessages(Modifier.itemMotion(this, move = false, fadeOut = false)) }
+                    item(key = EMPTY, contentType = EMPTY) {
+                        NoMessages(Modifier.itemMotion(this, move = false, fadeOut = false).fillParentMaxHeight(EMPTY_HEIGHT))
+                    }
                 }
             }
         }
@@ -451,7 +436,7 @@ private fun BackgroundHint(modifier: Modifier) {
 
 @Composable
 private fun NoMessages(modifier: Modifier) {
-    EmptyState(R.drawable.ic_chat, stringResource(R.string.no_messages), modifier.padding(vertical = 48.dp))
+    EmptyState(R.drawable.ic_chat, stringResource(R.string.no_messages), modifier)
 }
 
 /** Earlier history loading, or failing with **Retry**, floating over the top of the chat or Trace. */
@@ -529,6 +514,7 @@ private const val MARKER = "marker"
 private const val INDICATOR = "indicator"
 private const val BACKGROUND = "background"
 private const val EMPTY = "empty"
+private const val EMPTY_HEIGHT = 0.8f
 private const val OLDER_AHEAD = 3
 private val STATUS_HEIGHT = 32.dp
 private val ACTIONS_HEIGHT = 48.dp

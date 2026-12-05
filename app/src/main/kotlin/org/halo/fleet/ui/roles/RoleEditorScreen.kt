@@ -1,7 +1,5 @@
 package org.halo.fleet.ui.roles
 
-import org.halo.fleet.ui.toggled
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +16,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -40,17 +39,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.runtime.withFrameNanos
-import androidx.compose.runtime.remember
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -69,8 +69,10 @@ import org.halo.fleet.roles.RoleEdit
 import org.halo.fleet.roles.RoleFields
 import org.halo.fleet.roles.RoleSettings
 import org.halo.fleet.sync.MAX_TITLE_LENGTH
+import org.halo.fleet.ui.DeleteButton
 import org.halo.fleet.ui.form.FieldList
 import org.halo.fleet.ui.form.locked
+import org.halo.fleet.ui.toggled
 import org.halo.fleet.ui.trace.monospace
 
 /** What the editor screen does, for its owner to carry out. */
@@ -188,7 +190,12 @@ private fun SaveButton(edit: RoleEdit, isNew: Boolean, onSave: () -> Unit, modif
         isNew -> R.string.create_role
         else -> R.string.save
     }
-    TextButton(onClick = onSave, enabled = !edit.conflict && !deleting && !edit.saving, modifier = modifier.padding(end = 4.dp)) {
+    Button(
+        onClick = onSave,
+        enabled = !edit.conflict && !deleting && !edit.saving,
+        shapes = ButtonDefaults.shapes(),
+        modifier = modifier.padding(end = 8.dp),
+    ) {
         Text(stringResource(label))
     }
 }
@@ -418,13 +425,7 @@ private fun DeleteDialog(editing: RoleEditing, actions: RoleEditorActions) {
             }
         },
         confirmButton = {
-            TextButton(
-                onClick = actions.onDelete,
-                enabled = !edit.deleting,
-                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-            ) {
-                Text(stringResource(deleteLabel(edit)))
-            }
+            DeleteButton(stringResource(deleteLabel(edit)), actions.onDelete, enabled = !edit.deleting)
         },
         dismissButton = {
             TextButton(onClick = actions.onDismissDelete, enabled = !edit.deleting) { Text(stringResource(R.string.cancel)) }

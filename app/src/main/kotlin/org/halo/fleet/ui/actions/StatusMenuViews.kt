@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -246,7 +245,7 @@ internal fun MenuGroups(menu: StatusMenu, inSheet: Boolean, focusFirst: Boolean,
                 Item(
                     MenuAction.Restore,
                     if (menu.inbox == Inbox.SNOOZED) R.string.action_wake_now else R.string.action_restore,
-                    R.drawable.ic_move_to_inbox,
+                    if (menu.inbox == Inbox.SNOOZED) R.drawable.ic_notifications else R.drawable.ic_move_to_inbox,
                 ).takeIf { menu.restore },
                 Item(MenuAction.Settle, R.string.action_settle, R.drawable.ic_archive).takeIf { menu.settle },
             ),

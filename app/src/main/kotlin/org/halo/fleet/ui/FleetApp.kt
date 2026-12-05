@@ -15,6 +15,7 @@ import org.halo.fleet.session.SessionState
 import org.halo.fleet.ui.signin.SignInScreen
 import org.halo.fleet.ui.signin.SignInViewModel
 
+/** The whole app: sign-in while signed out, the signed-in app otherwise, crossfading between them. */
 @Composable
 fun FleetApp(container: AppContainer) {
     val state by container.sessions.state.collectAsStateWithLifecycle()

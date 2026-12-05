@@ -68,11 +68,13 @@ fun PluginFormScreen(
         onClose = onClose,
         error = form?.error ?: load.alert,
         modifier = modifier,
+        status = if (form == null) {
+            { FormStatus(missing, load, onRetry) }
+        } else {
+            null
+        },
     ) {
-        if (form == null) {
-            FormStatus(missing, load, onRetry)
-            return@FormScaffold
-        }
+        if (form == null) return@FormScaffold
         FollowFocus(form.focusRequest)
         Column(Modifier.locked(form.disabled), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (!form.upgrading) NameField(form.name, form::rename, Modifier.focusRequester(form.nameFocus))

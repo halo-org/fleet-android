@@ -67,7 +67,6 @@ import androidx.core.content.edit
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import org.halo.fleet.AppContainer
-import org.halo.fleet.ui.roles.RoleScaffold
 import org.halo.fleet.ui.settings.SettingsRoute
 import kotlinx.serialization.json.JsonObject
 

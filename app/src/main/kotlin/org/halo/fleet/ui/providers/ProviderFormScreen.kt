@@ -79,17 +79,19 @@ fun ProviderFormScreen(
         onClose = onClose,
         error = form?.error ?: load.alert,
         modifier = modifier,
+        status = if (form == null) {
+            { FormStatus(missing, load, onRetry) }
+        } else {
+            null
+        },
     ) {
-        if (form == null) {
-            FormStatus(missing, load, onRetry)
-            return@FormScaffold
-        }
+        if (form == null) return@FormScaffold
         FollowFocus(form.focusRequest)
         Column(Modifier.locked(form.disabled), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (!form.editing) NameField(form.name, form::rename, Modifier.focusRequester(form.nameFocus))
             PluginField(form)
             form.config?.let { ConfigFields(it) }
-            reviewed?.let { Review(it, form.editing) }
+            reviewed?.let { Review(it) }
         }
     }
 }
@@ -179,7 +181,7 @@ private fun ConfigFields(config: ConfigForm) {
  * choose, and the exact capabilities as JSON.
  */
 @Composable
-private fun Review(review: AccessReview, editing: Boolean) {
+private fun Review(review: AccessReview) {
     val bring = remember { BringIntoViewRequester() }
     LaunchedEffect(review) { bring.bringIntoView() }
     FollowFocus(review.focusRequest)
