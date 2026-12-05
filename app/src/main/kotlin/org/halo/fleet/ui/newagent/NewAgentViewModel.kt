@@ -41,7 +41,7 @@ sealed interface NewAgentInput {
     /** No role is chosen. Choosing one comes first. */
     data object NoRole : NewAgentInput
 
-    /** A parameter cannot be read. The field shows the problem and takes focus. */
+    /** A parameter cannot be read. The options open with its row showing the problem, and it takes focus. */
     data class Invalid(val message: String) : NewAgentInput
 }
 
@@ -60,6 +60,10 @@ class NewAgentViewModel(private val roles: Roles, private val lastRole: LastRole
     private val forms = HashMap<String, FieldForm>()
     private val formParameters = HashMap<String, JsonObject>()
     private val restored = HashMap<String, JsonObject>()
+
+    /** Whether the role's options are open. A send that an option stops opens them, to show why. */
+    var optionsOpen by mutableStateOf(false)
+        private set
 
     init {
         viewModelScope.launch {
@@ -84,6 +88,10 @@ class NewAgentViewModel(private val roles: Roles, private val lastRole: LastRole
         chosen = role
     }
 
+    fun showOptions(open: Boolean) {
+        optionsOpen = open
+    }
+
     /** Tries reading the roles again after a failure. */
     fun retry() {
         viewModelScope.launch { roles.load() }
@@ -91,12 +99,16 @@ class NewAgentViewModel(private val roles: Roles, private val lastRole: LastRole
 
     /**
      * The role and parameters to create an agent with. A parameter that
-     * cannot be read shows its problem and takes focus.
+     * cannot be read opens the options, where it shows its problem and takes
+     * focus.
      */
     fun newAgent(): NewAgentInput = when (val page = page(roles.list.value)) {
         is NewAgentPage.Ready -> when (val read = page.form.read()) {
             is FormRead.Values -> NewAgentInput.Ready(page.role.name, read.values)
-            is FormRead.Problem -> NewAgentInput.Invalid(read.message)
+            is FormRead.Problem -> {
+                optionsOpen = true
+                NewAgentInput.Invalid(read.message)
+            }
         }
         else -> NewAgentInput.NoRole
     }

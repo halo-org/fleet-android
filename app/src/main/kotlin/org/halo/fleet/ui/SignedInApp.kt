@@ -220,9 +220,9 @@ fun SignedInApp(signedIn: SignedInSession, container: AppContainer) {
             )
         },
         newAgent = {
-            NewAgentPane(newAgent, roleFocus) {
+            NewAgentPane(newAgent, roleFocus) { chips ->
                 val list by newAgent.roleList.collectAsStateWithLifecycle()
-                NewAgentComposer(signedIn.composer, newAgent, newAgent.page(list), roleFocus, signedIn.images)
+                NewAgentComposer(signedIn.composer, newAgent, newAgent.page(list), roleFocus, signedIn.images, chips = chips)
             }
         },
     )

@@ -1,6 +1,7 @@
 package org.halo.fleet.ui.composer
 
 import android.net.Uri
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -82,7 +83,8 @@ fun AgentComposer(
 /**
  * The composer of the new-agent page. Sending creates an agent with the
  * chosen role and parameters. A parameter that cannot be read stops it and
- * takes focus, and without a role the role button takes focus.
+ * opens the options, and without a role the role chip takes focus. [chips]
+ * are the page's role and options.
  */
 @Composable
 fun NewAgentComposer(
@@ -92,6 +94,7 @@ fun NewAgentComposer(
     roleFocus: FocusRequester,
     images: BlobImages,
     modifier: Modifier = Modifier,
+    chips: @Composable RowScope.() -> Unit = {},
 ) {
     val draft = remember(composer) { composer.draft(NEW_AGENT) }
     val hasRole = page is NewAgentPage.Ready
@@ -127,6 +130,7 @@ fun NewAgentComposer(
         onRetry = composer.attachments::retry,
         onRemove = { composer.attachments.remove(NEW_AGENT, it) },
         modifier = modifier,
+        chips = chips,
     )
 }
 

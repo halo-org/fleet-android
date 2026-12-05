@@ -24,7 +24,7 @@ import androidx.compose.foundation.content.hasMediaType
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
@@ -83,6 +83,8 @@ import org.halo.fleet.ui.conversation.QueuedMessage
  * dropped on it.
  *
  * [enabled] is false until Fleet says whether the agent takes messages.
+ * [chips], such as the new-agent page's role and options, go beside the
+ * image button.
  * [onSend] gets the delivery chosen, if any, and whether the field had
  * focus. Sending never takes focus from the field, so the keyboard stays up.
  */
@@ -107,6 +109,7 @@ fun ComposerBar(
     focusRequester: FocusRequester = remember { FocusRequester() },
     menu: DeliveryMenu = remember { DeliveryMenu() },
     onOpenRole: (() -> Unit)? = null,
+    chips: @Composable RowScope.() -> Unit = {},
 ) {
     var focused by remember { mutableStateOf(false) }
     var dropping by remember { mutableStateOf(false) }
@@ -243,7 +246,10 @@ fun ComposerBar(
                     ) {
                         Icon(painterResource(R.drawable.ic_add_photo), contentDescription = stringResource(R.string.attach_images))
                     }
-                    Box(Modifier.weight(1f)) { if (role != null) RoleChip(role, onOpenRole) }
+                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (role != null) RoleChip(role, onOpenRole)
+                        chips()
+                    }
                     AnimatedVisibility(
                         visible = choose,
                         // It makes its own room beside send, rather than pushing in.
