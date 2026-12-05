@@ -2,19 +2,18 @@ package org.halo.fleet.ui.providers
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -27,6 +26,7 @@ import org.halo.fleet.providers.PluginForm
 import org.halo.fleet.providers.PluginRecord
 import org.halo.fleet.providers.ProviderChange
 import org.halo.fleet.providers.listChanges
+import org.halo.fleet.ui.form.TextFieldRow
 import org.halo.fleet.ui.form.locked
 import org.halo.fleet.ui.trace.monospace
 
@@ -35,6 +35,7 @@ import org.halo.fleet.ui.trace.monospace
  * address, then what Fleet found there. The top app bar's action checks the
  * component, then installs or upgrades it.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun PluginFormScreen(
     title: String,
@@ -77,21 +78,34 @@ fun PluginFormScreen(
         if (form == null) return@FormScaffold
         FollowFocus(form.focusRequest)
         Column(Modifier.locked(form.disabled), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            if (!form.upgrading) NameField(form.name, form::rename, Modifier.focusRequester(form.nameFocus))
-            OutlinedTextField(
-                value = form.url,
-                onValueChange = form::editUrl,
-                label = { Text(stringResource(R.string.plugin_address)) },
-                placeholder = { Text(stringResource(R.string.plugin_address_placeholder)) },
-                supportingText = { Text(stringResource(R.string.plugin_address_help)) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(
-                    capitalization = KeyboardCapitalization.None,
-                    autoCorrectEnabled = false,
-                    keyboardType = KeyboardType.Uri,
-                ),
-                modifier = Modifier.fillMaxWidth().focusRequester(form.urlFocus),
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+                val rows = if (form.upgrading) 1 else 2
+                if (!form.upgrading) {
+                    TextFieldRow(
+                        title = stringResource(R.string.form_name),
+                        description = stringResource(R.string.form_name_help),
+                        value = form.name,
+                        onValueChange = form::rename,
+                        keyboardOptions = NameKeyboard,
+                        shapes = ListItemDefaults.segmentedShapes(0, rows),
+                        focusRequester = form.nameFocus,
+                    )
+                }
+                TextFieldRow(
+                    title = stringResource(R.string.plugin_address),
+                    description = stringResource(R.string.plugin_address_help),
+                    value = form.url,
+                    onValueChange = form::editUrl,
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.None,
+                        autoCorrectEnabled = false,
+                        keyboardType = KeyboardType.Uri,
+                    ),
+                    shapes = ListItemDefaults.segmentedShapes(rows - 1, rows),
+                    focusRequester = form.urlFocus,
+                    placeholder = stringResource(R.string.plugin_address_placeholder),
+                )
+            }
             checked?.let { CheckResult(it, form.plugin) }
         }
     }

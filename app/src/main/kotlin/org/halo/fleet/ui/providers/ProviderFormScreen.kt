@@ -105,14 +105,17 @@ fun NameField(name: String, onChange: (String) -> Unit, modifier: Modifier = Mod
         label = { Text(stringResource(R.string.form_name)) },
         supportingText = { Text(stringResource(R.string.form_name_help)) },
         singleLine = true,
-        keyboardOptions = KeyboardOptions(
-            capitalization = KeyboardCapitalization.None,
-            autoCorrectEnabled = false,
-            keyboardType = KeyboardType.Ascii,
-        ),
+        keyboardOptions = NameKeyboard,
         modifier = modifier.fillMaxWidth(),
     )
 }
+
+/** A name's keyboard: plain letters, as typed. */
+val NameKeyboard = KeyboardOptions(
+    capitalization = KeyboardCapitalization.None,
+    autoCorrectEnabled = false,
+    keyboardType = KeyboardType.Ascii,
+)
 
 /** The plugin: fixed when editing, and chosen among the loaded plugins when adding. */
 @OptIn(ExperimentalMaterial3Api::class)
