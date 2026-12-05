@@ -30,6 +30,7 @@ import org.halo.fleet.notifications.AgentNotifications
 import org.halo.fleet.notifications.DeviceNotifications
 import org.halo.fleet.roles.RoleDrafts
 import org.halo.fleet.session.Session
+import org.halo.fleet.skills.SkillStore
 import org.halo.fleet.sync.AgentCollection
 import org.halo.fleet.sync.Inbox
 import org.halo.fleet.sync.KnownAgents
@@ -72,6 +73,19 @@ class SignedInSession(
 
     /** Connection writes and OAuth sign-ins, which continue while the user moves around. */
     val signIns = SignIns(providers, openWebPage)
+
+    /** Fleet's skills and their files. */
+    val skills = SkillStore(
+        read = { api.request(session, it) },
+        download = { api.download(session, it) },
+        write = { api.write(session, it) },
+    )
+
+    /** Finds whether this Fleet stores skills, for Settings to offer them. */
+    fun findSkills() {
+        if (skills.available.value) return
+        scope.launch { runCatching { skills.list() } }
+    }
 
     /** Unsaved role edits, kept beside the drafts for this server. */
     val roleDrafts = RoleDrafts(File(drafts.parentFile, "${drafts.nameWithoutExtension}-roles.json"), scope)
