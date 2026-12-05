@@ -84,6 +84,15 @@ class ComposerScreenshotTest(private val appearance: Appearance) {
         AgentWithComposer(quiet(), draft("Also run the flaky tests twice"), steerOrQueue, queued = queued)
     }
 
+    /** A long reply that goes on behind the composer and two queued messages, fading as it goes. */
+    @Test
+    fun behind() {
+        assumeTrue(appearance in setOf(Appearance.PhoneLight, Appearance.PhoneDark, Appearance.TabletLight))
+        captureScreen("composer_behind") {
+            AgentWithComposer(SampleConversation.reading(), draft(""), ComposerAction.Interrupt(pending = false, enabled = true), queued = queued)
+        }
+    }
+
     @Test
     fun idle() = capture("composer_idle", only = Appearance.PhoneLight) {
         AgentWithComposer(quiet(), draft(""), ComposerAction.Send(enabled = false, chooseDelivery = false))

@@ -3,11 +3,14 @@ package org.halo.fleet.ui.conversation
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
@@ -24,10 +27,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import kotlinx.coroutines.Dispatchers
+import org.halo.fleet.ui.WithComposer
 import org.halo.fleet.ui.theme.FleetTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -212,6 +218,47 @@ class ChatListTest {
         chat.history = messages(1..62)
         compose.waitForIdle()
         compose.onNodeWithText("Message 62").assertIsDisplayed()
+    }
+
+    @Test
+    fun `the end stays in view above the composer floating over it, as it grows`() {
+        val chat = ChatState(load = LoadState.Ready, history = messages(1..30))
+        val queued = mutableIntStateOf(0)
+        compose.setContent {
+            FleetTheme(lightColorScheme()) {
+                WithComposer(
+                    showComposer = true,
+                    composer = {
+                        Column(Modifier.testTag("floating")) {
+                            repeat(queued.intValue) { Spacer(Modifier.fillMaxWidth().height(40.dp)) }
+                            Spacer(Modifier.fillMaxWidth().height(96.dp))
+                        }
+                    },
+                ) {
+                    ChatList(chat, images, onLoadOlder = {}, onLeave = {}, itemContent = countingItem)
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        fun assertLastAbove() {
+            val last = compose.onNodeWithText("Message 30").getUnclippedBoundsInRoot()
+            val floating = compose.onNodeWithTag("floating").getUnclippedBoundsInRoot()
+            assertTrue("$last ends under $floating", last.bottom <= floating.top)
+            assertTrue("$last is not in view", last.top >= 0.dp)
+            compose.onNode(hasScrollAction()).assert(hasScrollToEnd())
+        }
+        assertLastAbove()
+        // The list goes on behind the composer.
+        assertTrue(compose.onNode(hasScrollAction()).getUnclippedBoundsInRoot().bottom > compose.onNodeWithTag("floating").getUnclippedBoundsInRoot().top)
+
+        queued.intValue = 2
+        compose.waitForIdle()
+        assertLastAbove()
+
+        queued.intValue = 0
+        compose.waitForIdle()
+        assertLastAbove()
     }
 
     @Test
