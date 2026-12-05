@@ -114,6 +114,25 @@ class FocusTest {
         compose.onNode(hasText("Working") and hasText("1") and hasClickAction()).assertIsFocused()
     }
 
+    @Test
+    fun `a focused row that moves to Ready from another section sends focus to Ready's item`() {
+        val row = AgentRowModel("1", "Draft the release notes", "Writer", Inbox.BUSY, 0)
+        var content by mutableStateOf(listContent(listOf(row), mapOf("1" to Section.Working), working = 1))
+        show {
+            AgentListPane(
+                content = content, section = Section.Working, openAgent = null,
+                connection = null, live = true, onChooseSection = {}, onOpenAgent = {}, onNewAgent = {},
+                onLoadSettled = {}, onRetryConnection = {}, onOpenSettings = {},
+            )
+        }
+        compose.onNode(hasText("Draft the release notes") and hasClickAction()).focus()
+
+        content = listContent(emptyList(), mapOf("1" to Section.Ready))
+        compose.waitForIdle()
+
+        compose.onNode(hasText("Ready") and hasClickAction()).assertIsFocused()
+    }
+
     private fun listContent(rows: List<AgentRowModel>, sections: Map<String, Section>, working: Int = 0) = AgentListContent(
         pinned = emptyList(), agents = rows, empty = null, working = working, snoozed = 0, stalled = 0,
         loadMore = false, loadingMore = false, settledFailed = false, sections = sections,

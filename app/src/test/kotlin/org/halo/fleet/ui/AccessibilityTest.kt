@@ -5,15 +5,16 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -73,8 +74,6 @@ class AccessibilityTest {
         }
         assertEquals(emptyList<String>(), unlabelled.map { "${it.boundsInRoot} ${it.config}" })
     }
-
-    private fun named(name: String) = hasText(name) or hasContentDescription(name)
 
     private fun headings() = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).fetchSemanticsNodes()
         .map { node ->
@@ -161,9 +160,11 @@ class AccessibilityTest {
         show { Agents(ChatState(load = LoadState.Ready), SampleTrace.details()) }
 
         compose.onNodeWithText("Trace").assertExists()
-        // A narrow list pane shows the sections as icons, named by their descriptions.
-        compose.onNode(named("Working") and hasText("2") and isToggleable()).assertIsOff()
-        compose.onNode(named("Settled") and isToggleable()).assertIsOff()
+        // The list's navigation bar says which section shows, and gives the counts.
+        val tab = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+        compose.onNode(hasText("Ready") and tab).assertIsSelected()
+        compose.onNode(hasText("Working") and hasText("2") and tab).assertIsNotSelected()
+        compose.onNode(hasText("Settled") and tab).assertIsNotSelected()
         val selected = SemanticsMatcher.expectValue(SemanticsProperties.Selected, true)
         val opensDetails = SemanticsMatcher("opens details") { it.config.getOrNull(SemanticsActions.OnClick)?.label == "Show details" }
         compose.onNode(selected and opensDetails and hasContentDescription("Tool call · bash", substring = true)).assertExists()
