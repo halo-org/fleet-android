@@ -47,11 +47,11 @@ behavior they belong to.
 For each, swipe back slowly, cancel, then swipe again and complete. → The predictive animation previews the screen below, cancelling restores the screen, and completing goes back.
 
 - [ ] On a phone: an agent back to the list. → The agent shrinks to show the list behind it.
-- [ ] Settings, Roles, a role page, Providers, a provider page and a plugin page.
+- [ ] Settings, Roles, a role page, Providers, a provider page, its Access page, Plugins and a plugin page.
 - [ ] The new-agent page, its Options sheet and an option's page (such as a list), and a role page's Tools page, a tool's sheet and the system prompt reader. → Each closes back to what opened it.
 - [ ] Open a page inside the role editor (Tools, then a tool). → Back returns step by step to the editor, and the editor's own “Discard changes?” only asks when leaving it.
 - [ ] Edit a role and change something, then swipe back. → The animation starts and “Discard changes?” asks before leaving. Unchanged, it leaves at once.
-- [ ] Edit a provider and change a field, then swipe back. → The animation shows the provider page and “Discard changes?” asks first. Same for **Add provider**, **Add plugin** and **Upgrade**.
+- [ ] Edit a provider and change a field, then swipe back. → The animation shows the provider page and “Discard changes?” asks first. Same for **Add provider**, **Add plugin** and **Upgrade**. On **Review access** (and a plugin's review), back returns to the form with nothing lost, and the form's action reopens the review.
 - [ ] Open the agent actions sheet, the role chooser and the snooze date and time pickers. → Back closes each, with the sheet following the gesture.
 - [ ] Open an image full size. → It shrinks with the gesture and closes.
 - [ ] Open a subagent's subagent from Trace, then go back twice. → Each step returns to the agent below, at its call.
@@ -67,7 +67,8 @@ For each, swipe back slowly, cancel, then swipe again and complete. → The pred
 - [ ] While an agent works, with the keyboard up and down, hold send. → A tick is felt and the delivery menu opens just above send, on its right edge. Sliding onto each option highlights it with a light tick. Slide onto **Queue** and release; then hold again, release, and tap **Steer**.
 - [ ] Open the delivery menu with the keyboard up and tap outside. → The menu closes and the keyboard stays.
 - [ ] Type a long multi-line message. → The composer grows to eight lines, then scrolls, and the send button stays in reach.
-- [ ] In the provider form, tap fields near the bottom. → Each field scrolls above the keyboard, and the error bar sits above it.
+- [ ] In the provider form, open a setting near the bottom, a saved secret and, on **Review access**, a directory. → Each dialog's field takes focus with the keyboard up and stays above it, and the error bar sits above the keyboard.
+- [ ] In **Add provider**, choose a plugin, fill in the form and create the provider. → Its page opens, and back returns to Providers rather than to the choice of what to add.
 - [ ] In the role editor, open Title, Description and the system prompt; in a new agent's Options, open a number and a multi-line option. → Each dialog's field takes focus with the keyboard up and stays above it; on the full-screen pages, the text and the end of a long JSON field stay above the keyboard.
 - [ ] In a new agent's Options, change a number to something out of range and tap Cancel. → The row shows the old value. Type it again and tap OK. → The dialog stays open with the problem.
 - [ ] On the sign-in form, press the keyboard's action key in the token field. → It signs in.
@@ -122,7 +123,7 @@ For each, swipe back slowly, cancel, then swipe again and complete. → The pred
 - [ ] On a phone, press Tab repeatedly on the agent list. → Focus cycles through the list's controls only.
 - [ ] While an agent works, right-click send with a mouse, then focus send and press the menu key and Shift+F10. → Each opens the delivery menu. Escape closes it, with focus back in the field.
 - [ ] On a tablet, open the agent actions with Enter and choose **Pin** with Enter. → The menu closes and the actions button is focused.
-- [ ] Open a role low in the role list with Enter, press Escape. → The list is back where it was with that role focused. Same for a provider in Providers.
+- [ ] Open a role low in the role list with Enter, press Escape. → The list is back where it was with that role focused. Same for a provider in Providers, the Plugins row and a plugin in Plugins.
 - [ ] On the new-agent page with a keyboard, send with a required option missing. → The Options sheet opens with the row at fault focused; Enter opens its editor with the field focused.
 - [ ] Focus a running call's **Show call** in Trace, let the call finish, then press Tab. → Focus continues from the next call or the top bar.
 - [ ] Start a resource sign-in on a provider page with Enter. → **Open sign-in page** is focused.

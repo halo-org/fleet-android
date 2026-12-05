@@ -193,7 +193,7 @@ class ProviderModelsTest {
         plugins = """[{"name": "models", "source": "bundled", "status": "loaded"}]"""
         model.submit()
         idle()
-        assertEquals(ProviderExit.Leave(Destination.Providers, "custom was removed elsewhere."), model.exit)
+        assertEquals(ProviderExit.Leave(Destination.Plugins, "custom was removed elsewhere."), model.exit)
     }
 
     @Test
@@ -210,7 +210,7 @@ class ProviderModelsTest {
         model.submit()
         idle()
         assertEquals(ProviderExit.Open(Destination.Plugin("extra")), model.exit)
-        assertEquals(Destination.Providers, model.opener)
+        assertEquals(Destination.Plugins, model.opener)
     }
 
     @Test
@@ -258,6 +258,12 @@ class ProviderModelsTest {
         idle()
         assertEquals("custom changed elsewhere. Check it before removing it.", page.load.alert)
         assertEquals(FleetRequest("/plugins/custom", "DELETE", version = "3"), writes.single())
+
+        page.confirmRemove(lists.plugins!!.first { it.name == "custom" })
+        write = { null }
+        page.remove()
+        idle()
+        assertEquals(ProviderExit.Leave(Destination.Plugins), page.exit)
     }
 
     @Test
@@ -363,11 +369,29 @@ class ProviderModelsTest {
                 Destination.NewProvider(),
                 Destination.NewProvider("p"),
                 Destination.Plugin("p"),
+                Destination.Plugins,
                 Destination.UpgradePlugin("p"),
                 Destination.AddPlugin,
             ).size,
-            8,
+            9,
         )
+    }
+
+    @Test
+    fun `a provider form chosen from what to add closes back to the choice, and a new provider replaces both`() {
+        val stack = NavBackStack<Destination>(Destination.AgentList, Destination.Providers, Destination.NewProvider(), Destination.NewProvider("models"))
+        stack.closeForm(Destination.Plugin("models"))
+        assertEquals(listOf(Destination.AgentList, Destination.Providers, Destination.NewProvider()), stack.toList())
+        stack.add(Destination.NewProvider("models"))
+        stack.open(Destination.Provider("home"))
+        assertEquals(listOf(Destination.AgentList, Destination.Providers, Destination.Provider("home")), stack.toList())
+
+        val fromPlugin = NavBackStack<Destination>(Destination.Plugins, Destination.Plugin("models"), Destination.NewProvider("models"))
+        fromPlugin.closeForm(Destination.Plugin("models"))
+        assertEquals(listOf(Destination.Plugins, Destination.Plugin("models")), fromPlugin.toList())
+        fromPlugin.add(Destination.NewProvider("models"))
+        fromPlugin.open(Destination.Provider("home"))
+        assertEquals(listOf(Destination.Plugins, Destination.Plugin("models"), Destination.Provider("home")), fromPlugin.toList())
     }
 
     @Test

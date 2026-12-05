@@ -5,6 +5,8 @@ import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureScreenRoboImage
@@ -105,7 +107,7 @@ class ProviderScreenshotTest(private val appearance: Appearance) {
         )
     }
 
-    /** No providers yet, with an unused plugin to add one from, and **Add plugin**. */
+    /** No providers yet, with **Add provider** and the Plugins row. */
     @Test
     fun providerListEmpty() = capture("provider_list_empty", only = Appearance.PhoneLight) {
         val lists = RegistryLists(emptyList(), emptyList(), plugins = listOf(Samples.custom))
@@ -117,6 +119,24 @@ class ProviderScreenshotTest(private val appearance: Appearance) {
     fun providerListReadOnly() = capture("provider_list_read_only", only = Appearance.PhoneLight) {
         val lists = RegistryLists(Samples.providers.take(2), Samples.connections, plugins = null, warning = "Could not load plugins. Could not reach Fleet.")
         ProviderListScreen(lists, load(), from = null, onBack = {}, onOpen = {}, onRetry = {})
+    }
+
+    /** Bundled and installed plugins, one failed, with how many providers use each. */
+    @Test
+    fun pluginList() = capture("plugin_list", only = Appearance.PhoneLight) {
+        PluginListScreen(Samples.lists, load(), from = null, onBack = {}, onOpen = {}, onRetry = {})
+    }
+
+    /** The first step of adding a provider: the loaded plugins, one described by its schema. */
+    @Test
+    fun addProviderPicker() = capture("provider_add_picker") {
+        PluginPickerScreen(Samples.lists, load(), onBack = {}, onOpen = {}, onRetry = {})
+    }
+
+    /** What a provider's Access row opens: each grant, high-risk ones marked. */
+    @Test
+    fun providerAccess() = captureScreen("provider_access") {
+        AccessPage(Samples.linear.capabilities, onBack = {})
     }
 
     @Test
@@ -147,9 +167,23 @@ class ProviderScreenshotTest(private val appearance: Appearance) {
         PluginPageScreen("mcp", Samples.lists, load(), removal, {}, {}, {}, {}, {}, {})
     }
 
+    /** Signed in, then its plugin, configuration and access in a line each, high-risk access marked. */
     @Test
-    fun providerPage() = capture("provider_page", only = Appearance.PhoneLight, tall = true) {
-        ProviderPageScreen("linear", Samples.lists, load(), null, {}, {}, {}, {}, {}, {})
+    fun providerPage() = capture("provider_page", only = Appearance.PhoneLight) {
+        val signIns = signIns()
+        ProviderPageScreen(
+            "linear",
+            Samples.lists,
+            load(),
+            null,
+            {},
+            {},
+            {},
+            {},
+            {},
+            {},
+            connections = { connectionSection(listOf(Connections.linear), signIns, keyField) },
+        )
     }
 
     @Test
@@ -158,13 +192,13 @@ class ProviderScreenshotTest(private val appearance: Appearance) {
     }
 
     @Test
-    fun pluginPage() = capture("plugin_page", only = Appearance.PhoneLight, tall = true) {
+    fun pluginPage() = capture("plugin_page", only = Appearance.PhoneLight) {
         PluginPageScreen("mcp", Samples.lists, load(), null, {}, {}, {}, {}, {}, {})
     }
 
     /** Several kinds of fields, a saved secret marked for removal and one to keep. */
     @Test
-    fun providerFormConfig() = capture("provider_form_config", only = Appearance.PhoneLight, tall = true) {
+    fun providerFormConfig() = capture("provider_form_config", only = Appearance.PhoneLight) {
         val form = remember {
             ProviderForm(Samples.linear, Samples.plugins, Samples.providers.map { it.name }, null).apply {
                 config!!.remove("client_secret", true)
@@ -175,13 +209,48 @@ class ProviderScreenshotTest(private val appearance: Appearance) {
         ProviderFormScreen("Edit linear", form, null, load(), {}, {}, {})
     }
 
+    /** A saved secret's dialog, with **Remove saved value**. */
+    @Test
+    fun providerFormSecret() = captureScreen("provider_form_secret", before = { compose.onNodeWithText("API key").performClick() }) {
+        val form = remember { ProviderForm(Samples.linear, Samples.plugins, Samples.providers.map { it.name }, null) }
+        ProviderFormScreen("Edit linear", form, null, load(), {}, {}, {})
+    }
+
     /** The access review of an edit, with high-risk access, a directory to choose and workspace providers. */
     @Test
-    fun providerFormReview() = capture("provider_form_review", only = Appearance.PhoneLight, tall = true) {
+    fun providerFormReview() = captureScreen("provider_form_review", tall = true) {
         val form = remember {
             ProviderForm(Samples.linear, Samples.plugins, Samples.providers.map { it.name }, null).apply {
                 runBlocking { submit(answer(Samples.requirements)) }
                 arm()
+            }
+        }
+        ProviderFormScreen("Edit linear", form, null, load(), {}, {}, {})
+    }
+
+    /** A save stopped by a directory still to choose, which its row says. */
+    @Test
+    fun providerFormReviewMissing() = captureScreen("provider_form_review_missing") {
+        val form = remember {
+            ProviderForm(null, Samples.plugins, Samples.providers.map { it.name }, "mcp").apply {
+                rename("cache")
+                (config!!.form.fields.first { it.name == "url" }.control as TextControl).edit("https://mcp.example.com/mcp")
+                runBlocking { submit(answer(Samples.json("""{"filesystem": [{"guest_path": "/state", "read_only": false}]}"""))) }
+                arm()
+                runBlocking { submit(answer(JsonObject(emptyMap()))) }
+            }
+        }
+        ProviderFormScreen("Add mcp provider", form, null, load(), {}, {}, {})
+    }
+
+    /** The access as JSON, which the review's overflow menu opens, with why it can't be read. */
+    @Test
+    fun providerFormJson() = captureScreen("provider_form_json") {
+        val form = remember {
+            ProviderForm(Samples.linear, Samples.plugins, Samples.providers.map { it.name }, null).apply {
+                runBlocking { submit(answer(Samples.requirements)) }
+                arm()
+                reviewed!!.editJson("{\"http\": [")
                 reviewed!!.showJson = true
             }
         }
@@ -196,16 +265,24 @@ class ProviderScreenshotTest(private val appearance: Appearance) {
                 runBlocking { submit(answer(JsonObject(emptyMap()))) }
             }
         }
-        ProviderFormScreen("Add provider", form, null, load(), {}, {}, {})
+        ProviderFormScreen("Add mcp provider", form, null, load(), {}, {}, {})
+    }
+
+    /** The address step of adding a plugin, before its check. */
+    @Test
+    fun pluginAdd() = capture("plugin_add", only = Appearance.PhoneLight) {
+        val form = remember { PluginForm(null).apply { editUrl("oci://ghcr.io/halo-org/fleet-plugin-tasks@sha256:5b0c9a") } }
+        PluginFormScreen("Add plugin", form, null, load(), {}, {}, {})
     }
 
     @Test
-    fun pluginAddChecked() = capture("plugin_add_checked", only = Appearance.PhoneLight, tall = true) {
+    fun pluginAddChecked() = captureScreen("plugin_add_checked") {
         val form = remember {
             PluginForm(null).apply {
                 rename("tasks-2")
                 editUrl("oci://ghcr.io/halo-org/fleet-plugin-tasks@sha256:5b0c9a")
                 runBlocking { submit(answer(Samples.json("""{"sha256": "9f2c41d7e0b3a8f16c5d24e9b70a3f18d6c2e5b4a7f9031c8e6d2b5a4f7c1e09", "imports": ["fleet:providers/configuration@0.0.0", "fleet:providers/tool-calls@0.0.0"]}"""))) }
+                arm()
             }
         }
         PluginFormScreen("Add plugin", form, null, load(), {}, {}, {})
@@ -213,7 +290,18 @@ class ProviderScreenshotTest(private val appearance: Appearance) {
 
     /** An upgrade that changes what the code can use and what each provider needs. */
     @Test
-    fun pluginUpgradeChecked() = capture("plugin_upgrade_checked", only = Appearance.PhoneLight, tall = true) {
+    fun pluginUpgradeChecked() = captureScreen("plugin_upgrade_checked") {
+        UpgradeChecked()
+    }
+
+    /** A provider's details under an upgrade, with its access to be updated and a directory to choose. */
+    @Test
+    fun pluginUpgradeProvider() = captureScreen("plugin_upgrade_provider", tall = true, before = { compose.onNodeWithText("work").performClick() }) {
+        UpgradeChecked()
+    }
+
+    @Composable
+    private fun UpgradeChecked() {
         val form = remember {
             PluginForm(Samples.custom).apply {
                 runBlocking {
@@ -230,7 +318,7 @@ class ProviderScreenshotTest(private val appearance: Appearance) {
 
     @Test
     fun providerFormUnmanaged() = capture("provider_form_unmanaged", only = Appearance.PhoneLight) {
-        ProviderFormScreen("Add provider", null, "This Fleet can’t change plugins or providers.", load(), {}, {}, {})
+        ProviderFormScreen("Add mcp provider", null, "This Fleet can’t change plugins or providers.", load(), {}, {}, {})
     }
 
     /** A provider's page with a sign-in waiting in the browser, and the address it finished on pasted. */
@@ -317,14 +405,17 @@ class ProviderScreenshotTest(private val appearance: Appearance) {
         }
     }
 
-    /** Captures every window, so that dialogs show. */
+    /** Captures every window, so that dialogs and pages over the screen show, after doing [before]. */
     @OptIn(ExperimentalRoborazziApi::class)
-    private fun captureScreen(screen: String, content: @Composable () -> Unit) {
+    private fun captureScreen(screen: String, tall: Boolean = false, before: () -> Unit = {}, content: @Composable () -> Unit) {
         assumeTrue(appearance == Appearance.PhoneLight)
+        if (tall) RuntimeEnvironment.setQualifiers("+h1400dp")
         val application = RuntimeEnvironment.getApplication()
         shadowOf(application.packageManager).addActivityIfNotPresent(ComponentName(application, ComponentActivity::class.java))
         ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
             scenario.onActivity { it.setContent { Themed(content) } }
+            compose.waitForIdle()
+            before()
             compose.waitForIdle()
             captureScreenRoboImage("src/test/screenshots/${screen}_${appearance.fileSuffix}.png")
         }
@@ -480,7 +571,7 @@ private object Samples {
         """{"sha256": "7c3e1a9b5d2f8e4c6a0b1d3f5e7a9c2b4d6f8a0c1e3b5d7f9a2c4e6b8d0f1a3c",
             "imports": ["fleet:providers/configuration@0.0.0", "fleet:providers/blobs@0.0.0"],
             "providers": [
-              {"name": "work", "current": {"http": ["https://api.example.com"]}, "proposed": {"http": ["https://api.example.com"], "blobs": true, "process": true}},
+              {"name": "work", "current": {"http": ["https://api.example.com"]}, "proposed": {"http": ["https://api.example.com"], "blobs": true, "process": true, "filesystem": [{"guest_path": "/data", "read_only": false}]}},
               {"name": "scratch", "error": "The config names an unknown model."}
             ]}""",
     )

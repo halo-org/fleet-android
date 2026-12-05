@@ -291,7 +291,13 @@ class ProviderFormTest {
         val requirements = json("""{"filesystem": [{"guest_path": "/state"}]}""")
         val review = AccessReview(requirements, null, editing = false, names = emptyList())
         assertEquals("Choose a server directory for /state.", assertThrows(FormProblem::class.java) { review.toGrant() }.message)
-        assertSame(review.choices.mounts.single().focus, review.focusRequest?.target)
+        val mount = review.choices.mounts.single()
+        assertSame(mount.focus, review.focusRequest?.target)
+        // Its row says so until a directory is typed.
+        assertEquals("Choose a server directory for /state.", mount.problem)
+        review.choices.editMount(mount, "./state")
+        assertNull(mount.problem)
+        review.choices.editMount(mount, "")
         // A mount added in the JSON has no field of its own, so the JSON opens and takes focus.
         review.editJson("""{"filesystem": [{"host_path": "a", "guest_path": "/state"}, {"guest_path": "/extra"}]}""")
         assertThrows(FormProblem::class.java) { review.toGrant() }

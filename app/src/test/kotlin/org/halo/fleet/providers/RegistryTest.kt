@@ -66,6 +66,23 @@ class RegistryTest {
     ) = Connection("$provider:$title", provider, title, connected, email, scopes, methods.toList())
 
     @Test
+    fun `lists providers by name and offers the loaded plugins by the title their schema gives`() {
+        val plugins = listOf(
+            PluginRecord("mcp", source = "bundled", status = "loaded", schema = json("""{"title": "MCP server", "description": "Tools from a server.\nMore."}""")),
+            PluginRecord("mcp", source = "installed", status = "failed"),
+            PluginRecord("broken", source = "installed", status = "failed"),
+            PluginRecord("agents", source = "bundled", status = "loaded"),
+        )
+        val providers = listOf(ProviderRecord("work", plugin = "mcp"), ProviderRecord("Alpha", plugin = "agents"), ProviderRecord("old", status = "failed"))
+        val lists = RegistryLists(providers, emptyList(), plugins)
+        assertEquals(listOf("Alpha", "old", "work"), lists.sorted.map { it.name })
+        assertEquals(listOf("agents", "broken", "mcp"), lists.pluginGroups.map { it.name })
+        assertEquals(listOf("agents", "MCP server"), lists.available.map { it.title })
+        assertEquals("Tools from a server.", lists.available.last().description)
+        assertEquals(null, lists.available.first().description)
+    }
+
+    @Test
     fun `says whether a provider failed, needs a sign-in or who it is signed in as`() {
         assertEquals(ProviderStatus("Failed to load", Attention.Failed), status(provider = linear.copy(status = "failed")))
         assertEquals(ProviderStatus(""), status())

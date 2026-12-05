@@ -72,6 +72,27 @@ class AccessTest {
     }
 
     @Test
+    fun `sums up access in a few words, keeping high-risk ones marked`() {
+        val capabilities = json(
+            """{"http": ["https://mcp.linear.app"], "credentials": true, "process": [{"program": "git"}, {"program": "gh"}],
+                "roles": true, "filesystem": [{"guest_path": "/a"}, {"guest_path": "/b"}], "workers": false, "gpu": 1}""",
+        )
+        assertEquals(
+            listOf(
+                AccessPart("1 web address"),
+                AccessPart("Sign-ins"),
+                AccessPart("Runs programs"),
+                AccessPart("Writes roles", risk = true),
+                AccessPart("2 directories"),
+                AccessPart("gpu"),
+            ),
+            accessSummary(capabilities),
+        )
+        assertEquals(listOf(AccessPart("Runs any program", risk = true), AccessPart("Views plugins")), accessSummary(json("""{"process": true, "registry": "read"}""")))
+        assertEquals(emptyList<AccessPart>(), accessSummary(json("""{"http": [], "blobs": false}""")))
+    }
+
+    @Test
     fun `spells out each allowed command`() {
         assertEquals(
             listOf(

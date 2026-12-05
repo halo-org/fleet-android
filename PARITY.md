@@ -678,36 +678,36 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at 922f6bf) that the An
 
 - [x] **Providers**, under Settings, loads `GET /providers`, `GET /connections` and `GET /plugins` together — Android: loaded together (tested, also against the sandbox), from the Providers row in Settings (tested) and a Providers action in the new-agent page's top app bar
 - [x] A 404 from `/plugins` makes the pages read-only, with no management actions (tested). Other plugin failures show “Could not load plugins. <message>” and still list the providers (tested, screenshot)
-- [x] Providers are grouped under the plugin they use. Groups with providers come first, then unused plugins, each by name. Providers Fleet could not read form a last group named “Unknown plugin” (tested, screenshot) — Android: names sorted with the device language's collator
+- [x] Providers are grouped under the plugin they use. Groups with providers come first, then unused plugins, each by name. Providers Fleet could not read form a last group named “Unknown plugin” (tested, screenshot) — Android: the grouping is tested, and shows on the Plugins page, where each plugin lists its providers. The provider list is one list by name, sorted with the device language's collator (tested), each line starting with the kind of provider: its plugin's name, or the title its schema gives (tested). Providers Fleet could not read say only “Failed to load” (screenshot)
 - [x] Within a group, a bundled plugin comes before an installed one of the same name (tested)
-- [x] Each plugin's name links to its page. A plugin that failed to load has a failed dot, with “failed to load” for screen readers (screenshot) — Android: a group heading that opens the plugin, read as “<name>, failed to load”
-- [x] When managed, a **+** beside a loaded plugin (“Add <plugin> provider”) adds a provider of that plugin (screenshot)
-- [x] Each provider row shows its name and a status line (tested) — Android: a segmented list item led by a round status mark (screenshot)
+- [x] Each plugin's name links to its page. A plugin that failed to load has a failed dot, with “failed to load” for screen readers (screenshot) — Android: a **Plugins** row ends the provider list and opens the Plugins page, which says once “Plugins are installed code. Each provider is a configured plugin.” and lists each plugin with “Bundled” or “Installed” and how many providers use it. A failed plugin is led by an error mark and its line starts “Failed to load”, which screen readers read with the row. A provider page's Plugin row opens its plugin (screenshot)
+- [x] When managed, a **+** beside a loaded plugin (“Add <plugin> provider”) adds a provider of that plugin (screenshot) — Android: **Add provider**, a floating button over the provider list, asks “What do you want to add?” with a row for each loaded plugin: its schema's title or its name, and what its schema says of it or else “Bundled” or “Installed” (tested, screenshot). A plugin page has **Add provider**, read as “Add <plugin> provider”. Fleet does not report what a plugin gives agents (models, tools or workspaces), so rows do not say it
+- [x] Each provider row shows its name and a status line (tested) — Android: a segmented list item led by a quiet round mark: a key when it needs a sign-in, an error mark when it failed, and only a failure in the error color (screenshot)
 - [x] “Failed to load”, with a failed dot (tested, screenshot)
 - [x] “Asks for more access” or “Not signed in” (prefixed with the connection title when there are several), with a sign-in dot (tested, screenshot)
 - [x] “N connected”, “Signed in as <email>”, “Connected”, “Not connected”, or nothing (tested, screenshot)
 - [x] With no providers, the list says “No providers configured.” (screenshot)
-- [x] When managed, **Add plugin** comes at the end of the list (screenshot)
+- [x] When managed, **Add plugin** comes at the end of the list (screenshot) — Android: **Add plugin** is the Plugins page's floating button, and ends the choice of what to add
 - [x] Lists refresh without clearing text being typed or moving focus. A refresh overtaken by a newer one continues with the newest result (tested) — Android: forms hold their state in the page's ViewModel and are drawn once, so a refresh leaves them as they are
 - [x] A slow load shows “Loading…” after 500 ms. A first-load failure shows “Could not load providers.” with the detail and **Retry**. A failure after the first load shows as an alert line (tested)
 
 ### Pages and navigation
 
-- [x] Each page has its own route: list, provider, edit provider, new provider (optionally for a plugin), plugin, upgrade plugin and add plugin (tested) — Android: navigation destinations with predictive back, beside the agent list on wide screens
-- [x] Page titles are “Providers”, “<name>”, “Edit <name>”, “Add provider”, “<plugin>”, “Upgrade <plugin>” and “Add plugin” (screenshot)
-- [x] Back leaves forms and returns to the page they came from. Leaving to the page you came from pops history instead of pushing — Android: leaving pops back when the page below is the one left for, and otherwise takes the form's place (tested); forms ask “Discard changes?” before back or Close discards something entered (device: open Edit on a provider, change a field and swipe back slowly; the predictive animation shows the provider page and “Discard changes?” asks first)
+- [x] Each page has its own route: list, provider, edit provider, new provider (optionally for a plugin), plugin, upgrade plugin and add plugin (tested) — Android: navigation destinations with predictive back, beside the agent list on wide screens, and one more for the Plugins page. A new provider without a plugin is the choice of what to add
+- [x] Page titles are “Providers”, “<name>”, “Edit <name>”, “Add provider”, “<plugin>”, “Upgrade <plugin>” and “Add plugin” (screenshot) — Android: adding a provider is titled “What do you want to add?”, then “Add <plugin> provider”. The Plugins page is “Plugins”, and reviews over a form are “Review access”, “Review plugin” and “Review upgrade”
+- [x] Back leaves forms and returns to the page they came from. Leaving to the page you came from pops history instead of pushing — Android: leaving pops back when the page below is the one left for, and otherwise takes the form's place (tested); forms ask “Discard changes?” before back or Close discards something entered (device: open Edit on a provider, change a field and swipe back slowly; the predictive animation shows the provider page and “Discard changes?” asks first). A form chosen on “What do you want to add?” closes back to it, and the provider it creates opens in place of both (tested)
 - [x] A form is discarded when you leave it. Sign-ins in progress continue on other pages (tested) — Android: a form lives in its destination's ViewModel and goes with it, while its write runs for the session and finishes. Sign-ins run in `SignIns`, which lasts for the session, and a provider page shows the attempts in progress when it opens again
-- [x] Returning to the list focuses the entry you came from — Android: the list scrolls to the provider or plugin heading and requests focus on it, as Roles does (device: with a keyboard, open a provider low in the list with Enter, press Escape; that provider is focused)
+- [x] Returning to the list focuses the entry you came from — Android: the list scrolls to the provider or the Plugins row and requests focus on it, as Roles does, and the Plugins page does the same for a plugin (device: with a keyboard, open a provider low in the list with Enter, press Escape; that provider is focused)
 - [x] Missing pages say “This provider could not be found.”, “This plugin could not be found.”, “This Fleet can’t change plugins or providers.”, “This provider can’t be edited.”, “<plugin> isn’t loaded, so it can’t have new providers.” or “Only installed plugins can be upgraded.” (tested, screenshot)
 - [x] A form drawn before Fleet turned out not to manage plugins is disabled with “This Fleet can’t change plugins or providers.” (tested)
 
 ### Provider page
 
-- [x] The header shows the provider's name and “Plugin <link>” when readable, then “Failed to load: <error>” (or “Failed to load.”) when it failed (screenshot) — Android: the name in a large top app bar, and the plugin as a list item that opens it
-- [x] A **Sign-in** section shows its connection cards, and is hidden when there are none (screenshot) — Android: between the plugin row and Configuration
-- [x] **Configuration** lists values by key, as text, lists and named rows. Values nested too deep are shown as JSON (screenshot) — Android: `ValueView`, as in Trace
-- [x] **Access** lists the granted capabilities in plain words, marked “(high risk)” where it applies, or “No access” (tested, screenshot)
-- [x] When managed and readable, the header has **Edit**. When managed, the page has **Delete provider** (screenshot) — Android: **Edit** is a pencil action in the top app bar
+- [x] The header shows the provider's name and “Plugin <link>” when readable, then “Failed to load: <error>” (or “Failed to load.”) when it failed (screenshot) — Android: the name in a large top app bar with its status line below it, and the plugin as the first row under **Setup**, which opens it
+- [x] A **Sign-in** section shows its connection cards, and is hidden when there are none (screenshot) — Android: first, between the header and **Setup**
+- [x] **Configuration** lists values by key, as text, lists and named rows. Values nested too deep are shown as JSON (screenshot) — Android: a Configuration row sums the values up in two lines, by the titles the schema gives them, and opens the provider's form. When the provider can't be edited here, it opens a page of the values in `ValueView`, as in Trace
+- [x] **Access** lists the granted capabilities in plain words, marked “(high risk)” where it applies, or “No access” (tested, screenshot) — Android: an Access row sums them up in a few words, such as “1 web address · Sign-ins · Writes roles · 1 directory” (tested), with a warning icon read as “Includes high-risk access” when any is high risk. It opens a page of the lines (screenshot)
+- [x] When managed and readable, the header has **Edit**. When managed, the page has **Delete provider** (screenshot) — Android: **Edit** is a pencil action in the top app bar, and **Delete provider** a quiet text button at the end
 - [x] **Delete provider** confirms with “Delete <name>?” and “Its saved sign-ins are deleted too. Roles that use it stop working until it is recreated.”, then sends `DELETE /providers/{name}` with `If-Match` the version. The button reads “Deleting…” while sending (tested, screenshot, and against the sandbox) — Android: an M3 dialog that cannot be dismissed while it sends
 - [x] A 412 closes the confirmation, refreshes the lists and shows “<name> changed elsewhere. Check it before deleting it.”, adding “ Could not load the current version. …” if the refresh fails. Other errors show in the dialog (tested, screenshot)
 - [x] After deleting, the app returns to the provider list (tested)
@@ -716,38 +716,38 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at 922f6bf) that the An
 ### Plugin page
 
 - [x] The header shows the plugin's name and “Installed” or “Bundled”, then its load failure (screenshot) — Android: “Installed” or “Bundled” as the top app bar's subtitle
-- [x] **Providers** lists its providers with status, or “No providers”, and has **Add provider** when the plugin is loaded (screenshot)
-- [x] **Component** shows the Address, SHA-256 and “Can use” (its imports, or “Nothing”) (screenshot)
+- [x] **Providers** lists its providers with status, or “No providers”, and has **Add provider** when the plugin is loaded (screenshot) — Android: **Add provider** is the page's filled button, under the header
+- [x] **Component** shows the Address, SHA-256 and “Can use” (its imports, or “Nothing”) (screenshot) — Android: rows: the address and the SHA-256, shortened to its first 12 and last 8 characters, each with Copy for the whole, and “Can use” as a count of interfaces that opens the list
 - [x] An installed plugin shadowed by a bundled one is shown under “Installed, not used” with its own details (screenshot)
-- [x] **Remove plugin** is offered for installed plugins that no provider uses, and for shadowed installed plugins (screenshot)
+- [x] **Remove plugin** is offered for installed plugins that no provider uses, and for shadowed installed plugins (screenshot) — Android: a quiet text button after the plugin's rows. A removed plugin returns to the Plugins page (tested)
 - [x] **Remove plugin** confirms with “Remove <name>?” and “Providers can no longer be created from it.”, then sends `DELETE /plugins/{name}` with `If-Match`. The button reads “Removing…”. A 412 shows “<name> changed elsewhere. Check it before removing it.” (tested, screenshot)
 - [x] An installed plugin's header has **Upgrade** when managed (screenshot) — Android: an upgrade action in the top app bar
 
 ### Add and upgrade plugin
 
-- [x] The add form asks for a Name (letters, digits, - and _, which cannot be changed later) and an Address (“https://… or oci://…”, “An HTTP or HTTPS URL, or an oci:// reference.”) (screenshot)
+- [x] The add form asks for a Name (letters, digits, - and _, which cannot be changed later) and an Address (“https://… or oci://…”, “An HTTP or HTTPS URL, or an oci:// reference.”) (screenshot) — Android: rows that open dialogs with the help; the Address row shows “https://… or oci://…” until set
 - [x] The upgrade form asks for the Address only, prefilled with the current one (tested, screenshot)
 - [x] The address must match `^(https?|oci)://\S+$`: “Enter an HTTP or HTTPS URL, or an oci:// reference.”. The name must be valid: “Enter a plugin name of letters, digits, - and _.” (tested)
-- [x] **Check** (“Checking…”) sends `POST /plugin-previews` with `{url, name?}` and shows the SHA-256 and the imports under “Can use” (or “Nothing.”) (tested, screenshot) — Android: the form's action in the top app bar reads Check, then Install or Upgrade
+- [x] **Check** (“Checking…”) sends `POST /plugin-previews` with `{url, name?}` and shows the SHA-256 and the imports under “Can use” (or “Nothing.”) (tested, screenshot) — Android: **Check** in the top app bar opens “Review plugin” or “Review upgrade” over the form, with **Install** or **Upgrade** in its top app bar, the SHA-256 row with Copy and “Can use” as a count that opens the list. Back returns to the form, and **Check** reopens the same result until something changes
 - [x] An upgrade lists providers before the preview, so that a provider changed after it was listed fails the upgrade (tested)
 - [x] An upgrade says “This is the installed component.” when the hash is unchanged (tested)
-- [x] An upgrade shows changed imports (“Can now use”, “Can no longer use”, or “No change in what the code can use.”) (screenshot)
-- [x] For each provider, an upgrade shows “Fails with this version: <error>”, or “The new version does not describe what it needs.”, or the change in what it needs (“Now needs”, “No longer needs”, “No change in what it needs.”), or “It needs no access.” for a new one (tested, screenshot)
-- [x] When an upgrade would change a readable provider's grant, or it newly needs workspaces that were not chosen, the form offers “Update this provider’s access” (tested, screenshot)
-- [x] Checking that box shows the access changes and directory and workspace choices, which start from the provider's existing choices (tested, screenshot)
+- [x] An upgrade shows changed imports (“Can now use”, “Can no longer use”, or “No change in what the code can use.”) (screenshot) — Android: rows with counts that open the lists
+- [x] For each provider, an upgrade shows “Fails with this version: <error>”, or “The new version does not describe what it needs.”, or the change in what it needs (“Now needs”, “No longer needs”, “No change in what it needs.”), or “It needs no access.” for a new one (tested, screenshot) — Android: a row for each provider sums it up, the failure in the error color, and opens a page with the whole
+- [x] When an upgrade would change a readable provider's grant, or it newly needs workspaces that were not chosen, the form offers “Update this provider’s access” (tested, screenshot) — Android: a switch on the provider's page, and its row then says “Access will be updated”
+- [x] Checking that box shows the access changes and directory and workspace choices, which start from the provider's existing choices (tested, screenshot) — Android: the choices are rows, as in the access review. A directory still to choose opens that provider's page and its row says so
 - [x] An upgrade replaces only the chosen providers' capabilities, at their listed version, and never sends their config (tested)
 - [x] Any edit invalidates the check result. Submit is disabled for 600 ms after a check, so a second tap cannot install (tested)
 - [x] **Install** (“Installing…”) sends `PUT /plugins/{name}` with `{url, sha256}` and `If-None-Match: *`. **Upgrade** (“Upgrading…”) sends `PUT` with `If-Match`, adding `providers` only when some were chosen (tested) — Android: sent once without an idempotency key, as Fleet Web does; the preconditions guard them
 - [x] Install errors: 412 reads “A plugin named <name> already exists. Nothing was changed.”, and other 4xx read “<message>\nNothing was changed.” (tested)
-- [x] A 412 on upgrade reloads the plugin and shows “<message>\nNothing was changed.”, or leaves the page if the plugin was removed elsewhere (“<name> was removed elsewhere.”) (tested)
+- [x] A 412 on upgrade reloads the plugin and shows “<message>\nNothing was changed.”, or leaves the page if the plugin was removed elsewhere (“<name> was removed elsewhere.”) (tested) — Android: for the Plugins page
 - [x] A 5xx or network error reads “<message> The change may still have been made. Check before trying again.” (tested)
 - [x] A new plugin opens on its page (tested)
 
 ### Provider form
 
-- [x] The new-provider form asks for a Name (letters, digits, - and _: “Enter a provider name of letters, digits, - and _.”) and a Plugin chosen among loaded plugins, defaulting to the chosen plugin. With no loaded plugins it says “No plugins are loaded.” and cannot submit (tested, screenshot) — Android: the plugin is an exposed dropdown menu
-- [x] The edit form shows the plugin as fixed text (screenshot)
-- [x] The configuration form follows the plugin's schema, with the same controls and rules as role parameters, or a single JSON “Configuration” field when the plugin describes no properties (tested, screenshot) — Android: the shared `FieldList`; with a shadowed installed plugin, the schema of the bundled one in use
+- [x] The new-provider form asks for a Name (letters, digits, - and _: “Enter a provider name of letters, digits, - and _.”) and a Plugin chosen among loaded plugins, defaulting to the chosen plugin. With no loaded plugins it says “No plugins are loaded.” and cannot submit (tested, screenshot) — Android: the plugin is chosen first, on “What do you want to add?”, which says “No plugins are loaded.” with nothing to choose. The form's Name row opens a dialog with the help, and its Plugin row shows the plugin chosen
+- [x] The edit form shows the plugin as fixed text (screenshot) — Android: a Plugin row that is read, not set
+- [x] The configuration form follows the plugin's schema, with the same controls and rules as role parameters, or a single JSON “Configuration” field when the plugin describes no properties (tested, screenshot) — Android: the shared settings rows, each with its value in a line and opening a focused editor: required settings under **Configuration**, the rest under **Optional**; with a shadowed installed plugin, the schema of the bundled one in use (screenshot)
 - [x] A value that may also be null has the control of its type (tested)
 - [x] A switch left unset shows its default, which is off when the schema gives none (tested, screenshot)
 - [x] An empty field shows the schema's default as its placeholder, and emptying a saved value saves null (tested, screenshot)
@@ -758,16 +758,16 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at 922f6bf) that the An
 - [x] Only values with no schema to lay them out, or saved values that the fields could not show unchanged, keep a JSON field (tested)
 - [x] Saved keys the schema does not name keep their own fields (tested)
 - [x] When the saved configuration cannot be read, the form says “The saved configuration can’t be shown. Enter it again.” and requires JSON (“Enter the configuration as JSON, or {} for none.”) (tested)
-- [x] Each setting is a row with its label and description beside its control, or below it on a phone (screenshot)
+- [x] Each setting is a row with its label and description beside its control, or below it on a phone (screenshot) — Android: each setting is a row with its label and its value in a line, and its description is in the editor it opens, as in the role editor
 - [x] Each form keeps its error and actions in view at the end — Android: the action is in the top app bar, as in the role editor, and the error in a bar above the keyboard (screenshot)
-- [x] Secret (`writeOnly`) fields start empty, with the hint “Leave empty to keep the saved value.”. Left empty, they are left out of the config so Fleet keeps the saved secret (tested, screenshot)
-- [x] **Remove saved value** beside a secret, when editing, disables the field and sends `null`, which removes it (tested, screenshot) — Android: a checkbox below the field, read as “Remove saved value of <title>”, which dims the field and keeps touches and focus out
+- [x] Secret (`writeOnly`) fields start empty, with the hint “Leave empty to keep the saved value.”. Left empty, they are left out of the config so Fleet keeps the saved secret (tested, screenshot) — Android: the hint is in the secret's dialog, and its row says “Unchanged”, “Changed” or “Will be removed”, never the value
+- [x] **Remove saved value** beside a secret, when editing, disables the field and sends `null`, which removes it (tested, screenshot) — Android: a **Remove saved value** button in the secret's dialog, read as “Remove saved value of <title>”, which dims the field and keeps touches and focus out. **Keep saved value** undoes it, and Cancel puts both back
 - [x] A new provider's secrets are read like any other field (tested)
-- [x] Changing the plugin rebuilds the configuration fields (tested)
+- [x] Changing the plugin rebuilds the configuration fields (tested) — Android: the plugin is chosen before the form, so choosing another opens a new form
 
 ### Access review
 
-- [x] **Review access** (“Checking…”) sends `POST /provider-previews` with `{plugin, config, name?}` and shows the access the requirements need. Any later edit other than the name invalidates the review (tested, also against the sandbox)
+- [x] **Review access** (“Checking…”) sends `POST /provider-previews` with `{plugin, config, name?}` and shows the access the requirements need. Any later edit other than the name invalidates the review (tested, also against the sandbox) — Android: the review opens as a page over the form, with **Create** or **Save** in its top app bar. Back returns to the form, and **Review access** reopens the same review until it is invalidated (screenshot)
 - [x] Without requirements, the review says “The plugin does not describe what it needs.” and starts from the current grant (or nothing for a new provider) (tested)
 - [x] Access lines use these words, one per grant (tested):
 - [x] `blobs` reads “Read and create attachments” and `workers` reads “Keep private workers between calls” (tested)
@@ -783,12 +783,12 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at 922f6bf) that the An
 - [x] Unknown capabilities read “<key>: <JSON>”, and false, null and empty values are skipped (tested)
 - [x] High-risk lines are marked “(high risk)” and styled as a caution (tested, screenshot) — Android: in the error color with a warning icon
 - [x] Editing also lists “Added access” and “Removed access”, or “No change to access.” (tested, screenshot)
-- [x] Each mount that needs a host directory has a field, “Directory for <guest path>” (“Server directory”, “[Read-only. ]A path on the server, relative to Fleet’s config directory.”) (screenshot) — Android: a text field for a path on Fleet's server, not a device folder picker
-- [x] Workspace requirements offer “Workspaces from” checkboxes of provider names, or “No providers to choose from.” (tested, screenshot)
+- [x] Each mount that needs a host directory has a field, “Directory for <guest path>” (“Server directory”, “[Read-only. ]A path on the server, relative to Fleet’s config directory.”) (screenshot) — Android: a row under **Choices**, with the path or “Not set”, that opens a dialog for a path on Fleet's server, not a device folder picker, with the help in it
+- [x] Workspace requirements offer “Workspaces from” checkboxes of provider names, or “No providers to choose from.” (tested, screenshot) — Android: a row naming the chosen providers, or “None chosen”, that opens a dialog of checkboxes
 - [x] An empty grant is left out of what is sent, and grants are compared by what they allow, ignoring order and empty grants (tested)
-- [x] **Edit as JSON** holds the exact capabilities that will be granted and stays in step with the choice fields both ways. Bad JSON reads “Access is not valid JSON. …” or “Access must be a JSON object.” (tested, screenshot) — Android: “Access is not valid JSON.” is followed by the parser's own first line, as Settings in the role editor
-- [x] A mount without a directory blocks saving with “Choose a server directory for <guest path>.”, which focuses its field or the JSON (tested)
-- [x] After the review, the submit button reads **Create** or **Save** (“Saving…”), and is disabled for 600 ms after the review appears (tested, screenshot)
+- [x] **Edit as JSON** holds the exact capabilities that will be granted and stays in step with the choice fields both ways. Bad JSON reads “Access is not valid JSON. …” or “Access must be a JSON object.” (tested, screenshot) — Android: **Edit as JSON** in the review's overflow menu opens a full-screen editor with the problem above the text. While the JSON can't be read, an “Access as JSON” row says why in the review and opens it (screenshot). “Access is not valid JSON.” is followed by the parser's own first line, as Settings in the role editor
+- [x] A mount without a directory blocks saving with “Choose a server directory for <guest path>.”, which focuses its field or the JSON (tested) — Android: its row takes focus and says so in the error color (tested, screenshot)
+- [x] After the review, the submit button reads **Create** or **Save** (“Saving…”), and is disabled for 600 ms after the review appears (tested, screenshot) — Android: in the review page's top app bar
 - [x] Saving sends `PUT /providers/{name}` with `{plugin, config, capabilities}`, using `If-None-Match: *` to create or `If-Match` the version to edit (tested, also against the sandbox) — Android: sent once without an idempotency key, as Fleet Web does. Fleet takes the same create again as a replay, so only a different body under a taken name reads as taken
 - [x] A 412 when creating reads “A provider named <name> already exists.” (tested, also against the sandbox)
 - [x] A 412 when editing reloads the lists and shows the form again with “This provider changed elsewhere and was reloaded. Review it and save again.”, or leaves with “<name> changed elsewhere and can’t be read.” or “<name> was deleted elsewhere.” (tested)
