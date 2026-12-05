@@ -1,5 +1,6 @@
 package org.halo.fleet.ui.providers
 
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -13,6 +14,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.halo.fleet.api.ApiError
 import org.halo.fleet.api.failureMessage
+import org.halo.fleet.providers.Connection
 import org.halo.fleet.providers.PluginForm
 import org.halo.fleet.providers.PluginRecord
 import org.halo.fleet.providers.PluginSubmit
@@ -21,6 +23,7 @@ import org.halo.fleet.providers.ProviderRecord
 import org.halo.fleet.providers.ProviderRegistry
 import org.halo.fleet.providers.ProviderSubmit
 import org.halo.fleet.providers.RegistryLists
+import org.halo.fleet.providers.SignInMethod
 import org.halo.fleet.providers.deleteProvider
 import org.halo.fleet.providers.removePlugin
 import org.halo.fleet.ui.Destination
@@ -126,6 +129,12 @@ class RegistryPageModel(private val registry: ProviderRegistry, provider: String
 
     var exit: ProviderExit? by mutableStateOf(null)
         private set
+
+    private val keyFields = HashMap<Pair<String, String>, TextFieldState>()
+
+    /** The field an API key for [connection]'s [method] is typed into, kept while the lists refresh. */
+    fun keyField(connection: Connection, method: SignInMethod): TextFieldState =
+        keyFields.getOrPut(connection.id to method.name) { TextFieldState() }
 
     fun confirmDelete(provider: ProviderRecord) {
         removal = Removal(provider.name, provider.version, plugin = false)

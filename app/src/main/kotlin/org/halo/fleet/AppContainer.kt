@@ -1,6 +1,8 @@
 package org.halo.fleet
 
 import android.app.Application
+import android.content.ComponentName
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import kotlinx.coroutines.CoroutineScope
@@ -24,6 +26,7 @@ import org.halo.fleet.notifications.PushKeyStore
 import org.halo.fleet.notifications.UnifiedPush
 import org.halo.fleet.notifications.deviceLabel
 import org.halo.fleet.ui.Shortcut
+import org.halo.fleet.ui.openWebPage
 import org.halo.fleet.session.Session
 import org.halo.fleet.session.SessionState
 import org.halo.fleet.session.SessionStore
@@ -95,8 +98,16 @@ class AppContainer(private val application: Application) {
     /** Images shared to the app, waiting for the new-agent page to attach them. */
     val sharedImages = MutableStateFlow<List<Uri>>(emptyList())
 
+    /** Text shared to the app, such as the address a sign-in page finished on, waiting for its sign-in. */
+    val sharedText = MutableStateFlow<String?>(null)
+
+    // Changes to the share target are made one at a time, in order.
+    private val packageChanges = Dispatchers.IO.limitedParallelism(1)
+
     init {
         scope.launch { sessions.load() }
+        // No sign-in survives the process, so none waits for an address.
+        acceptSignInAddresses(false)
         // A session's connections and state end with it.
         scope.launch(Dispatchers.Main.immediate) {
             sessions.state.collect { state ->
@@ -112,7 +123,16 @@ class AppContainer(private val application: Application) {
     fun signedIn(session: Session): SignedInSession {
         signedIn?.takeIf { it.session === session }?.let { return it }
         signedIn?.close()
-        return SignedInSession(session, api, network, draftFile(session), notifications, device).also { signedIn = it }
+        return SignedInSession(
+            session,
+            api,
+            network,
+            draftFile(session),
+            notifications,
+            device,
+            openWebPage = application::openWebPage,
+            acceptSignInAddresses = ::acceptSignInAddresses,
+        ).also { signedIn = it }
     }
 
     /**
@@ -129,6 +149,19 @@ class AppContainer(private val application: Application) {
             } finally {
                 mutableSigningOut.value = false
             }
+        }
+    }
+
+    /**
+     * Offers Fleet in the share sheet for text, so that a browser can share
+     * the address a sign-in page finished on, only while a sign-in waits for
+     * one.
+     */
+    private fun acceptSignInAddresses(accept: Boolean) {
+        val target = ComponentName(application.packageName, "org.halo.fleet.SignInAddress")
+        val state = if (accept) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+        scope.launch(packageChanges) {
+            application.packageManager.setComponentEnabledSetting(target, state, PackageManager.DONT_KILL_APP)
         }
     }
 

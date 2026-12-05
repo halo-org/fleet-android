@@ -23,6 +23,8 @@ import org.halo.fleet.api.SubscriptionStatus
 import org.halo.fleet.api.WriteOperation
 import org.halo.fleet.api.discardUpload
 import org.halo.fleet.providers.ProviderRegistry
+import org.halo.fleet.providers.SignIns
+import androidx.compose.runtime.snapshotFlow
 import org.halo.fleet.api.upload
 import org.halo.fleet.notifications.AgentNotifications
 import org.halo.fleet.notifications.DeviceNotifications
@@ -51,6 +53,8 @@ class SignedInSession(
     drafts: File,
     val notifications: AgentNotifications,
     val device: DeviceNotifications,
+    openWebPage: (String) -> Boolean = { false },
+    private val acceptSignInAddresses: (Boolean) -> Unit = {},
 ) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -65,6 +69,9 @@ class SignedInSession(
     val providers = ProviderRegistry(scope) { request ->
         with(request) { api.request(session, path, method, body, key = null, version = version, create = create, timeout = timeout) }
     }
+
+    /** Connection writes and OAuth sign-ins, which continue while the user moves around. */
+    val signIns = SignIns(providers, openWebPage)
 
     /** Unsaved role edits, kept beside the drafts for this server. */
     val roleDrafts = RoleDrafts(File(drafts.parentFile, "${drafts.nameWithoutExtension}-roles.json"), scope)
@@ -133,6 +140,10 @@ class SignedInSession(
             agents.state.collect { state ->
                 notifications.dismissSettled { id -> state.agents[id]?.inbox == Inbox.SETTLED }
             }
+        }
+        scope.launch {
+            // Addresses can be shared to the app only while a sign-in waits for one.
+            snapshotFlow { signIns.awaitingAddress }.distinctUntilChanged().collect(acceptSignInAddresses)
         }
         scope.launch {
             network.regained.collect {
@@ -206,5 +217,8 @@ class SignedInSession(
         notifications.dismiss(removed)
     }
 
-    fun close() = scope.cancel()
+    fun close() {
+        acceptSignInAddresses(false)
+        scope.cancel()
+    }
 }

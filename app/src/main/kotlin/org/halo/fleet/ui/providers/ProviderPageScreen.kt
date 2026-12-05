@@ -46,7 +46,7 @@ import org.halo.fleet.ui.trace.monospace
  * **Delete provider**.
  *
  * [connections] adds the Sign-in section's items, between the provider's
- * header and its configuration. It adds nothing until sign-in is built.
+ * header and its configuration.
  */
 @Composable
 fun ProviderPageScreen(

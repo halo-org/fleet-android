@@ -10,13 +10,17 @@ import kotlinx.serialization.json.JsonElement
 import org.halo.fleet.api.ApiError
 import org.halo.fleet.api.ApiResponse
 import org.halo.fleet.form.TextControl
+import androidx.compose.ui.text.TextRange
+import org.halo.fleet.providers.Connection
 import org.halo.fleet.providers.FleetRequest
+import org.halo.fleet.providers.SignInMethod
 import org.halo.fleet.providers.ProviderRegistry
 import org.halo.fleet.providers.RegistryLists
 import org.halo.fleet.ui.Destination
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -262,6 +266,40 @@ class ProviderModelsTest {
         assertNull(registry.takeAlert("work"))
         registry.leaveNotice("work was deleted elsewhere.")
         assertEquals("work was deleted elsewhere.", registry.takeAlert())
+    }
+
+    @Test
+    fun `a provider's errors show on its page while it is on screen`() {
+        val page = RegistryPageModel(registry, provider = "work")
+        val alert: (String?) -> Unit = { page.load.alert = it }
+        registry.showing("work", alert)
+        registry.showFailure("work", "Sign-in expired. Please try again.")
+        registry.showFailure("home", "Denied.")
+        assertEquals("Sign-in expired. Please try again.", page.load.alert)
+        registry.hidden(alert)
+        registry.showFailure("work", "Store unavailable")
+        assertEquals("Sign-in expired. Please try again.", page.load.alert)
+        assertEquals("Store unavailable", registry.takeAlert("work"))
+        assertEquals("Denied.", registry.takeAlert("home"))
+    }
+
+    @Test
+    fun `typed keys keep their text and caret when the lists refresh, by connection and method`() {
+        val page = RegistryPageModel(registry, provider = "work")
+        val key = SignInMethod("key", "API key", "api_key")
+        val connection = Connection("work:account", "work", "Work", methods = listOf(key))
+        val field = page.keyField(connection, key)
+        field.edit {
+            append("sk-12")
+            selection = TextRange(2)
+        }
+        lists()
+        val redrawn = page.keyField(connection.copy(title = "Renamed", connected = true), key)
+        assertSame(field, redrawn)
+        assertEquals("sk-12", redrawn.text.toString())
+        assertEquals(TextRange(2), redrawn.selection)
+        assertEquals("", page.keyField(connection.copy(id = "work:other"), key).text.toString())
+        assertEquals("", page.keyField(connection, key.copy(name = "token")).text.toString())
     }
 
     @Test

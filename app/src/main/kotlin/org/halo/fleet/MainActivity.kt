@@ -61,6 +61,7 @@ class MainActivity : ComponentActivity() {
 
     private fun receive(intent: Intent?) {
         receiveShared(intent)
+        receiveText(intent)
         AgentNotifications.agentOf(intent)?.let { (application as FleetApplication).container.openAgent.value = it }
     }
 
@@ -74,6 +75,13 @@ class MainActivity : ComponentActivity() {
         }
         val shared = (application as FleetApplication).container.sharedImages
         if (uris.isNotEmpty()) shared.value += uris
+    }
+
+    /** Text shared to the app, which a sign-in waiting for the address its page finished on takes. */
+    private fun receiveText(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_SEND || intent.type != "text/plain") return
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return
+        (application as FleetApplication).container.sharedText.value = text
     }
 
     /** Holds the first frame, and so the system splash screen, until the session is read. */

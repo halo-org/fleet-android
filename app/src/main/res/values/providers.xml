@@ -79,4 +79,20 @@
     <string name="needs_nothing">It needs no access.</string>
     <string name="update_provider_access">Update this provider’s access</string>
     <string name="discard_form_text">What you entered here will be lost.</string>
+    <string name="provider_section_sign_in">Sign-in</string>
+    <string name="connection_connected">Connected</string>
+    <string name="connection_not_connected">Not connected</string>
+    <string name="manage_connection">Manage connection</string>
+    <string name="connecting">Connecting…</string>
+    <string name="connection_api_key">%1$s API key</string>
+    <string name="save_key">Save</string>
+    <string name="save_key_named">Save %1$s</string>
+    <string name="open_sign_in_page">Open sign-in page</string>
+    <string name="sign_in_paste_note">If the sign-in page can’t reach Fleet, paste the address it finished on here.</string>
+    <string name="sign_in_address">Sign-in page address</string>
+    <string name="connection_sign_in_address">%1$s sign-in address</string>
+    <string name="paste">Paste</string>
+    <string name="finish_sign_in">Finish sign-in</string>
+    <string name="sign_in_share_label">Finish sign-in</string>
+    <string name="no_sign_in_waiting">No sign-in is waiting for this address.</string>
 </resources>

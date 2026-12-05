@@ -1,6 +1,7 @@
 package org.halo.fleet.ui.providers
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -11,6 +12,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.NavBackStack
 import org.halo.fleet.R
 import org.halo.fleet.providers.ProviderRegistry
+import org.halo.fleet.providers.SignIns
 import org.halo.fleet.ui.Destination
 
 /**
@@ -19,7 +21,7 @@ import org.halo.fleet.ui.Destination
  * open over the page they were opened from, so back returns there.
  */
 @Composable
-fun ProviderDestination(destination: Destination, registry: ProviderRegistry, backStack: NavBackStack<Destination>) {
+fun ProviderDestination(destination: Destination, registry: ProviderRegistry, signIns: SignIns, backStack: NavBackStack<Destination>) {
     val lists = registry.lists
     val back: () -> Unit = { backStack.removeLastOrNull() }
     when (destination) {
@@ -43,6 +45,12 @@ fun ProviderDestination(destination: Destination, registry: ProviderRegistry, ba
         is Destination.Provider -> {
             val model = viewModel { RegistryPageModel(registry, provider = destination.name) }
             Opened(model.load)
+            // The provider's errors show here while the page is on screen.
+            DisposableEffect(model) {
+                val alert: (String?) -> Unit = { model.load.alert = it }
+                registry.showing(destination.name, alert)
+                onDispose { registry.hidden(alert) }
+            }
             Exits(model.exit, backStack, registry, model::exited)
             ProviderPageScreen(
                 name = destination.name,
@@ -58,6 +66,9 @@ fun ProviderDestination(destination: Destination, registry: ProviderRegistry, ba
                 onConfirm = model::remove,
                 onDismiss = model::dismiss,
                 onRetry = model.load::refresh,
+                connections = { provider ->
+                    connectionSection(lists?.connections.orEmpty().filter { it.provider == provider.name }, signIns, model::keyField)
+                },
             )
         }
         is Destination.Plugin -> {

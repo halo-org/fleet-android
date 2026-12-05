@@ -55,6 +55,7 @@ import org.halo.fleet.ui.composer.NEW_AGENT
 import org.halo.fleet.ui.composer.NewAgentComposer
 import org.halo.fleet.ui.composer.imageFiles
 import android.content.Context
+import android.widget.Toast
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.material3.adaptive.layout.PaneScaffoldDirective
 import androidx.compose.material3.adaptive.layout.calculatePaneScaffoldDirective
@@ -169,6 +170,19 @@ fun SignedInApp(signedIn: SignedInSession, container: AppContainer) {
             signedIn.composer.attach(NEW_AGENT, imageFiles(context.contentResolver, uris))
         }
     }
+    LaunchedEffect(signedIn) {
+        // An address shared to the app goes to the sign-in waiting for it, on its provider's page.
+        container.sharedText.filterNotNull().collect { text ->
+            container.sharedText.value = null
+            val provider = signedIn.signIns.receive(text)
+            if (provider == null) {
+                Toast.makeText(context, R.string.no_sign_in_waiting, Toast.LENGTH_SHORT).show()
+            } else if (backStack.lastOrNull() != Destination.Provider(provider)) {
+                backStack.show(Destination.Providers)
+                backStack.add(Destination.Provider(provider))
+            }
+        }
+    }
     // Each launch starts with Ready.
     var section by rememberSaveable { mutableStateOf(Section.Ready) }
     LaunchedEffect(section) { signedIn.agents.showSettled(section == Section.Settled) }
@@ -190,7 +204,7 @@ fun SignedInApp(signedIn: SignedInSession, container: AppContainer) {
             AgentScreen(signedIn, agent, list.agents, roleTitles, chrome)
         },
         roleScreen = { destination -> RoleDestination(destination, signedIn, newAgent, backStack) },
-        providerScreen = { destination -> ProviderDestination(destination, signedIn.providers, backStack) },
+        providerScreen = { destination -> ProviderDestination(destination, signedIn.providers, signedIn.signIns, backStack) },
         settingsScreen = {
             SettingsRoute(
                 signedIn = signedIn,

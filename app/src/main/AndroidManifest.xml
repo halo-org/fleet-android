@@ -46,6 +46,21 @@
                 <data android:mimeType="image/*" />
             </intent-filter>
         </activity>
+        <!-- A browser can share the address a provider's sign-in page finished
+             on. It is turned on only while a sign-in waits for one, so Fleet
+             is not offered for every shared text. -->
+        <activity-alias
+            android:name=".SignInAddress"
+            android:enabled="false"
+            android:exported="true"
+            android:label="@string/sign_in_share_label"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity-alias>
         <activity
             android:name=".notifications.DistributorChoiceActivity"
             android:exported="false"

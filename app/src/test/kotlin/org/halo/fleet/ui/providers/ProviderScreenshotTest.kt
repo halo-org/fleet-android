@@ -11,7 +11,19 @@ import com.github.takahirom.roborazzi.captureScreenRoboImage
 import kotlinx.serialization.json.JsonArray
 import org.junit.Rule
 import org.robolectric.Shadows.shadowOf
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.Surface
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import org.halo.fleet.providers.SignIns
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
@@ -222,6 +234,76 @@ class ProviderScreenshotTest(private val appearance: Appearance) {
         ProviderFormScreen("Add provider", null, "This Fleet can’t change plugins or providers.", load(), {}, {}, {})
     }
 
+    /** A provider's page with a sign-in waiting in the browser, and the address it finished on pasted. */
+    @Test
+    fun connectionWaiting() = capture("connection_waiting") {
+        val signIns = signIns(Connections.mail, Connections.oauth)
+        val attempt = signIns.attempt(Connections.mail.id)!!
+        remember { signIns.address(attempt).apply { setTextAndPlaceCursorAtEnd("http://127.0.0.1:43123/callback?code=8f2c&state=a1") } }
+        ProviderPageScreen(
+            "fastmail",
+            Samples.lists,
+            load(),
+            null,
+            {},
+            {},
+            {},
+            {},
+            {},
+            {},
+            connections = { connectionSection(listOf(Connections.mail), signIns, keyField) },
+        )
+    }
+
+    /** Signed out, with OAuth methods side by side and an API key, and a connection that offers no sign-in. */
+    @Test
+    fun connectionsNotConnected() = capture("connections_not_connected", only = Appearance.PhoneLight) {
+        Cards(listOf(Connections.mail, Connections.unavailable), signIns())
+    }
+
+    /** A resource's sign-in starting, before Fleet has found its sign-in server. */
+    @Test
+    fun connectionConnecting() = capture("connection_connecting", only = Appearance.PhoneLight) {
+        Cards(listOf(Connections.mail), signIns(Connections.mail, Connections.resource, answer = false))
+    }
+
+    /** A resource's sign-in, which returns to Fleet itself and so has no paste form. */
+    @Test
+    fun connectionResourceWaiting() = capture("connection_resource_waiting", only = Appearance.PhoneLight) {
+        Cards(listOf(Connections.mail), signIns(Connections.mail, Connections.resource))
+    }
+
+    /** Signed in with **Manage connection** and **Sign out**, and one whose service asked for more access. */
+    @Test
+    fun connectionsConnected() = capture("connections_connected", only = Appearance.PhoneLight) {
+        Cards(listOf(Connections.linear, Connections.github), signIns())
+    }
+
+    @Composable
+    private fun Cards(connections: List<Connection>, signIns: SignIns) {
+        Box(Modifier.background(MaterialTheme.colorScheme.surfaceContainer)) {
+            PageColumn(PaddingValues(top = 16.dp)) { connectionSection(connections, signIns, keyField) }
+        }
+    }
+
+    private val keyField = { _: Connection, _: SignInMethod -> TextFieldState() }
+
+    /**
+     * Sign-ins against a Fleet that starts [method]'s attempt on [connection],
+     * unless it does not [answer], and never finishes it.
+     */
+    @Composable
+    private fun signIns(connection: Connection? = null, method: SignInMethod? = null, answer: Boolean = true): SignIns = remember {
+        val registry = ProviderRegistry(CoroutineScope(Dispatchers.Main.immediate)) { request ->
+            when {
+                request.method == "POST" && answer -> ApiResponse(Samples.json(if (method?.resource != null) Connections.resourceStarted else Connections.started), null)
+                request.method == "POST" || "/authorizations/" in request.path -> awaitCancellation()
+                else -> ApiResponse(JsonArray(emptyList()), null)
+            }
+        }
+        SignIns(registry, openPage = { true }).apply { if (connection != null && method != null) signIn(connection, method) }
+    }
+
     private fun answer(value: JsonElement): Send = { ApiResponse(if (it.method == "POST" && it.path == "/provider-previews") JsonObject(mapOf("requirements" to value)) else value, null) }
 
     /** A page's load, [loaded] when the page's own load has finished. */
@@ -272,6 +354,49 @@ class ProviderScreenshotTest(private val appearance: Appearance) {
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
         fun appearances() = Appearance.entries.map { arrayOf(it) }
     }
+}
+
+/** Connections in each state their cards show. */
+private object Connections {
+    val oauth = SignInMethod("oauth", "Sign in", "oauth", redirectUri = "http://127.0.0.1:0/callback")
+    val resource = SignInMethod("resource", "Sign in with Fastmail", "oauth", resource = "https://api.fastmail.com/mcp", available = true)
+    private val key = SignInMethod("key", "API token", "api_key")
+
+    val mail = Connection(
+        "fastmail:account",
+        "fastmail",
+        "Fastmail",
+        methods = listOf(oauth, resource, key),
+        description = "Mail, contacts and calendars.",
+    )
+    val unavailable = Connection(
+        "fastmail:files",
+        "fastmail",
+        "Files",
+        methods = listOf(resource.copy(name = "files", available = false)),
+    )
+    val linear = Connection(
+        "linear:account",
+        "linear",
+        "Linear",
+        connected = true,
+        email = "josh@example.com",
+        methods = listOf(oauth),
+        description = "Issues and projects.",
+        manageUrl = "https://linear.app/settings/account/security",
+    )
+    val github = Connection(
+        "github:account",
+        "github",
+        "GitHub",
+        connected = true,
+        requestedScopes = listOf("repo"),
+        methods = listOf(oauth, key),
+    )
+
+    const val started = """{"id": "a1", "url": "https://auth.example.com/authorize?state=a1", "redirect_uri": "http://127.0.0.1:43123/callback", "status": "pending"}"""
+    const val resourceStarted =
+        """{"id": "a2", "url": "https://auth.fastmail.com/authorize?state=a2", "issuer": "https://auth.fastmail.com", "redirect_uri": "https://fleet.example.com/oauth/callback", "status": "pending"}"""
 }
 
 /** Providers and plugins in each state the screens show. */
