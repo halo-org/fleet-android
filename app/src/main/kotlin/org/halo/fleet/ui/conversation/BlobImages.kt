@@ -2,6 +2,8 @@ package org.halo.fleet.ui.conversation
 
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
+import android.graphics.drawable.AnimatedImageDrawable
+import android.graphics.drawable.BitmapDrawable
 import android.util.LruCache
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.graphics.ImageBitmap
@@ -38,26 +40,45 @@ class BlobImages(
 
     /**
      * Loads image [id], scaled down to fit [maxWidth] by [maxHeight] pixels.
-     * Animated images show their first frame.
+     * Animated images give their first frame.
      *
      * @throws Exception when it cannot be fetched or decoded.
      */
     suspend fun load(id: String, maxWidth: Int, maxHeight: Int): ImageBitmap {
         val key = key(id, maxWidth, maxHeight)
         bitmaps[key]?.let { return it.asImageBitmap() }
-        val bytes = files[id] ?: fetch(id).also { files.put(id, it) }
-        val bitmap = withContext(decoding) { decode(bytes, maxWidth, maxHeight) }
+        val bytes = bytes(id)
+        val bitmap = withContext(decoding) {
+            ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ -> fit(decoder, info, maxWidth, maxHeight) }
+        }
         bitmaps.put(key, bitmap)
         return bitmap.asImageBitmap()
     }
 
-    private fun decode(bytes: ByteArray, maxWidth: Int, maxHeight: Int): Bitmap =
-        ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
-            val width = info.size.width
-            val height = info.size.height
-            val scale = min(1f, min(maxWidth.toFloat() / width, maxHeight.toFloat() / height))
-            if (scale < 1f) decoder.setTargetSize(max(1, (width * scale).roundToInt()), max(1, (height * scale).roundToInt()))
+    /**
+     * Loads image [id] to show, as [load] does, except that an animated GIF
+     * or WebP comes as its animation. Each call gives an animation of its own.
+     */
+    suspend fun loadShown(id: String, maxWidth: Int, maxHeight: Int): ShownImage {
+        cached(id, maxWidth, maxHeight)?.let { return ShownImage.Still(it) }
+        val bytes = bytes(id)
+        val drawable = withContext(decoding) {
+            ImageDecoder.decodeDrawable(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ -> fit(decoder, info, maxWidth, maxHeight) }
         }
+        if (drawable is AnimatedImageDrawable) return ShownImage.Animated(drawable)
+        val bitmap = (drawable as BitmapDrawable).bitmap
+        bitmaps.put(key(id, maxWidth, maxHeight), bitmap)
+        return ShownImage.Still(bitmap.asImageBitmap())
+    }
+
+    private suspend fun bytes(id: String): ByteArray = files[id] ?: fetch(id).also { files.put(id, it) }
+
+    private fun fit(decoder: ImageDecoder, info: ImageDecoder.ImageInfo, maxWidth: Int, maxHeight: Int) {
+        val width = info.size.width
+        val height = info.size.height
+        val scale = min(1f, min(maxWidth.toFloat() / width, maxHeight.toFloat() / height))
+        if (scale < 1f) decoder.setTargetSize(max(1, (width * scale).roundToInt()), max(1, (height * scale).roundToInt()))
+    }
 
     private fun key(id: String, maxWidth: Int, maxHeight: Int) = "$id:${maxWidth}x$maxHeight"
 
@@ -65,4 +86,11 @@ class BlobImages(
         const val BITMAP_BYTES = 32 * 1024 * 1024
         const val FILE_BYTES = 16 * 1024 * 1024
     }
+}
+
+/** A decoded image to show: a still, or an animation that plays while it is shown. */
+sealed interface ShownImage {
+    class Still(val bitmap: ImageBitmap) : ShownImage
+
+    class Animated(val drawable: AnimatedImageDrawable) : ShownImage
 }

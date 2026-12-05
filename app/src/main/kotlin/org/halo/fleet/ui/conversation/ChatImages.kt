@@ -34,7 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -59,7 +59,7 @@ fun BlobImage(id: String, images: BlobImages, onOpen: (String) -> Unit, modifier
     val shape = RoundedCornerShape(12.dp)
     when (image) {
         is Loaded.Image -> Image(
-            image.bitmap,
+            rememberShownPainter(image.image),
             contentDescription = description,
             modifier = modifier
                 .sizeIn(maxWidth = MAX_WIDTH, maxHeight = MAX_HEIGHT)
@@ -125,7 +125,7 @@ fun ImageViewer(id: String, images: BlobImages, onClose: () -> Unit) {
             val width = (constraints.maxWidth * 2).coerceAtMost(MAX_VIEWER_PIXELS)
             val height = (constraints.maxHeight * 2).coerceAtMost(MAX_VIEWER_PIXELS)
             when (val image = loadedImage(id, images, width, height)) {
-                is Loaded.Image -> ZoomableImage(image.bitmap, stringResource(R.string.attached_image))
+                is Loaded.Image -> ZoomableImage(rememberShownPainter(image.image), stringResource(R.string.attached_image))
                 Loaded.Waiting -> CircularProgressIndicator(color = Color.White)
                 Loaded.Failed -> Text(stringResource(R.string.image_unavailable), color = Color.White)
             }
@@ -143,12 +143,16 @@ fun ImageViewer(id: String, images: BlobImages, onClose: () -> Unit) {
     }
 }
 
+/**
+ * An image that zooms around the fingers that pinch it, or around a double
+ * tap, and pans while zoomed without leaving its edges behind.
+ */
 @Composable
-private fun ZoomableImage(bitmap: ImageBitmap, description: String) {
+private fun ZoomableImage(painter: Painter, description: String) {
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     Image(
-        bitmap,
+        painter,
         contentDescription = description,
         modifier = Modifier
             .fillMaxSize()
@@ -159,16 +163,19 @@ private fun ZoomableImage(bitmap: ImageBitmap, description: String) {
                             scale = 1f
                             offset = Offset.Zero
                         } else {
+                            val center = Offset(size.width / 2f, size.height / 2f)
                             scale = DOUBLE_TAP_ZOOM
-                            offset = (Offset(size.width / 2f, size.height / 2f) - tap) * (DOUBLE_TAP_ZOOM - 1f)
+                            offset = zoomedOffset(Offset.Zero, 1f, DOUBLE_TAP_ZOOM, tap - center, Offset.Zero, size.width, size.height)
                         }
                     },
                 )
             }
             .pointerInput(Unit) {
-                detectTransformGestures { _, pan, zoom, _ ->
-                    scale = (scale * zoom).coerceIn(1f, MAX_ZOOM)
-                    offset = if (scale == 1f) Offset.Zero else offset + pan
+                detectTransformGestures { centroid, pan, zoom, _ ->
+                    val zoomed = (scale * zoom).coerceIn(1f, MAX_ZOOM)
+                    val center = Offset(size.width / 2f, size.height / 2f)
+                    offset = zoomedOffset(offset, scale, zoomed, centroid - center, pan, size.width, size.height)
+                    scale = zoomed
                 }
             }
             .graphicsLayer {
@@ -181,18 +188,33 @@ private fun ZoomableImage(bitmap: ImageBitmap, description: String) {
     )
 }
 
+/**
+ * Where a view [width] by [height] pixels, scaled about its center, moves
+ * when its scale goes from [before] to [after] and the fingers' centroid
+ * [focus], measured from the center, moves by [pan]: the point under the
+ * fingers stays under them, and the view still covers its own bounds.
+ */
+internal fun zoomedOffset(offset: Offset, before: Float, after: Float, focus: Offset, pan: Offset, width: Int, height: Int): Offset {
+    if (after <= 1f) return Offset.Zero
+    val moved = focus + pan - (focus - offset) * (after / before)
+    val maxX = width * (after - 1f) / 2f
+    val maxY = height * (after - 1f) / 2f
+    return Offset(moved.x.coerceIn(-maxX, maxX), moved.y.coerceIn(-maxY, maxY))
+}
+
 private sealed interface Loaded {
     data object Waiting : Loaded
     data object Failed : Loaded
-    class Image(val bitmap: ImageBitmap) : Loaded
+    class Image(val image: ShownImage) : Loaded
 }
 
 @Composable
 private fun loadedImage(id: String, images: BlobImages, width: Int, height: Int): Loaded {
-    val state by produceState(images.cached(id, width, height)?.let(Loaded::Image) ?: Loaded.Waiting, id, images, width, height) {
+    val initial = images.cached(id, width, height)?.let { Loaded.Image(ShownImage.Still(it)) } ?: Loaded.Waiting
+    val state by produceState(initial, id, images, width, height) {
         if (value is Loaded.Image) return@produceState
         value = try {
-            Loaded.Image(images.load(id, width, height))
+            Loaded.Image(images.loadShown(id, width, height))
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
