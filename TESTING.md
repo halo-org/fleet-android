@@ -48,7 +48,8 @@ For each, swipe back slowly, cancel, then swipe again and complete. → The pred
 
 - [ ] On a phone: an agent back to the list. → The agent shrinks to show the list behind it.
 - [ ] Settings, Roles, a role page, Providers, a provider page and a plugin page.
-- [ ] The new-agent page.
+- [ ] The new-agent page, its Options sheet and an option's page (such as a list), and a role page's Tools page, a tool's sheet and the system prompt reader. → Each closes back to what opened it.
+- [ ] Open a page inside the role editor (Tools, then a tool). → Back returns step by step to the editor, and the editor's own “Discard changes?” only asks when leaving it.
 - [ ] Edit a role and change something, then swipe back. → The animation starts and “Discard changes?” asks before leaving. Unchanged, it leaves at once.
 - [ ] Edit a provider and change a field, then swipe back. → The animation shows the provider page and “Discard changes?” asks first. Same for **Add provider**, **Add plugin** and **Upgrade**.
 - [ ] Open the agent actions sheet, the role chooser and the snooze date and time pickers. → Back closes each, with the sheet following the gesture.
@@ -66,10 +67,12 @@ For each, swipe back slowly, cancel, then swipe again and complete. → The pred
 - [ ] While an agent works, with the keyboard up and down, hold send. → A tick is felt and the delivery menu opens just above send, on its right edge. Sliding onto each option highlights it with a light tick. Slide onto **Queue** and release; then hold again, release, and tap **Steer**.
 - [ ] Open the delivery menu with the keyboard up and tap outside. → The menu closes and the keyboard stays.
 - [ ] Type a long multi-line message. → The composer grows to eight lines, then scrolls, and the send button stays in reach.
-- [ ] In the role editor, the provider form and a new agent's parameters, tap fields near the bottom. → Each field scrolls above the keyboard; the provider form's error bar sits above the keyboard.
+- [ ] In the provider form, tap fields near the bottom. → Each field scrolls above the keyboard, and the error bar sits above it.
+- [ ] In the role editor, open Title, Description and the system prompt; in a new agent's Options, open a number and a multi-line option. → Each dialog's field takes focus with the keyboard up and stays above it; on the full-screen pages, the text and the end of a long JSON field stay above the keyboard.
+- [ ] In a new agent's Options, change a number to something out of range and tap Cancel. → The row shows the old value. Type it again and tap OK. → The dialog stays open with the problem.
 - [ ] On the sign-in form, press the keyboard's action key in the token field. → It signs in.
 - [ ] On a phone, open the role chooser. → The keyboard stays down until the search field is tapped.
-- [ ] In a role with `date` and `time` parameters, tap each field. → The Material date and time pickers open and fill the field.
+- [ ] In a role with `date` and `time` parameters, open each option and tap its calendar or clock button. → The Material date and time pickers open over the dialog and fill the field.
 
 ## Images and attachments
 
@@ -106,7 +109,8 @@ For each, swipe back slowly, cancel, then swipe again and complete. → The pred
 - [ ] With TalkBack, open Settings and an agent. → Each screen's name is spoken as it opens.
 - [ ] With TalkBack, put focus on a running tool row in Trace and let it finish. → Focus stays on that row.
 - [ ] With TalkBack, explore the agent list, a chat, Trace, the composer and Settings. → Every control has a label, and rows read as one item.
-- [ ] Set font size to the largest (200%) and display size to large. → The list, a chat, Trace, the composer, the new-agent form and Settings stay usable; text wraps rather than clipping, and nothing overlaps.
+- [ ] With TalkBack, on the new-agent page, focus the role and Options chips, then send with a required option missing. → They read “Change role: <title>” and “Options, 2 set” or “A required option is missing”; the sheet opens and the problem is read. On a role page, the New agent button reads “New agent with this role”.
+- [ ] Set font size to the largest (200%) and display size to large. → The list, a chat, Trace, the composer, the new-agent page and its Options, a role page and the role editor and Settings stay usable; text wraps rather than clipping, and nothing overlaps.
 
 ## Hardware keyboard
 
@@ -119,13 +123,14 @@ For each, swipe back slowly, cancel, then swipe again and complete. → The pred
 - [ ] While an agent works, right-click send with a mouse, then focus send and press the menu key and Shift+F10. → Each opens the delivery menu. Escape closes it, with focus back in the field.
 - [ ] On a tablet, open the agent actions with Enter and choose **Pin** with Enter. → The menu closes and the actions button is focused.
 - [ ] Open a role low in the role list with Enter, press Escape. → The list is back where it was with that role focused. Same for a provider in Providers.
+- [ ] On the new-agent page with a keyboard, send with a required option missing. → The Options sheet opens with the row at fault focused; Enter opens its editor with the field focused.
 - [ ] Focus a running call's **Show call** in Trace, let the call finish, then press Tab. → Focus continues from the next call or the top bar.
 - [ ] Start a resource sign-in on a provider page with Enter. → **Open sign-in page** is focused.
 
 ## Writes on a bad network
 
 - [ ] In airplane mode, rename an agent and tap outside the dialog while it says “Saving…”. → It stays open until the save settles.
-- [ ] Start a role save offline, then try to tap and Tab into the fields and settings. → Nothing takes input until it settles.
+- [ ] Start a role save offline, then try to tap and Tab into the editor's rows. → Nothing opens until it settles.
 
 ## Notifications (UnifiedPush)
 

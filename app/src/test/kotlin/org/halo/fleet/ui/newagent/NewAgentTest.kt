@@ -91,13 +91,17 @@ class NewAgentTest {
     }
 
     @Test
-    fun `the page reads the role and parameters for a new agent`() = runTest {
+    fun `the page reads the role and parameters for a new agent, opening the options to show a problem`() = runTest {
         val roles = roles().also { it.load() }
         val context = RuntimeEnvironment.getApplication()
         val viewModel = NewAgentViewModel(roles, LastRole(context, "https://fleet.example.com/"))
         val page = awaitPage(viewModel, roles)
         assertEquals("writer", page.role.name)
+        assertFalse(viewModel.optionsOpen)
         assertEquals(NewAgentInput.Invalid("tone: Enter a value."), viewModel.newAgent())
+        // The options open, so the row with the problem shows it.
+        assertTrue(viewModel.optionsOpen)
+        viewModel.showOptions(false)
         (page.form.fields.single().control as TextControl).edit("dry")
         assertEquals(NewAgentInput.Ready("writer", JsonObject(mapOf("tone" to Json.parseToJsonElement("\"dry\"")))), viewModel.newAgent())
 

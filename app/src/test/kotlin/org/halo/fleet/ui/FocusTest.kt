@@ -193,6 +193,21 @@ class FocusTest {
         compose.onNode(hasContentDescription("Change role: ${roles.last().label}")).assertIsFocused()
     }
 
+    /** The options sheet shows these rows. That a stopped send opens it is the view model's, and tested there. */
+    @Test
+    fun `an option that stops a send focuses its row`() {
+        val form = SampleRoles.form(SampleRoles.reviewer)
+        show { org.halo.fleet.ui.form.FieldSettingRows(form) }
+        compose.runOnIdle {
+            (form.fields.single { it.name == "max_files" }.control as org.halo.fleet.form.TextControl).edit("900")
+            form.read()
+        }
+        compose.waitForIdle()
+
+        compose.onNode(hasText("Enter 500 or less.", substring = true) and hasClickAction()).assertIsFocused()
+        compose.runOnIdle { assertEquals(null, form.focusRequest) }
+    }
+
     @Test
     fun `leaving Trace remembers the focused agent link, and coming back focuses it again`() {
         val child = AgentSummary(id = "20", parent = AgentParent("1", "a"), title = "Check auth", inbox = Inbox.BUSY)

@@ -149,7 +149,7 @@ class ComposerScreenshotTest(private val appearance: Appearance) {
 
     @Test
     fun newAgent() = capture("composer_new_agent", only = Appearance.PhoneLight) {
-        NewAgentContent(SampleRoles.page(SampleRoles.assistant), {}, {}) {
+        NewAgentContent(SampleRoles.page(SampleRoles.assistant), {}, {}) { chips ->
             ComposerBar(
                 draft = draft("Find out why the nightly build got slower"),
                 placeholder = "Describe your task…",
@@ -165,6 +165,7 @@ class ComposerScreenshotTest(private val appearance: Appearance) {
                 onAttach = {},
                 onRetry = {},
                 onRemove = {},
+                chips = chips,
             )
         }
     }

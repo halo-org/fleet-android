@@ -20,6 +20,14 @@ import org.halo.fleet.form.ChoiceControl
 import org.halo.fleet.form.EntriesControl
 import org.halo.fleet.form.FieldForm
 import org.halo.fleet.form.GroupControl
+import org.halo.fleet.ui.composer.ComposerAction
+import org.halo.fleet.ui.composer.ComposerBar
+import org.halo.fleet.ui.composer.Draft
+import org.halo.fleet.ui.composer.ShortMessages
+import org.halo.fleet.ui.SampleConversation
+import org.halo.fleet.ui.form.FieldEditor
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.runtime.mutableStateListOf
 import org.halo.fleet.form.OptionsControl
 import org.halo.fleet.form.TextControl
 import org.halo.fleet.sync.AgentList
@@ -75,58 +83,105 @@ class NewAgentScreenshotTest(private val appearance: Appearance) {
             onLoadSettled = {},
             onRetryConnection = {},
             agentScreen = { _, _ -> },
-            newAgent = { NewAgentContent(remember { SampleRoles.page(SampleRoles.reviewer, filledForm()) }, {}, {}) },
+            newAgent = { NewAgent(remember { SampleRoles.page(SampleRoles.reviewer, filledForm()) }) },
         )
     }
 
-    /** Every kind of field, on a phone tall enough to show them all. */
-    @Test
-    fun parameters() = capture("new_agent_parameters", only = Appearance.PhoneLight, tall = true) {
-        NewAgentContent(remember { SampleRoles.page(SampleRoles.reviewer, filledForm()) }, {}, {})
-    }
-
+    /** A role without parameters has no options to offer. */
     @Test
     fun noParameters() = capture("new_agent_no_parameters", only = Appearance.PhoneLight) {
-        NewAgentContent(SampleRoles.page(SampleRoles.assistant), {}, {})
+        NewAgent(SampleRoles.page(SampleRoles.assistant))
     }
 
     @Test
     fun loadingError() = capture("new_agent_failed", only = Appearance.PhoneLight) {
-        NewAgentContent(NewAgentPage.Failed, {}, {})
+        NewAgent(NewAgentPage.Failed)
     }
 
     @Test
     fun noRoles() = capture("new_agent_no_roles", only = Appearance.PhoneLight) {
-        NewAgentContent(NewAgentPage.NoRoles, {}, {})
+        NewAgent(NewAgentPage.NoRoles)
     }
 
     @Test
     fun loading() = capture("new_agent_loading", only = Appearance.PhoneLight) {
-        NewAgentContent(NewAgentPage.Loading, {}, {})
+        NewAgent(NewAgentPage.Loading)
     }
 
+    /** Every kind of parameter as a row of the options: a sheet on phones and a dialog on tablets. */
     @Test
-    fun validationErrors() = capture("new_agent_problems", only = Appearance.PhoneLight, tall = true) {
-        NewAgentContent(
-            remember {
-                // Each read stops at the first problem, so they are made from the last field up.
-                val form = SampleRoles.form(SampleRoles.reviewer)
-                val labels = form.control<EntriesControl>("labels")
-                labels.add()
-                labels.add()
-                labels.entries.forEach { it.rename("bug") }
-                form.read()
-                val reviewers = form.control<EntriesControl>("reviewers")
-                reviewers.add()
-                (reviewers.entries[0].fields[1].control as TextControl).edit("2")
-                form.read()
-                form.text("max_files").edit("900")
-                form.read()
-                SampleRoles.page(SampleRoles.reviewer, form)
-            },
-            {},
-            {},
-        )
+    fun options() {
+        assumeTrue(appearance in listOf(Appearance.PhoneLight, Appearance.PhoneDark, Appearance.TabletLight))
+        if (appearance != Appearance.TabletLight) RuntimeEnvironment.setQualifiers("+h1400dp")
+        captureScreen("new_agent_options") {
+            NewAgent(remember { SampleRoles.page(SampleRoles.reviewer, filledForm()) }, optionsOpen = true)
+        }
+    }
+
+    /** A send stopped by its options: the rows say what is wrong. */
+    @Test
+    fun validationErrors() {
+        assumeTrue(appearance == Appearance.PhoneLight)
+        RuntimeEnvironment.setQualifiers("+h1400dp")
+        captureScreen("new_agent_problems") {
+            NewAgent(
+                remember {
+                    // Each read stops at the first problem, so they are made from the last field up.
+                    val form = SampleRoles.form(SampleRoles.reviewer)
+                    val labels = form.control<EntriesControl>("labels")
+                    labels.add()
+                    labels.add()
+                    labels.entries.forEach { it.rename("bug") }
+                    form.read()
+                    form.text("max_files").edit("900")
+                    form.read()
+                    SampleRoles.page(SampleRoles.reviewer, form)
+                },
+                optionsOpen = true,
+            )
+        }
+    }
+
+    /** One value in a dialog, over the options, with its problem. */
+    @Test
+    fun textDialog() {
+        assumeTrue(appearance == Appearance.PhoneLight || appearance == Appearance.PhoneLargeFont)
+        captureScreen("new_agent_option_dialog") {
+            val form = remember { SampleRoles.form(SampleRoles.reviewer).also { it.text("max_files").edit("900") } }
+            NewAgent(SampleRoles.page(SampleRoles.reviewer, form))
+            val field = form.fields.single { it.name == "max_files" }
+            remember { field.check() }
+            FieldEditor(field, onClose = {})
+        }
+    }
+
+    /** A choice as radio buttons, the default first. */
+    @Test
+    fun choiceDialog() {
+        assumeTrue(appearance == Appearance.PhoneLight)
+        captureScreen("new_agent_option_choice") {
+            val form = remember { filledForm() }
+            NewAgent(SampleRoles.page(SampleRoles.reviewer, form))
+            FieldEditor(form.fields.single { it.name == "effort" }, onClose = {})
+        }
+    }
+
+    /** A list of objects as rows on a page of its own, each opening its own. */
+    @Test
+    fun entriesPage() {
+        assumeTrue(appearance == Appearance.PhoneLight)
+        captureScreen("new_agent_option_entries") {
+            val form = remember {
+                filledForm().also {
+                    val reviewers = it.control<EntriesControl>("reviewers")
+                    reviewers.add()
+                    (reviewers.entries[1].fields[0].control as TextControl).edit("Grace")
+                    (reviewers.entries[1].fields[1].control as TextControl).edit("2")
+                }
+            }
+            NewAgent(SampleRoles.page(SampleRoles.reviewer, form))
+            FieldEditor(form.fields.single { it.name == "reviewers" }, onClose = {})
+        }
     }
 
     /** The chooser with a search: a sheet on phones and a dialog on tablets. */
@@ -135,7 +190,7 @@ class NewAgentScreenshotTest(private val appearance: Appearance) {
         assumeTrue(appearance == Appearance.PhoneLight || appearance == Appearance.TabletLight)
         val wide = appearance == Appearance.TabletLight
         captureScreen("new_agent_role_picker") {
-            NewAgentContent(SampleRoles.page(SampleRoles.reviewer), {}, {})
+            NewAgent(SampleRoles.page(SampleRoles.reviewer))
             RolePicker(SampleRoles.all, "reviewer", wide, query = "re", onQueryChange = {}, onChoose = {}, onDismiss = {})
         }
     }
@@ -144,8 +199,32 @@ class NewAgentScreenshotTest(private val appearance: Appearance) {
     fun rolePickerNoMatch() {
         assumeTrue(appearance == Appearance.PhoneLight)
         captureScreen("new_agent_role_picker_no_match") {
-            NewAgentContent(SampleRoles.page(SampleRoles.reviewer), {}, {})
+            NewAgent(SampleRoles.page(SampleRoles.reviewer))
             RolePicker(SampleRoles.all, "reviewer", wide = false, query = "deploy", onQueryChange = {}, onChoose = {}, onDismiss = {})
+        }
+    }
+
+    /** The page with its composer, as the app shows it. */
+    @Composable
+    private fun NewAgent(page: NewAgentPage, optionsOpen: Boolean = false) {
+        NewAgentContent(page, {}, {}, optionsOpen = optionsOpen) { chips ->
+            ComposerBar(
+                draft = remember { Draft("new", TextFieldState(), mutableStateListOf()) },
+                placeholder = "Describe your task…",
+                action = ComposerAction.Send(enabled = false, chooseDelivery = false),
+                enabled = true,
+                sending = false,
+                role = null,
+                queued = emptyList(),
+                messages = remember { ShortMessages() },
+                images = SampleConversation.images,
+                onSend = { _, _ -> },
+                onInterrupt = {},
+                onAttach = {},
+                onRetry = {},
+                onRemove = {},
+                chips = chips,
+            )
         }
     }
 
@@ -169,9 +248,8 @@ class NewAgentScreenshotTest(private val appearance: Appearance) {
 
     private fun FieldForm.text(name: String) = control<TextControl>(name)
 
-    private fun capture(screen: String, only: Appearance? = null, tall: Boolean = false, content: @Composable () -> Unit) {
+    private fun capture(screen: String, only: Appearance? = null, content: @Composable () -> Unit) {
         assumeTrue(only == null || appearance == only)
-        if (tall) RuntimeEnvironment.setQualifiers("+h2800dp")
         captureRoboImage("src/test/screenshots/${screen}_${appearance.fileSuffix}.png") { Themed(content) }
     }
 

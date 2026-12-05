@@ -14,6 +14,10 @@ import androidx.test.core.app.ActivityScenario
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.performClick
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import org.halo.fleet.api.ApiError
@@ -61,9 +65,9 @@ class RoleScreenshotTest(private val appearance: Appearance) {
         Settings.Global.putFloat(RuntimeEnvironment.getApplication().contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
     }
 
-    /** With the model, a tool, the toolkit, the workspace and a parameter open. */
+    /** Beside the agent list on tablets. */
     @Test
-    fun rolePage() = capture("role_page", tall = true) {
+    fun rolePage() = capture("role_page") {
         val backStack = remember { NavBackStack<Destination>(Destination.AgentList, Destination.Role("reviewer")) }
         AgentNavigation(
             backStack = backStack,
@@ -79,17 +83,53 @@ class RoleScreenshotTest(private val appearance: Appearance) {
                 RolePageScreen(
                     name = "reviewer",
                     state = PageLoad.Loaded(RolePage(SampleRole.reviewerWithNotes)),
-                    open = listOf("model", "tool:read", "toolkit:linear", "workspace", "parameter:effort", "parameter:notes").associateWith { true },
+                    open = emptyList(),
                     lookups = SampleRole.lookups,
                     onBack = {},
                     onEdit = {},
                     onNewAgent = {},
-                    onToggle = {},
+                    onOpen = {},
+                    onClose = {},
                     onRetry = {},
                     onNewRole = {},
                 )
             },
         )
+    }
+
+    /** What opens from the role's rows: pages of tools and parameters, sheets of details and the prompt. */
+    @Test
+    fun roleTools() = captureOpen("role_tools", "section:Tools")
+
+    @Test
+    fun roleTool() = captureOpen("role_tool", "section:Tools", "tool:read")
+
+    @Test
+    fun roleToolkit() = captureOpen("role_toolkit", "section:Toolkits", "toolkit:linear")
+
+    @Test
+    fun roleModel() = captureOpen("role_model", "model")
+
+    @Test
+    fun roleParameters() = captureOpen("role_parameters", "section:Parameters")
+
+    @Test
+    fun roleParameter() = captureOpen("role_parameter", "section:Parameters", "parameter:notes")
+
+    @Test
+    fun rolePrompt() = captureOpen("role_prompt", "prompt", also = listOf(Appearance.PhoneDark, Appearance.TabletLight))
+
+    private fun captureOpen(screen: String, vararg open: String, also: List<Appearance> = emptyList()) {
+        assumeTrue(appearance == Appearance.PhoneLight || appearance in also)
+        captureScreen(screen) {
+            RolePageScreen(
+                "reviewer",
+                PageLoad.Loaded(RolePage(SampleRole.reviewerWithNotes)),
+                open.toList(),
+                SampleRole.lookups,
+                {}, {}, {}, {}, {}, {}, {},
+            )
+        }
     }
 
     @Test
@@ -109,7 +149,7 @@ class RoleScreenshotTest(private val appearance: Appearance) {
             """{"name": "helper", "version": "3", "title": "Helper", "description": "Shares its parent's workspace.", "hidden": true,
                 "model": {"name": "sandbox:scripted"}, "workspace": {"name": "agents:parent"}, "system_prompt": ""}""",
         ) as JsonObject
-        RolePageScreen("helper", PageLoad.Loaded(RolePage(role)), emptyMap(), emptyMap(), {}, {}, {}, {}, {}, {})
+        RolePageScreen("helper", PageLoad.Loaded(RolePage(role)), emptyList(), emptyMap(), {}, {}, {}, {}, {}, {}, {})
     }
 
     @Test
@@ -119,7 +159,7 @@ class RoleScreenshotTest(private val appearance: Appearance) {
 
     @Test
     fun roleNotFound() = capture("role_not_found", only = Appearance.PhoneLight) {
-        RolePageScreen("gone", PageLoad.Failed(missing = true, null), emptyMap(), emptyMap(), {}, {}, {}, {}, {}, onNewRole = {})
+        RolePageScreen("gone", PageLoad.Failed(missing = true, null), emptyList(), emptyMap(), {}, {}, {}, {}, {}, {}, onNewRole = {})
     }
 
     @Test
@@ -131,6 +171,44 @@ class RoleScreenshotTest(private val appearance: Appearance) {
     fun roleEditorJson() = capture("role_editor_json", only = Appearance.PhoneLight, tall = true) {
         val editing = remember { editing().apply { edit.fields = edit.fields.copy(settings = settings.show(false, edit.fields.settings)) } }
         RoleEditorScreen(isNew = false, state = PageLoad.Loaded(editing), actions = actions)
+    }
+
+    /** Each setting opens its editor: a dialog for one value, pages for lists, entries and long text. */
+    @Test
+    fun roleEditorTitle() = captureEditor("role_editor_title", "Title")
+
+    @Test
+    fun roleEditorTools() = captureEditor("role_editor_tools", "Tools")
+
+    @Test
+    fun roleEditorTool() = captureEditor("role_editor_tool", "Tools", "read")
+
+    @Test
+    fun roleEditorParameter() = captureEditor("role_editor_parameter", "Parameters", "effort")
+
+    @Test
+    fun roleEditorModel() = captureEditor("role_editor_model", "Model")
+
+    @Test
+    fun roleEditorPrompt() {
+        assumeTrue(appearance == Appearance.PhoneLight)
+        captureScreen("role_editor_prompt") {
+            PromptEditor(SampleRole.reviewer["system_prompt"]!!.let { (it as kotlinx.serialization.json.JsonPrimitive).content }, {}, {})
+        }
+    }
+
+    /** The editor with [rows] tapped in turn, each in what the last opened. */
+    private fun captureEditor(screen: String, vararg rows: String) {
+        assumeTrue(appearance == Appearance.PhoneLight)
+        captureScreen(screen, before = {
+            for (row in rows) {
+                compose.onAllNodes(hasText(row) and hasClickAction()).onLast().performClick()
+                compose.waitForIdle()
+            }
+        }) {
+            val editing = remember { editing() }
+            RoleEditorScreen(isNew = false, state = PageLoad.Loaded(editing), actions = actions)
+        }
     }
 
     @Test
@@ -183,18 +261,19 @@ class RoleScreenshotTest(private val appearance: Appearance) {
 
     private fun capture(screen: String, only: Appearance? = null, tall: Boolean = false, content: @Composable () -> Unit) {
         assumeTrue(only == null || appearance == only)
-        if (tall) RuntimeEnvironment.setQualifiers("+h2400dp")
+        if (tall) RuntimeEnvironment.setQualifiers("+h1300dp")
         captureRoboImage("src/test/screenshots/${screen}_${appearance.fileSuffix}.png") { Themed(content) }
     }
 
-    /** Captures every window, so that dialogs show. */
+    /** Captures every window, so that dialogs show, after [before] has acted on the screen. */
     @OptIn(ExperimentalRoborazziApi::class)
-    private fun captureScreen(screen: String, content: @Composable () -> Unit) {
+    private fun captureScreen(screen: String, before: () -> Unit = {}, content: @Composable () -> Unit) {
         val application = RuntimeEnvironment.getApplication()
         shadowOf(application.packageManager).addActivityIfNotPresent(ComponentName(application, ComponentActivity::class.java))
         ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
             scenario.onActivity { it.setContent { Themed(content) } }
             compose.waitForIdle()
+            before()
             captureScreenRoboImage("src/test/screenshots/${screen}_${appearance.fileSuffix}.png")
         }
     }

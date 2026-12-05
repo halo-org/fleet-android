@@ -90,7 +90,7 @@ class ProgressLabelsTest {
     }
 
     @Test
-    fun `focus lost to a field that locks while saving goes to Save`() {
+    fun `focus lost to a row that locks while saving goes to Save`() {
         val role = SampleRole.reviewer
         val edit = RoleEdit(role, null, write = write, read = { error("No reads") })
         val editing = RoleEditing(role, edit, RoleSettings(edit.fields.settings), restored = false)
@@ -102,8 +102,9 @@ class ProgressLabelsTest {
             }
         }
         compose.runOnIdle { inputMode.requestInputMode(InputMode.Keyboard) }
-        compose.onAllNodes(field)[0].performSemanticsAction(SemanticsActions.RequestFocus)
-        compose.onAllNodes(field)[0].assertIsFocused()
+        val title = compose.onNode(hasText("Title") and hasClickAction())
+        title.performSemanticsAction(SemanticsActions.RequestFocus)
+        title.assertIsFocused()
 
         edit.fields = edit.fields.copy(description = "Reviews quickly.")
         edit.saving = true
