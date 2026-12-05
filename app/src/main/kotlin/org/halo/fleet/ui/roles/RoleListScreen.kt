@@ -31,6 +31,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.halo.fleet.R
+import org.halo.fleet.ui.EmptyState
 import org.halo.fleet.sync.RoleSummary
 import org.halo.fleet.ui.trace.monospace
 
@@ -62,12 +63,8 @@ fun RoleListScreen(
     ) { padding ->
         when (state) {
             is PageLoad.Loaded -> if (state.value.isEmpty()) {
-                Box(Modifier.fillMaxSize().padding(padding).padding(24.dp), contentAlignment = Alignment.Center) {
-                    Text(
-                        stringResource(R.string.roles_empty),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                    EmptyState(R.drawable.ic_badge, stringResource(R.string.roles_empty))
                 }
             } else {
                 RoleEntries(state.value, from, padding, onOpenRole)

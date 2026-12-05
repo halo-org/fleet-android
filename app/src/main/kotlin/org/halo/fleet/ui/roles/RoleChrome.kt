@@ -15,6 +15,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeFlexibleTopAppBar
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -122,17 +123,21 @@ fun SectionHeading(text: String, modifier: Modifier = Modifier) {
 }
 
 /** A page that has not loaded: “Loading…” once it is slow, or why it failed with **Retry**. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun PageStatus(state: PageLoad<*>, failedMessage: String, onRetry: () -> Unit, modifier: Modifier = Modifier) {
     Box(modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
         when (state) {
             is PageLoad.Loading -> if (state.slow) {
-                Text(
-                    stringResource(R.string.loading),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                )
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LoadingIndicator()
+                    Text(
+                        stringResource(R.string.loading),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                }
             }
             is PageLoad.Failed -> Column(
                 Modifier.widthIn(max = 480.dp).semantics { liveRegion = LiveRegionMode.Assertive },

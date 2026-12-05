@@ -1,6 +1,5 @@
 package org.halo.fleet.ui.form
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -20,6 +19,8 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -34,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -60,16 +62,19 @@ import org.halo.fleet.form.TextControl
 import org.halo.fleet.form.ToggleControl
 
 /**
- * A form's fields as a list of settings: what each is, with its control
- * beside it where there is room and below it otherwise. Shows nothing when
- * the form has no fields. A top-level field is [locked] while it must stay
- * as it is, and [below] adds what follows its control, such as an option.
+ * A form's fields as a group of settings rows, as in Settings: what each is,
+ * with its control beside it where there is room and below it otherwise.
+ * Shows nothing when the form has no fields. A top-level field is [locked]
+ * while it must stay as it is, and [below] adds what follows its control,
+ * such as an option. Rows take [color], one step from the page behind them.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun FieldList(
     form: FieldForm,
     modifier: Modifier = Modifier,
     locked: (Field) -> Boolean = { false },
+    color: Color = MaterialTheme.colorScheme.surfaceContainerLow,
     below: @Composable (Field) -> Unit = {},
 ) {
     if (form.fields.isEmpty()) return
@@ -81,11 +86,17 @@ fun FieldList(
     }
     BoxWithConstraints(modifier) {
         val beside = maxWidth >= BesideMinWidth && LocalDensity.current.fontScale < 1.5f
-        Surface(
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            shape = MaterialTheme.shapes.large,
-        ) {
-            FieldRows(form.fields, beside, locked, below)
+        Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+            form.fields.forEachIndexed { index, field ->
+                key(field) {
+                    Surface(
+                        color = color,
+                        shape = ListItemDefaults.segmentedShapes(index, form.fields.size).shape,
+                    ) {
+                        FieldBlock(field, beside, locked(field), below)
+                    }
+                }
+            }
         }
     }
 }
@@ -116,13 +127,16 @@ private fun FieldRows(
     Column {
         fields.forEachIndexed { index, field ->
             if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            key(field) {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                    FieldRow(field, beside, Modifier.locked(locked(field)))
-                    below(field)
-                }
-            }
+            key(field) { FieldBlock(field, beside, locked(field), below) }
         }
+    }
+}
+
+@Composable
+private fun FieldBlock(field: Field, beside: Boolean, locked: Boolean, below: @Composable (Field) -> Unit) {
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+        FieldRow(field, beside, Modifier.locked(locked))
+        below(field)
     }
 }
 
@@ -155,7 +169,7 @@ private fun FieldText(field: Field, modifier: Modifier = Modifier, hint: Boolean
             Text(
                 field.title,
                 style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.weight(1f, fill = false),
+                modifier = Modifier.weight(1f),
             )
             if (field.missing) {
                 Text(
@@ -169,13 +183,13 @@ private fun FieldText(field: Field, modifier: Modifier = Modifier, hint: Boolean
                 val label = stringResource(R.string.field_reset_named, field.title)
                 TextButton(
                     onClick = field::reset,
-                    contentPadding = PaddingValues(horizontal = 10.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp),
                     modifier = Modifier
-                        .padding(start = 4.dp)
+                        .padding(start = 8.dp)
                         .height(32.dp)
                         .semantics { contentDescription = label },
                 ) {
-                    Text(stringResource(R.string.field_reset), style = MaterialTheme.typography.labelMedium)
+                    Text(stringResource(R.string.field_reset), style = MaterialTheme.typography.labelLarge)
                 }
             }
         }
@@ -272,8 +286,7 @@ private fun Nested(modifier: Modifier, content: @Composable () -> Unit) {
     Surface(
         modifier = modifier,
         shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
         content = content,
     )
 }

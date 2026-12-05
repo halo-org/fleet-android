@@ -15,6 +15,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.TextFieldColors
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
@@ -27,6 +29,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -65,6 +68,8 @@ internal fun ChoiceField(field: Field, control: ChoiceControl, modifier: Modifie
             singleLine = true,
             isError = problem != null,
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
+            shape = FieldShape,
+            colors = fieldColors(),
             modifier = Modifier
                 .fillMaxWidth()
                 .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
@@ -143,6 +148,8 @@ internal fun TextControlField(field: Field, control: TextControl, modifier: Modi
         },
         isError = problem != null,
         trailingIcon = trailing,
+        shape = FieldShape,
+        colors = fieldColors(),
         textStyle = if (input == TextInput.Json) {
             MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
         } else {
@@ -209,9 +216,27 @@ internal fun PlainTextField(
         singleLine = true,
         isError = isError,
         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Next),
+        shape = FieldShape,
+        colors = fieldColors(),
         modifier = modifier,
     )
 }
+
+/** Fields read as inputs set into their tonal rows: filled lighter, with a quiet outline until focused. */
+@Composable
+private fun fieldColors(): TextFieldColors {
+    val colors = MaterialTheme.colorScheme
+    return OutlinedTextFieldDefaults.colors(
+        focusedContainerColor = colors.surfaceContainerLowest,
+        unfocusedContainerColor = colors.surfaceContainerLowest,
+        disabledContainerColor = colors.surfaceContainerLowest,
+        errorContainerColor = colors.surfaceContainerLowest,
+        unfocusedBorderColor = colors.outlineVariant,
+    )
+}
+
+private val FieldShape: Shape
+    @Composable get() = MaterialTheme.shapes.medium
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

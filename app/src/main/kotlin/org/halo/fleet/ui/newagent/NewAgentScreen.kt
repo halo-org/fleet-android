@@ -1,5 +1,6 @@
 package org.halo.fleet.ui.newagent
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -8,24 +9,30 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -135,10 +142,15 @@ fun NewAgentContent(
 private val WideMinWidth = 600.dp
 private val MaxContentWidth = 640.dp
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun PageBody(page: NewAgentPage, roleFocus: FocusRequester, onOpenPicker: () -> Unit, onRetry: () -> Unit) {
     when (page) {
-        NewAgentPage.Loading -> Notice(stringResource(R.string.roles_loading))
+        NewAgentPage.Loading -> {
+            LoadingIndicator()
+            Spacer(Modifier.height(12.dp))
+            Notice(stringResource(R.string.roles_loading))
+        }
         NewAgentPage.Failed -> {
             Notice(stringResource(R.string.roles_failed))
             TextButton(onClick = onRetry) { Text(stringResource(R.string.retry)) }
@@ -146,7 +158,7 @@ private fun PageBody(page: NewAgentPage, roleFocus: FocusRequester, onOpenPicker
         NewAgentPage.NoRoles -> Notice(stringResource(R.string.roles_none))
         is NewAgentPage.Ready -> {
             RoleButton(page.role, onOpenPicker, Modifier.focusRequester(roleFocus))
-            FieldList(page.form, Modifier.fillMaxWidth().padding(top = 20.dp))
+            FieldList(page.form, Modifier.fillMaxWidth().padding(top = 24.dp), color = MaterialTheme.colorScheme.surfaceContainer)
         }
     }
 }
@@ -161,34 +173,45 @@ private fun Notice(text: String) {
     )
 }
 
-/** The chosen role's title and description, which open the role chooser. */
+/**
+ * The chosen role's title, large, with a tonal chevron that says it can be
+ * changed, and its description below. The whole of it opens the role chooser.
+ */
 @Composable
 private fun RoleButton(role: RoleSummary, onClick: () -> Unit, modifier: Modifier) {
     val label = stringResource(R.string.change_role, role.label)
     Column(
         modifier
-            .clip(MaterialTheme.shapes.large)
+            .clip(MaterialTheme.shapes.extraLarge)
             .clickable(onClick = onClick)
             .clearAndSetSemantics {
                 contentDescription = label
                 this.role = Role.Button
             }
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 role.label,
-                style = MaterialTheme.typography.headlineSmall,
+                style = MaterialTheme.typography.headlineMedium,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.weight(1f, fill = false),
             )
-            Icon(
-                painterResource(R.drawable.ic_expand_more),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 4.dp),
-            )
+            Box(
+                Modifier
+                    .size(32.dp)
+                    .background(MaterialTheme.colorScheme.secondaryContainer, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_expand_more),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
         }
         role.description?.ifEmpty { null }?.let {
             Text(
@@ -196,9 +219,9 @@ private fun RoleButton(role: RoleSummary, onClick: () -> Unit, modifier: Modifie
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
-                maxLines = 2,
+                maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 4.dp).widthIn(max = 480.dp),
+                modifier = Modifier.widthIn(max = 480.dp),
             )
         }
     }

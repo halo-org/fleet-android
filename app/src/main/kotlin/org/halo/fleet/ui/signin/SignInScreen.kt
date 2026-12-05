@@ -23,7 +23,8 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
@@ -199,6 +200,7 @@ private fun TokenField(state: TextFieldState, problem: SignInProblem?, onSignIn:
     )
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun SignInButton(checking: Boolean, onSignIn: () -> Unit) {
     Button(
@@ -209,8 +211,8 @@ private fun SignInButton(checking: Boolean, onSignIn: () -> Unit) {
             .heightIn(min = 48.dp),
     ) {
         if (checking) {
-            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = LocalContentColor.current)
-            Spacer(Modifier.width(12.dp))
+            LoadingIndicator(Modifier.size(24.dp), color = LocalContentColor.current)
+            Spacer(Modifier.width(8.dp))
             Text(stringResource(R.string.signing_in))
         } else {
             Text(stringResource(R.string.sign_in))

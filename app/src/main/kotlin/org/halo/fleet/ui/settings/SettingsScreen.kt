@@ -10,9 +10,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -34,10 +36,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
@@ -168,7 +170,7 @@ private fun LazyListScope.notificationRows(state: NotificationState, actions: Se
                 toggleableState = ToggleableState(on)
                 if (state.busy) stateDescription = busyText
             },
-            leadingContent = { Icon(painterResource(R.drawable.ic_notifications), contentDescription = null) },
+            leadingContent = { LeadingIcon(R.drawable.ic_notifications) },
             supportingContent = { Text(stringResource(R.string.notifications_hint)) },
             trailingContent = { Switch(checked = on, onCheckedChange = null, enabled = enabled) },
         ) {
@@ -232,9 +234,8 @@ private fun SettingRow(
     live: Boolean = false,
     onClick: (() -> Unit)? = null,
 ) {
-    val color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
     val modifier = if (live) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier
-    val leading: @Composable () -> Unit = { Icon(painterResource(icon), contentDescription = null, tint = color) }
+    val leading: @Composable () -> Unit = { LeadingIcon(icon, error) }
     val supportingText: (@Composable () -> Unit)? = supporting?.let { { Text(it) } }
     val shapes = ListItemDefaults.segmentedShapes(index, count)
     if (onClick == null) {
@@ -251,6 +252,22 @@ private fun SettingRow(
             supportingContent = supportingText,
         ) {
             Text(headline)
+        }
+    }
+}
+
+/** A row's icon in a tonal circle, or an error's in the error colors. */
+@Composable
+private fun LeadingIcon(icon: Int, error: Boolean = false) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        shape = CircleShape,
+        color = if (error) colors.errorContainer else colors.secondaryContainer,
+        contentColor = if (error) colors.onErrorContainer else colors.onSecondaryContainer,
+        modifier = Modifier.size(40.dp),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(20.dp))
         }
     }
 }
