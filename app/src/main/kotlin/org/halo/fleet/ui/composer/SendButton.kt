@@ -39,6 +39,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isShiftPressed
@@ -51,6 +52,7 @@ import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -127,11 +129,15 @@ fun SendButton(
         },
         MaterialTheme.motionScheme.defaultEffectsSpec(),
     )
-    val content = when {
-        !action.enabled && !interrupt -> colors.onSurface.copy(alpha = 0.38f)
-        interrupt -> colors.onSecondaryContainer
-        else -> colors.onPrimary
-    }
+    val content by animateColorAsState(
+        when {
+            !action.enabled && !interrupt -> colors.onSurface.copy(alpha = 0.38f)
+            interrupt -> colors.onSecondaryContainer
+            else -> colors.onPrimary
+        },
+        MaterialTheme.motionScheme.defaultEffectsSpec(),
+    )
+    val haptics = LocalHapticFeedback.current
     // Round at rest, squarer while pressed, and a rounded square to stop.
     val corner by animateIntAsState(
         when {
@@ -203,7 +209,14 @@ fun SendButton(
                     } else {
                         null
                     },
-                    onClick = { if (interrupt) onInterrupt() else send(null) },
+                    onClick = {
+                        if (interrupt) {
+                            onInterrupt()
+                        } else {
+                            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                            send(null)
+                        }
+                    },
                 )
                 .onKeyEvent { event ->
                     val opens = event.type == KeyEventType.KeyDown &&

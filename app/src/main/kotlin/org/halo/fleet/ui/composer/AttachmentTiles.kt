@@ -45,6 +45,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.halo.fleet.R
+import org.halo.fleet.ui.itemMotion
 import org.halo.fleet.ui.conversation.BlobImages
 
 /**
@@ -65,8 +66,8 @@ fun AttachmentTiles(
     val failures = attachments.mapNotNull { (it.status as? AttachmentStatus.Failed)?.message }.distinct()
     Column(modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
         LazyRow(contentPadding = PaddingValues(start = 12.dp, end = 4.dp)) {
-            items(attachments, key = { it.key }) { attachment ->
-                AttachmentTile(attachment, images, enabled, onRetry, onRemove, Modifier.animateItem())
+            items(attachments, key = { it.key }, contentType = { "attachment" }) { attachment ->
+                AttachmentTile(attachment, images, enabled, onRetry, onRemove, Modifier.itemMotion(this))
             }
         }
         if (failures.isNotEmpty()) {

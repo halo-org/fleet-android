@@ -1,5 +1,7 @@
 package org.halo.fleet.ui.agents
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.unit.Density
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -68,6 +70,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import org.halo.fleet.R
+import org.halo.fleet.ui.itemMotion
 import org.halo.fleet.ui.EmptyState
 import org.halo.fleet.ui.connection.ConnectionPill
 import org.halo.fleet.ui.connection.ConnectionPillState
@@ -178,8 +181,13 @@ fun AgentListPane(
     }
 }
 
+/**
+ * The list's rows. Each row is keyed and gets the same arguments while its
+ * agent is unchanged, so a live update recomposes only the rows it changes.
+ * [rowContent] draws each row, and is only replaced by tests.
+ */
 @Composable
-private fun AgentLazyList(
+internal fun AgentLazyList(
     content: AgentListContent,
     openAgent: String?,
     returnTo: String?,
@@ -189,6 +197,9 @@ private fun AgentLazyList(
     onLoadSettled: () -> Unit,
     onAgentActions: ((String) -> Unit)?,
     onFocusedRowLeft: (Section) -> Unit,
+    // It captures nothing: a composable lambda that did would recompose every row whenever the list does.
+    rowContent: @Composable (row: AgentRowModel, selected: Boolean, onClick: () -> Unit, modifier: Modifier, onLongClick: (() -> Unit)?) -> Unit =
+        { row, selected, onClick, modifier, onLongClick -> AgentRow(row, selected, onClick, modifier, onLongClick) },
 ) {
     // The row with keyboard focus. It stays known when the row leaves, to send focus after it.
     var focusedRow by remember { mutableStateOf<String?>(null) }
@@ -228,43 +239,33 @@ private fun AgentLazyList(
         contentPadding = PaddingValues(top = LIST_TOP, bottom = bottom),
     ) {
         if (content.pinned.isNotEmpty()) {
-            item(key = PINNED_HEADING, contentType = PINNED_HEADING) { PinnedHeading(Modifier.animateItem()) }
+            item(key = PINNED_HEADING, contentType = PINNED_HEADING) { PinnedHeading(Modifier.itemMotion(this)) }
         }
         items(content.pinned, key = { it.id }, contentType = { AGENT }) { row ->
-            AgentRow(
-                row,
-                selected = row.id == openAgent,
-                onClick = { onOpenAgent(row.id) },
-                modifier = Modifier.animateItem().then(rowModifier(row.id)),
-                onLongClick = onAgentActions?.let { { it(row.id) } },
-            )
+            val tracking = remember(row.id, returnTo) { rowModifier(row.id) }
+            rowContent(row, row.id == openAgent, { onOpenAgent(row.id) }, Modifier.itemMotion(this).then(tracking), onAgentActions?.let { { it(row.id) } })
         }
         if (content.pinned.isNotEmpty()) {
-            item(key = PINNED_GAP, contentType = PINNED_GAP) { Spacer(Modifier.animateItem().height(12.dp)) }
+            item(key = PINNED_GAP, contentType = PINNED_GAP) { Spacer(Modifier.itemMotion(this).height(12.dp)) }
         }
         items(content.agents, key = { it.id }, contentType = { AGENT }) { row ->
-            AgentRow(
-                row,
-                selected = row.id == openAgent,
-                onClick = { onOpenAgent(row.id) },
-                modifier = Modifier.animateItem().then(rowModifier(row.id)),
-                onLongClick = onAgentActions?.let { { it(row.id) } },
-            )
+            val tracking = remember(row.id, returnTo) { rowModifier(row.id) }
+            rowContent(row, row.id == openAgent, { onOpenAgent(row.id) }, Modifier.itemMotion(this).then(tracking), onAgentActions?.let { { it(row.id) } })
         }
         content.empty?.let { empty ->
             item(key = EMPTY, contentType = EMPTY) {
                 // Below pins it is a line; on its own it sits in the middle of the list.
                 if (content.pinned.isEmpty()) {
-                    EmptyState(empty.icon, stringResource(empty.text), Modifier.animateItem().fillParentMaxHeight(EMPTY_HEIGHT))
+                    EmptyState(empty.icon, stringResource(empty.text), Modifier.itemMotion(this).fillParentMaxHeight(EMPTY_HEIGHT))
                 } else {
-                    EmptyLine(empty, Modifier.animateItem())
+                    EmptyLine(empty, Modifier.itemMotion(this))
                 }
             }
         }
         if (content.settledFailed) {
             item(key = SETTLED_FAILED, contentType = SETTLED_FAILED) {
                 Row(
-                    Modifier.animateItem().fillMaxWidth().padding(start = 24.dp, end = 12.dp),
+                    Modifier.itemMotion(this).fillMaxWidth().padding(start = 24.dp, end = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -279,7 +280,7 @@ private fun AgentLazyList(
         }
         if (content.loadMore) {
             item(key = LOAD_MORE, contentType = LOAD_MORE) {
-                Box(Modifier.animateItem().fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.itemMotion(this).fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
                     FilledTonalButton(onClick = onLoadSettled, enabled = !content.loadingMore) {
                         Text(stringResource(R.string.load_more))
                     }
@@ -396,7 +397,10 @@ private fun SectionToolbar(
                 }
                 if (iconsOnly || stacked) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        BadgedBox(badge = { badge() }) {
+                        // A count over a small icon stays small with large text, so that it does not hide the icon.
+                        val density = LocalDensity.current
+                        val badgeDensity = Density(density.density, minOf(density.fontScale, BADGE_TEXT_SCALE))
+                        BadgedBox(badge = { CompositionLocalProvider(LocalDensity provides badgeDensity) { badge() } }) {
                             Icon(
                                 painterResource(choice.icon),
                                 contentDescription = if (iconsOnly) stringResource(choice.label) else null,
@@ -478,3 +482,5 @@ private const val PINNED_GAP = "pinned-gap"
 private const val EMPTY = "empty"
 private const val SETTLED_FAILED = "settled-failed"
 private const val LOAD_MORE = "load-more"
+
+private const val BADGE_TEXT_SCALE = 1.3f

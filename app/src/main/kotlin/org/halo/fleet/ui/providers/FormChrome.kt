@@ -1,5 +1,7 @@
 package org.halo.fleet.ui.providers
 
+import org.halo.fleet.ui.toggled
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
@@ -179,11 +181,15 @@ fun FollowFocus(request: FocusRequest?) {
 /** A checkbox with its label, the whole row toggling it. */
 @Composable
 fun CheckRow(text: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    val haptics = LocalHapticFeedback.current
     Row(
         modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .toggleable(checked, enabled = enabled, role = Role.Checkbox, onValueChange = onCheckedChange),
+            .toggleable(checked, enabled = enabled, role = Role.Checkbox) {
+                haptics.toggled(it)
+                onCheckedChange(it)
+            },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Checkbox(checked = checked, onCheckedChange = null, enabled = enabled)

@@ -1,5 +1,7 @@
 package org.halo.fleet.ui.settings
 
+import org.halo.fleet.ui.toggled
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -161,8 +163,12 @@ private fun LazyListScope.notificationRows(state: NotificationState, actions: Se
         val busyText = stringResource(R.string.notifications_updating)
         val enabled = !state.busy && status != NotificationStatus.Blocked
         // A switch row, untinted when on, as in system settings.
+        val haptics = LocalHapticFeedback.current
         SegmentedListItem(
-            onClick = { actions.onNotificationsChange(!on) },
+            onClick = {
+                haptics.toggled(!on)
+                actions.onNotificationsChange(!on)
+            },
             shapes = ListItemDefaults.segmentedShapes(0, count),
             enabled = enabled,
             modifier = Modifier.semantics {

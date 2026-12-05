@@ -7,10 +7,12 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.content.MediaType
@@ -174,9 +176,16 @@ fun ComposerBar(
                 .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()),
         ) {
             Column {
-                if (draft.images.isNotEmpty()) {
+                // The row fades as the composer's size follows it, and keeps its last tiles while it goes.
+                var tiles by remember { mutableStateOf(draft.images) }
+                if (draft.images.isNotEmpty()) tiles = draft.images
+                AnimatedVisibility(
+                    visible = draft.images.isNotEmpty(),
+                    enter = fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
+                    exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
+                ) {
                     AttachmentTiles(
-                        draft.images,
+                        tiles,
                         images,
                         enabled = attachEnabled,
                         onRetry = onRetry,
@@ -236,14 +245,20 @@ fun ComposerBar(
                         onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                         enabled = attachEnabled,
                         shapes = IconButtonDefaults.shapes(),
+                        colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
                     ) {
                         Icon(painterResource(R.drawable.ic_add_photo), contentDescription = stringResource(R.string.attach_images))
                     }
                     Box(Modifier.weight(1f)) { if (role != null) RoleChip(role, onOpenRole) }
                     AnimatedVisibility(
                         visible = choose,
-                        enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) + scaleIn(MaterialTheme.motionScheme.fastSpatialSpec()),
-                        exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) + scaleOut(MaterialTheme.motionScheme.fastSpatialSpec()),
+                        // It makes its own room beside send, rather than pushing in.
+                        enter = expandHorizontally(MaterialTheme.motionScheme.defaultSpatialSpec(), expandFrom = Alignment.End) +
+                            fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) +
+                            scaleIn(MaterialTheme.motionScheme.fastSpatialSpec()),
+                        exit = shrinkHorizontally(MaterialTheme.motionScheme.fastSpatialSpec(), shrinkTowards = Alignment.End) +
+                            fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) +
+                            scaleOut(MaterialTheme.motionScheme.fastSpatialSpec()),
                     ) {
                         FilledTonalIconButton(
                             onClick = { send(Delivery.Queue) },

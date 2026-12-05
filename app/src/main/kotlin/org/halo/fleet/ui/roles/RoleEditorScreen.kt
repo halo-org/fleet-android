@@ -1,5 +1,7 @@
 package org.halo.fleet.ui.roles
 
+import org.halo.fleet.ui.toggled
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -307,10 +309,14 @@ private fun RestoredNotice(onDiscard: () -> Unit) {
 
 @Composable
 private fun HiddenSwitch(hidden: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+    val haptics = LocalHapticFeedback.current
     Row(
         Modifier
             .fillMaxWidth()
-            .toggleable(hidden, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+            .toggleable(hidden, enabled = enabled, role = Role.Switch) {
+                haptics.toggled(it)
+                onChange(it)
+            }
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

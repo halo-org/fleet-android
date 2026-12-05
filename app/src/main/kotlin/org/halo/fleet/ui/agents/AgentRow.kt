@@ -1,5 +1,6 @@
 package org.halo.fleet.ui.agents
 
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.animation.core.InfiniteRepeatableSpec
 import androidx.compose.animation.core.EaseInOut
 import androidx.compose.animation.core.RepeatMode
@@ -78,18 +79,20 @@ fun AgentRow(
         verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
     ) {
         val supporting = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Large text wraps the title once rather than cutting most of it off.
+        val titleLines = if (LocalDensity.current.fontScale > LARGE_TEXT) 2 else 1
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(
                 row.title,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).alignByBaseline(),
                 style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
+                maxLines = titleLines,
                 overflow = TextOverflow.Ellipsis,
             )
             val full = fullDateTime(row.time)
             Text(
                 relativeTimeText(row.time),
-                modifier = Modifier.clearAndSetSemantics { contentDescription = full },
+                modifier = Modifier.alignByBaseline().clearAndSetSemantics { contentDescription = full },
                 style = MaterialTheme.typography.labelMedium,
                 color = supporting,
                 maxLines = 1,
@@ -148,3 +151,4 @@ private fun StateDot(row: AgentRowModel) {
 }
 
 private const val PULSE_MILLIS = 1600
+private const val LARGE_TEXT = 1.3f

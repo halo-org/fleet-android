@@ -1,5 +1,6 @@
 package org.halo.fleet.ui.newagent
 
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -219,7 +220,8 @@ private fun RoleButton(role: RoleSummary, onClick: () -> Unit, modifier: Modifie
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
-                maxLines = 3,
+                // Large text gets more lines, so the description says as much.
+                maxLines = if (LocalDensity.current.fontScale > 1.3f) 6 else 3,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.widthIn(max = 480.dp),
             )

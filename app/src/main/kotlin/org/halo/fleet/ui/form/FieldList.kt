@@ -1,5 +1,7 @@
 package org.halo.fleet.ui.form
 
+import org.halo.fleet.ui.toggled
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -233,10 +235,14 @@ private fun FieldProblem(field: Field) {
 /** A switch on the right of its row. The whole row toggles it. */
 @Composable
 private fun ToggleRow(field: Field, control: ToggleControl) {
+    val haptics = LocalHapticFeedback.current
     Row(
         Modifier
             .focusRequester(field.focus)
-            .toggleable(control.checked, role = Role.Switch, onValueChange = control::toggle),
+            .toggleable(control.checked, role = Role.Switch) {
+                haptics.toggled(it)
+                control.toggle(it)
+            },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         FieldText(field, Modifier.weight(1f).padding(end = 16.dp), hint = true)
