@@ -3,9 +3,6 @@ package org.halo.fleet.ui.providers
 import org.halo.fleet.ui.toggled
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +27,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -46,7 +44,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -54,7 +51,6 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.halo.fleet.R
@@ -86,8 +82,11 @@ fun FormScaffold(
     var askingDiscard by rememberSaveable { mutableStateOf(false) }
     BackHandler(enabled = changed) { askingDiscard = true }
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    // Rows stand out from a container behind them, as in Settings.
+    val background = MaterialTheme.colorScheme.surfaceContainer
     Scaffold(
         modifier = modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
+        containerColor = background,
         topBar = {
             TopAppBar(
                 title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -106,6 +105,7 @@ fun FormScaffold(
                         ) { Text(action) }
                     }
                 },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = background, scrolledContainerColor = background),
                 scrollBehavior = scrollBehavior,
             )
         },
@@ -121,10 +121,9 @@ fun FormScaffold(
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState())
                         .imePadding()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                        .padding(bottom = 24.dp)
-                        .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
                     content = content,
                 )
             }
@@ -158,7 +157,7 @@ fun FormStatus(missing: String?, load: ListsLoad, onRetry: () -> Unit) {
 
 /** What the last step came to, kept in view above the keyboard. */
 @Composable
-private fun ErrorBar(message: String) {
+fun ErrorBar(message: String) {
     Surface(color = MaterialTheme.colorScheme.errorContainer, contentColor = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.fillMaxWidth()) {
         Row(
             Modifier
@@ -200,23 +199,5 @@ fun CheckRow(text: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit,
     ) {
         Checkbox(checked = checked, onCheckedChange = null, enabled = enabled)
         Text(text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 12.dp))
-    }
-}
-
-/** A row that shows or hides what follows it, with a chevron that turns. */
-@Composable
-fun Disclosure(text: String, open: Boolean, onToggle: (Boolean) -> Unit, modifier: Modifier = Modifier) {
-    val turn by animateFloatAsState(if (open) 180f else 0f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "chevron")
-    val state = stringResource(if (open) R.string.row_expanded else R.string.row_collapsed)
-    Row(
-        modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clickable(role = Role.Button) { onToggle(!open) }
-            .semantics { stateDescription = state },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-        Icon(painterResource(R.drawable.ic_expand_more), contentDescription = null, modifier = Modifier.rotate(turn))
     }
 }

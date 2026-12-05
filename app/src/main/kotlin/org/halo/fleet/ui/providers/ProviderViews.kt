@@ -15,7 +15,6 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemShapes
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -29,6 +28,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -46,33 +46,34 @@ import org.halo.fleet.ui.DeleteButton
 import org.halo.fleet.ui.trace.monospace
 
 /**
- * A provider in a list: its name and status line, led by a mark of the
- * attention it needs. The whole row opens its page.
+ * A provider in a list: its name, and in a line the [kind] of provider it
+ * is and its state, led by a quiet mark of the attention it needs. Only a
+ * failure is in the error color. The whole row opens its page.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ProviderRow(
     provider: ProviderRecord,
+    kind: String?,
     connections: List<Connection>,
     shapes: ListItemShapes,
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val status = providerStatus(provider, connections)
+    val line = listOfNotNull(kind, status.text.ifEmpty { null }).joinToString(" · ")
     SegmentedListItem(
         onClick = onOpen,
         shapes = shapes,
         modifier = modifier,
         leadingContent = { StatusMark(status.attention) },
-        supportingContent = status.text.takeIf { it.isNotEmpty() }?.let {
+        supportingContent = line.ifEmpty { null }?.let {
             {
                 Text(
                     it,
-                    color = when (status.attention) {
-                        Attention.Failed -> MaterialTheme.colorScheme.error
-                        Attention.SignIn -> MaterialTheme.colorScheme.tertiary
-                        null -> Color.Unspecified
-                    },
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    color = if (status.attention == Attention.Failed) MaterialTheme.colorScheme.error else Color.Unspecified,
                 )
             }
         },
@@ -81,14 +82,18 @@ fun ProviderRow(
     }
 }
 
-/** A round mark of what a provider needs: a fix, a sign-in, or nothing. Its status line says it in words. */
+/**
+ * A quiet round mark of what a provider or plugin needs: a fix, a sign-in,
+ * or nothing. Only a failure takes the error color. Its line says it in
+ * words.
+ */
 @Composable
 fun StatusMark(attention: Attention?, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
     val (container, content, icon) = when (attention) {
         Attention.Failed -> Triple(colors.errorContainer, colors.onErrorContainer, R.drawable.ic_error)
-        Attention.SignIn -> Triple(colors.tertiaryContainer, colors.onTertiaryContainer, R.drawable.ic_key)
-        null -> Triple(colors.secondaryContainer, colors.onSecondaryContainer, R.drawable.ic_extension)
+        Attention.SignIn -> Triple(colors.secondaryContainer, colors.onSecondaryContainer, R.drawable.ic_key)
+        null -> Triple(colors.surfaceContainerHighest, colors.onSurfaceVariant, R.drawable.ic_extension)
     }
     Surface(shape = CircleShape, color = container, contentColor = content, modifier = modifier.size(40.dp)) {
         Box(contentAlignment = Alignment.Center) {
@@ -197,7 +202,7 @@ fun Note(text: String, modifier: Modifier = Modifier) {
     Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier)
 }
 
-/** Content in a rounded container of its own, as a section's single block. Forms use [FormCardColor]. */
+/** Content in a rounded container of its own, as a section's single block. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SectionCard(
@@ -215,21 +220,16 @@ fun SectionCard(
     }
 }
 
-/** The color of a card in a form, as the form's fields have. */
-val FormCardColor: Color @Composable get() = MaterialTheme.colorScheme.surfaceContainerLow
-
-/** A button that deletes or removes, in the error color. */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+/** A page's last action, which deletes or removes: quiet, in the error color, and confirmed first. */
 @Composable
-fun DangerButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    OutlinedButton(
+fun QuietDeleteButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    TextButton(
         onClick = onClick,
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-        shapes = ButtonDefaults.shapes(),
+        enabled = enabled,
+        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
         modifier = modifier,
     ) {
-        Icon(painterResource(R.drawable.ic_delete), contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
-        Text(text, modifier = Modifier.padding(start = ButtonDefaults.IconSpacing))
+        Text(text)
     }
 }
 

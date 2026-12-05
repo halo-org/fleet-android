@@ -39,9 +39,12 @@ sealed interface Destination : NavKey {
     @Serializable
     data class EditProvider(val name: String) : Destination
 
-    /** The form that adds a provider, of the [plugin] when one is given. */
+    /** Adding a provider: what to add when [plugin] is null, and then the form for a provider of [plugin]. */
     @Serializable
     data class NewProvider(val plugin: String? = null) : Destination
+
+    @Serializable
+    data object Plugins : Destination
 
     @Serializable
     data class Plugin(val name: String) : Destination

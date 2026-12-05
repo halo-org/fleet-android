@@ -2,20 +2,6 @@ package org.halo.fleet.ui.form
 
 import android.text.format.DateFormat
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.wrapContentHeight
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.ListItemDefaults
-import androidx.compose.material3.ListItemShapes
-import androidx.compose.material3.Surface
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -39,9 +25,9 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.focus.focusRequester
@@ -234,51 +220,6 @@ internal fun PlainTextField(
         colors = fieldColors(),
         modifier = modifier,
     )
-}
-
-/**
- * A text field of a form's own, outside any schema, as a row like a
- * [FieldList]'s: its [title] and [description] above the input. Rows a
- * [ListItemDefaults.SegmentedGap] apart with [shapes] for their places
- * read as one group.
- */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-fun TextFieldRow(
-    title: String,
-    description: String,
-    value: String,
-    onValueChange: (String) -> Unit,
-    keyboardOptions: KeyboardOptions,
-    shapes: ListItemShapes,
-    focusRequester: FocusRequester,
-    placeholder: String? = null,
-    color: Color = MaterialTheme.colorScheme.surfaceContainerLow,
-) {
-    Surface(color = color, shape = shapes.shape, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-            Text(
-                title,
-                style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.heightIn(min = 32.dp).wrapContentHeight(Alignment.CenterVertically),
-            )
-            Text(description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                value = value,
-                onValueChange = onValueChange,
-                placeholder = placeholder?.let { { Text(it) } },
-                singleLine = true,
-                keyboardOptions = keyboardOptions,
-                shape = FieldShape,
-                colors = fieldColors(),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .focusRequester(focusRequester)
-                    .semantics { contentDescription = title },
-            )
-        }
-    }
 }
 
 /** Fields read as inputs set into their tonal rows: filled lighter, with a quiet outline until focused. */

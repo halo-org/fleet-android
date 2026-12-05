@@ -179,7 +179,7 @@ class RegistryPageModel(private val registry: ProviderRegistry, provider: String
                 return@launch
             }
             this@RegistryPageModel.removal = null
-            exit = ProviderExit.Leave(Destination.Providers)
+            exit = ProviderExit.Leave(if (removal.plugin) Destination.Plugins else Destination.Providers)
         }
     }
 
@@ -307,7 +307,7 @@ class PluginFormModel(private val registry: ProviderRegistry, private val name: 
 
     private var cleared = false
 
-    val opener: Destination = name?.let { Destination.Plugin(it) } ?: Destination.Providers
+    val opener: Destination = name?.let { Destination.Plugin(it) } ?: Destination.Plugins
 
     fun draw(lists: RegistryLists) {
         val form = form
@@ -357,7 +357,7 @@ class PluginFormModel(private val registry: ProviderRegistry, private val name: 
         val plugin = lists.plugins?.find { it.name == name }
         when {
             plugin?.installed == true -> this.form = PluginForm(plugin, message)
-            lists.managed -> exit = ProviderExit.Leave(Destination.Providers, "$name was removed elsewhere.")
+            lists.managed -> exit = ProviderExit.Leave(Destination.Plugins, "$name was removed elsewhere.")
             else -> exit = ProviderExit.Leave(Destination.Plugin(name), message)
         }
     }
@@ -373,7 +373,7 @@ class PluginFormModel(private val registry: ProviderRegistry, private val name: 
     }
 }
 
-private const val UNMANAGED = "This Fleet can’t change plugins or providers."
+internal const val UNMANAGED = "This Fleet can’t change plugins or providers."
 
 // A review moves the submit button to a write, so a second tap meant for the first step must not reach it.
 private const val ARM_MILLIS = 600L

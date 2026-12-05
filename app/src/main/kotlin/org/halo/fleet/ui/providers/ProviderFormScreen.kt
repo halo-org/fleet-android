@@ -1,22 +1,29 @@
 package org.halo.fleet.ui.providers
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenu
-import androidx.compose.material3.ExposedDropdownMenuAnchorType
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -24,10 +31,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.error
-import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -36,16 +43,26 @@ import org.halo.fleet.R
 import org.halo.fleet.providers.AccessReview
 import org.halo.fleet.providers.ChoiceFields
 import org.halo.fleet.providers.ConfigForm
+import org.halo.fleet.providers.MountField
 import org.halo.fleet.providers.ProviderForm
 import org.halo.fleet.providers.accessLines
-import org.halo.fleet.ui.form.FieldList
+import org.halo.fleet.ui.form.FactRow
+import org.halo.fleet.ui.form.FieldSettingRows
+import org.halo.fleet.ui.form.FocusedPage
+import org.halo.fleet.ui.form.SavedSecrets
+import org.halo.fleet.ui.form.SummaryRow
+import org.halo.fleet.ui.form.TextEditorPage
+import org.halo.fleet.ui.form.TextValueDialog
 import org.halo.fleet.ui.form.locked
+import org.halo.fleet.ui.roles.SectionHeading
 import org.halo.fleet.ui.trace.monospace
 
 /**
- * The form that adds or edits a provider: its name when new, its plugin,
- * its config as the plugin's schema lays it out, and once reviewed, the
- * access it will be granted. The top app bar's action reviews, then saves.
+ * The form that adds or edits a provider, in two steps. First its name
+ * when new, its plugin, and its configuration as rows from the plugin's
+ * schema, required settings first; **Review access** asks Fleet what the
+ * configuration needs. Then the review, over the form, shows the access to
+ * grant and the choices it needs, with **Create** or **Save**.
  */
 @Composable
 fun ProviderFormScreen(
@@ -59,25 +76,15 @@ fun ProviderFormScreen(
     modifier: Modifier = Modifier,
 ) {
     val reviewed = form?.reviewed
-    val action = form?.let {
-        stringResource(
-            when {
-                it.busy && reviewed != null -> R.string.saving
-                it.busy -> R.string.checking
-                reviewed == null -> R.string.review_access
-                it.editing -> R.string.save
-                else -> R.string.create
-            },
-        )
-    }
+    val reviewing = form != null && form.reviewing && reviewed != null
     FormScaffold(
         title = title,
-        action = action,
+        action = form?.let { stringResource(if (it.busy && reviewed == null) R.string.checking else R.string.review_access) },
         actionEnabled = form?.canSubmit == true,
-        onAction = onSubmit,
+        onAction = { if (reviewed != null) form.reviewing = true else onSubmit() },
         changed = form?.changed == true,
         onClose = onClose,
-        error = form?.error ?: load.alert,
+        error = if (reviewing) null else form?.error ?: load.alert,
         modifier = modifier,
         status = if (form == null) {
             { FormStatus(missing, load, onRetry) }
@@ -87,27 +94,50 @@ fun ProviderFormScreen(
     ) {
         if (form == null) return@FormScaffold
         FollowFocus(form.focusRequest)
-        Column(Modifier.locked(form.disabled), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            if (!form.editing) NameField(form.name, form::rename, Modifier.focusRequester(form.nameFocus))
-            PluginField(form)
-            form.config?.let { ConfigFields(it) }
-            reviewed?.let { Review(it) }
-        }
+        ProviderFields(form)
+    }
+    if (form != null && reviewed != null && form.reviewing) {
+        ReviewPage(form, reviewed, error = form.error ?: load.alert, onSave = onSubmit, onBack = { form.reviewing = false })
     }
 }
 
-/** A name for something new, which cannot be changed later. */
+/** The provider's name when new and its plugin, then its configuration, required settings first. */
 @Composable
-fun NameField(name: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
-    OutlinedTextField(
-        value = name,
-        onValueChange = onChange,
-        label = { Text(stringResource(R.string.form_name)) },
-        supportingText = { Text(stringResource(R.string.form_name_help)) },
-        singleLine = true,
-        keyboardOptions = NameKeyboard,
-        modifier = modifier.fillMaxWidth(),
-    )
+private fun ColumnScope.ProviderFields(form: ProviderForm) {
+    var naming by rememberSaveable { mutableStateOf(false) }
+    val enabled = !form.busy && !form.disabled
+    Column(Modifier.locked(form.disabled), verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+        val count = if (form.editing) 1 else 2
+        if (!form.editing) {
+            SummaryRow(
+                label = stringResource(R.string.form_name),
+                summary = form.name.ifBlank { stringResource(R.string.field_required) },
+                index = 0,
+                count = count,
+                onClick = { naming = true },
+                enabled = enabled,
+                modifier = Modifier.padding(top = 8.dp).focusRequester(form.nameFocus),
+            )
+        }
+        FactRow(
+            label = stringResource(R.string.provider_plugin),
+            value = form.plugin,
+            index = count - 1,
+            count = count,
+            modifier = if (form.editing) Modifier.padding(top = 8.dp) else Modifier,
+        )
+        form.config?.let { ConfigRows(it, enabled) }
+    }
+    if (naming) {
+        TextValueDialog(
+            title = stringResource(R.string.form_name),
+            value = form.name,
+            onConfirm = form::rename,
+            onDismiss = { naming = false },
+            help = stringResource(R.string.form_name_help),
+            keyboardOptions = NameKeyboard,
+        )
+    }
 }
 
 /** A name's keyboard: plain letters, as typed. */
@@ -117,149 +147,218 @@ val NameKeyboard = KeyboardOptions(
     keyboardType = KeyboardType.Ascii,
 )
 
-/** The plugin: fixed when editing, and chosen among the loaded plugins when adding. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** The config's settings: required ones, then the rest under **Optional**. Saved secrets can be kept, replaced or removed. */
 @Composable
-private fun PluginField(form: ProviderForm) {
-    val label = stringResource(R.string.provider_plugin)
-    if (form.editing) {
-        SectionCard(color = FormCardColor) { Labeled(label) { Text(form.plugin, style = MaterialTheme.typography.bodyLarge) } }
-        return
-    }
-    if (form.available.isEmpty()) {
-        Note(stringResource(R.string.no_plugins_loaded))
-        return
-    }
-    var expanded by rememberSaveable { mutableStateOf(false) }
-    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
-        OutlinedTextField(
-            value = form.plugin,
-            onValueChange = {},
-            readOnly = true,
-            singleLine = true,
-            label = { Text(label) },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
-            modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
+private fun ConfigRows(config: ConfigForm, enabled: Boolean) {
+    val form = config.form
+    val (required, optional) = remember(form) { form.fields.partition { it.required } }
+    val secrets = remember(config) { SavedSecrets(config.removable, config::isRemoved, config::remove) }
+    if (config.unreadable) {
+        Text(
+            stringResource(R.string.config_unreadable),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp),
         )
-        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            for (plugin in form.available) {
-                DropdownMenuItem(
-                    text = { Text(plugin) },
-                    onClick = {
-                        form.choosePlugin(plugin)
-                        expanded = false
-                    },
-                    contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding,
-                )
-            }
-        }
     }
-}
-
-/** The config's fields, with **Remove saved value** beside each saved secret. */
-@Composable
-private fun ConfigFields(config: ConfigForm) {
-    if (config.unreadable) Note(stringResource(R.string.config_unreadable))
-    FieldList(
-        config.form,
-        Modifier.fillMaxWidth(),
-        locked = { config.isRemoved(it.name) },
-        below = { field ->
-            if (field.name in config.removable) {
-                val label = stringResource(R.string.remove_saved_value_of, field.title)
-                CheckRow(
-                    stringResource(R.string.remove_saved_value),
-                    checked = config.isRemoved(field.name),
-                    onCheckedChange = { config.remove(field.name, it) },
-                    modifier = Modifier.semantics { contentDescription = label },
-                )
-            }
-        },
-    )
+    if (form.fields.isEmpty()) return
+    val split = required.isNotEmpty() && optional.isNotEmpty()
+    SectionHeading(stringResource(R.string.provider_section_configuration))
+    FieldSettingRows(form, Modifier.fillMaxWidth(), fields = if (split) required else form.fields, enabled = enabled, secrets = secrets)
+    if (split) {
+        SectionHeading(stringResource(R.string.config_optional))
+        FieldSettingRows(form, Modifier.fillMaxWidth(), fields = optional, enabled = enabled, secrets = secrets)
+    }
 }
 
 /**
- * The access a provider will be granted, in plain words, with what it adds
- * and removes when editing, the directories and workspace providers to
- * choose, and the exact capabilities as JSON.
+ * The access review over the form: what the provider will be granted, in
+ * plain words with high-risk lines marked, what that changes when editing,
+ * and a row for each choice it needs, which opens its editor. **Edit as
+ * JSON** in the overflow menu edits the exact grant. Back returns to the
+ * form, which keeps the review until something in it changes.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun Review(review: AccessReview) {
-    val bring = remember { BringIntoViewRequester() }
-    LaunchedEffect(review) { bring.bringIntoView() }
-    FollowFocus(review.focusRequest)
-    LaunchedEffect(review.focusRequest) {
-        if (review.focusRequest != null) bring.bringIntoView()
-    }
-    Column(Modifier.bringIntoViewRequester(bring), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(
-            stringResource(R.string.provider_section_access),
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.semantics { heading() },
-        )
-        if (review.requirements == null) Note(stringResource(R.string.access_unknown_needs))
-        review.capabilities?.let { capabilities ->
-            SectionCard(color = FormCardColor) {
-                AccessLines(accessLines(capabilities), stringResource(R.string.no_access_period))
-                review.changes?.let {
-                    AccessChangeList(
-                        it,
-                        stringResource(R.string.access_unchanged),
-                        stringResource(R.string.access_added) to stringResource(R.string.access_removed),
-                    )
-                }
+private fun ReviewPage(form: ProviderForm, review: AccessReview, error: String?, onSave: () -> Unit, onBack: () -> Unit) {
+    FocusedPage(
+        title = stringResource(R.string.review_access),
+        onBack = onBack,
+        actions = {
+            Button(
+                onClick = onSave,
+                enabled = form.canSubmit,
+                shapes = ButtonDefaults.shapes(),
+                modifier = Modifier.padding(end = 4.dp),
+            ) {
+                Text(stringResource(if (form.busy) R.string.saving else if (form.editing) R.string.save else R.string.create))
+            }
+            JsonMenu(onOpen = { review.showJson = true })
+        },
+        bottomBar = { error?.let { ErrorBar(it) } },
+    ) { padding ->
+        FollowFocus(review.focusRequest)
+        Box(Modifier.fillMaxSize().padding(padding).imePadding()) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp)
+                    .locked(form.disabled),
+                verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+            ) {
+                AccessSection(review, onOpenJson = { review.showJson = true })
+                ChoiceRows(review.choices, enabled = !form.busy)
             }
         }
-        ChoiceFieldsView(review.choices)
-        Disclosure(stringResource(R.string.edit_as_json), review.showJson, onToggle = { review.showJson = it })
-        if (review.showJson) {
-            val label = stringResource(R.string.access_as_json)
-            val problem = review.problem
-            OutlinedTextField(
-                value = review.json,
-                onValueChange = review::editJson,
-                textStyle = MaterialTheme.typography.bodyMedium.monospace(),
-                minLines = 8,
-                isError = problem != null,
-                supportingText = problem?.let { { Text(it) } },
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .focusRequester(review.jsonFocus)
-                    .semantics {
-                        contentDescription = label
-                        if (problem != null) error(problem)
-                    },
+    }
+    if (review.showJson) AccessJsonPage(review, onBack = { review.showJson = false })
+}
+
+/** What will be granted, or why the JSON can't be read, then what that adds and removes. */
+@Composable
+private fun AccessSection(review: AccessReview, onOpenJson: () -> Unit) {
+    if (review.requirements == null) Note(stringResource(R.string.access_unknown_needs), Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+    val capabilities = review.capabilities
+    if (capabilities == null) {
+        SummaryRow(
+            label = stringResource(R.string.access_as_json),
+            summary = null,
+            problem = review.problem,
+            index = 0,
+            count = 1,
+            onClick = onOpenJson,
+        )
+        return
+    }
+    SectionCard { AccessLines(accessLines(capabilities), stringResource(R.string.no_access_period)) }
+    review.changes?.let {
+        SectionHeading(stringResource(R.string.access_changes))
+        SectionCard {
+            AccessChangeList(
+                it,
+                stringResource(R.string.access_unchanged),
+                stringResource(R.string.access_added) to stringResource(R.string.access_removed),
             )
         }
     }
 }
 
-/** A field for each mount's server directory, and the providers to use workspaces from. */
+/**
+ * A row for each directory a mount needs on the server and, when asked
+ * for, the providers to use workspaces from. Each opens its editor.
+ */
 @Composable
-fun ChoiceFieldsView(choices: ChoiceFields) {
-    for (mount in choices.mounts) {
-        OutlinedTextField(
-            value = mount.text,
-            onValueChange = { choices.editMount(mount, it) },
-            label = { Text(stringResource(R.string.mount_directory, mount.guest)) },
-            placeholder = { Text(stringResource(R.string.mount_placeholder)) },
-            supportingText = { Text(stringResource(if (mount.readOnly) R.string.mount_help_read_only else R.string.mount_help)) },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Uri),
-            modifier = Modifier.fillMaxWidth().focusRequester(mount.focus),
-        )
+fun ChoiceRows(choices: ChoiceFields, enabled: Boolean) {
+    val workspaces = choices.workspaces
+    val count = choices.mounts.size + if (workspaces != null) 1 else 0
+    if (count == 0) return
+    var mount by rememberSaveable { mutableStateOf<String?>(null) }
+    var choosing by rememberSaveable { mutableStateOf(false) }
+    SectionHeading(stringResource(R.string.access_choices))
+    Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+        choices.mounts.forEachIndexed { index, field ->
+            SummaryRow(
+                label = stringResource(R.string.mount_directory, field.guest),
+                summary = field.text.ifBlank { stringResource(R.string.not_set) },
+                problem = field.problem,
+                index = index,
+                count = count,
+                onClick = { mount = field.guest },
+                enabled = enabled,
+                modifier = Modifier.focusRequester(field.focus),
+            )
+        }
+        if (workspaces != null) {
+            val chosen = workspaces.filter(choices::isChosen)
+            SummaryRow(
+                label = stringResource(R.string.workspaces_from),
+                summary = when {
+                    workspaces.isEmpty() -> stringResource(R.string.no_workspace_providers)
+                    chosen.isEmpty() -> stringResource(R.string.none_chosen)
+                    else -> chosen.joinToString(", ")
+                },
+                index = count - 1,
+                count = count,
+                onClick = { choosing = true },
+                enabled = enabled && workspaces.isNotEmpty(),
+            )
+        }
     }
-    val workspaces = choices.workspaces ?: return
-    Labeled(stringResource(R.string.workspaces_from)) {
-        if (workspaces.isEmpty()) {
-            Note(stringResource(R.string.no_workspace_providers))
-        } else {
-            Column {
-                for (provider in workspaces) {
+    choices.mounts.find { it.guest == mount }?.let { MountDialog(choices, it, onDismiss = { mount = null }) }
+    if (choosing && workspaces != null) WorkspacesDialog(choices, workspaces, onDismiss = { choosing = false })
+}
+
+@Composable
+private fun MountDialog(choices: ChoiceFields, mount: MountField, onDismiss: () -> Unit) {
+    TextValueDialog(
+        title = stringResource(R.string.mount_directory, mount.guest),
+        value = mount.text,
+        onConfirm = { choices.editMount(mount, it) },
+        onDismiss = onDismiss,
+        help = stringResource(if (mount.readOnly) R.string.mount_help_read_only else R.string.mount_help),
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Uri),
+    )
+}
+
+/** The providers to use workspaces from, as checkboxes that apply as they are ticked. */
+@Composable
+private fun WorkspacesDialog(choices: ChoiceFields, providers: List<String>, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.workspaces_from)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                for (provider in providers) {
                     CheckRow(provider, checked = choices.isChosen(provider), onCheckedChange = { choices.choose(provider, it) })
                 }
             }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.done)) } },
+    )
+}
+
+/** **Edit as JSON**, in an overflow menu. */
+@Composable
+fun JsonMenu(onOpen: () -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { expanded = true }) {
+            Icon(painterResource(R.drawable.ic_more_vert), contentDescription = stringResource(R.string.more_options))
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.edit_as_json)) },
+                onClick = {
+                    expanded = false
+                    onOpen()
+                },
+            )
         }
     }
+}
+
+/** The exact capabilities to grant, over the whole window, in step with the choice rows. */
+@Composable
+private fun AccessJsonPage(review: AccessReview, onBack: () -> Unit) {
+    TextEditorPage(
+        title = stringResource(R.string.access_as_json),
+        value = review.json,
+        onValueChange = review::editJson,
+        onBack = onBack,
+        textStyle = MaterialTheme.typography.bodyMedium.monospace(),
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
+        focusRequester = review.jsonFocus,
+        above = {
+            FollowFocus(review.focusRequest)
+            review.problem?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Assertive },
+                )
+            }
+        },
+    )
 }

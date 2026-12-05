@@ -385,6 +385,7 @@ fun AgentNavigation(
                 entry<Destination.Provider>(metadata = ListDetailSceneStrategy.detailPane()) { providerScreen(it) }
                 entry<Destination.EditProvider>(metadata = ListDetailSceneStrategy.detailPane()) { providerScreen(it) }
                 entry<Destination.NewProvider>(metadata = ListDetailSceneStrategy.detailPane()) { providerScreen(it) }
+                entry<Destination.Plugins>(metadata = ListDetailSceneStrategy.detailPane()) { providerScreen(it) }
                 entry<Destination.Plugin>(metadata = ListDetailSceneStrategy.detailPane()) { providerScreen(it) }
                 entry<Destination.UpgradePlugin>(metadata = ListDetailSceneStrategy.detailPane()) { providerScreen(it) }
                 entry<Destination.AddPlugin>(metadata = ListDetailSceneStrategy.detailPane()) { providerScreen(it) }

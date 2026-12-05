@@ -3,8 +3,6 @@
     <string name="providers_title">Providers</string>
     <string name="providers_failed">Could not load providers.</string>
     <string name="providers_empty">No providers configured.</string>
-    <string name="unknown_plugin">Unknown plugin</string>
-    <string name="plugin_failed_to_load">%1$s, failed to load</string>
     <string name="add_plugin_provider">Add %1$s provider</string>
     <string name="add_plugin">Add plugin</string>
     <string name="add_provider">Add provider</string>
@@ -53,7 +51,6 @@
     <string name="access_removed">Removed access</string>
     <string name="access_unchanged">No change to access.</string>
     <string name="mount_directory">Directory for %1$s</string>
-    <string name="mount_placeholder">Server directory</string>
     <string name="mount_help">A path on the server, relative to Fleet’s config directory.</string>
     <string name="mount_help_read_only">Read-only. A path on the server, relative to Fleet’s config directory.</string>
     <string name="workspaces_from">Workspaces from</string>
@@ -95,4 +92,35 @@
     <string name="finish_sign_in">Finish sign-in</string>
     <string name="sign_in_share_label">Finish sign-in</string>
     <string name="no_sign_in_waiting">No sign-in is waiting for this address.</string>
+    <string name="plugins_title">Plugins</string>
+    <string name="plugins_about">Plugins are installed code. Each provider is a configured plugin.</string>
+    <string name="no_plugins">No plugins</string>
+    <string name="failed_to_load_short">Failed to load</string>
+    <plurals name="provider_count">
+        <item quantity="one">%d provider</item>
+        <item quantity="other">%d providers</item>
+    </plurals>
+    <plurals name="interface_count">
+        <item quantity="one">%d interface</item>
+        <item quantity="other">%d interfaces</item>
+    </plurals>
+    <string name="add_provider_question">What do you want to add?</string>
+    <string name="plugin_failed_named">%1$s · Failed to load</string>
+    <string name="config_nothing_set">Nothing set</string>
+    <string name="config_optional">Optional</string>
+    <string name="high_risk_access">Includes high-risk access</string>
+    <string name="copy_address">Copy address</string>
+    <string name="copy_sha256">Copy SHA-256</string>
+    <string name="access_changes">Changes</string>
+    <string name="access_choices">Choices</string>
+    <string name="none_chosen">None chosen</string>
+    <string name="done">Done</string>
+    <string name="review_plugin">Review plugin</string>
+    <string name="review_upgrade">Review upgrade</string>
+    <string name="access_will_update">Access will be updated</string>
+    <string name="secret_kept">Unchanged</string>
+    <string name="secret_changed">Changed</string>
+    <string name="secret_removed">Will be removed</string>
+    <string name="keep_saved_value">Keep saved value</string>
+    <string name="keep_saved_value_of">Keep saved value of %1$s</string>
 </resources>

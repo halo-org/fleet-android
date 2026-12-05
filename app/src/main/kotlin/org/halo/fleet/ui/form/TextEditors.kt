@@ -92,7 +92,8 @@ fun TextValueDialog(
 /**
  * Long text over the whole window, such as a system prompt or JSON, as a
  * page to write on: no box around it, the keyboard below it. Each change
- * goes to [onValueChange] as it is typed.
+ * goes to [onValueChange] as it is typed. [focusRequester] moves focus to
+ * the text, as to a problem in it.
  */
 @Composable
 fun TextEditorPage(
@@ -103,6 +104,7 @@ fun TextEditorPage(
     keyboardOptions: KeyboardOptions,
     textStyle: TextStyle = MaterialTheme.typography.bodyLarge,
     placeholder: String? = null,
+    focusRequester: FocusRequester? = null,
     above: (@Composable () -> Unit)? = null,
 ) {
     FocusedPage(title = title, onBack = onBack, containerColor = MaterialTheme.colorScheme.surface) { padding ->
@@ -128,6 +130,7 @@ fun TextEditorPage(
                     disabledIndicatorColor = Color.Transparent,
                 ),
                 modifier = Modifier
+                    .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
                     .fillMaxSize()
                     .padding(horizontal = 4.dp)
                     .semantics { contentDescription = title },

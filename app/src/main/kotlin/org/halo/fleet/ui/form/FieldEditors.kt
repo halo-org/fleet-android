@@ -68,9 +68,16 @@ import org.halo.fleet.form.problemInside
 import org.halo.fleet.form.summary
 
 /**
+ * Saved secrets that a form keeps unless something new is typed: those
+ * [named] can be marked for removal with [remove], which [isRemoved] tells.
+ */
+class SavedSecrets(val named: Set<String>, val isRemoved: (String) -> Boolean, val remove: (String, Boolean) -> Unit)
+
+/**
  * A field as a settings row: its title and its value in a line, or its
  * problem. A switch toggles in its row. Anything else opens its editor
- * with [onOpen].
+ * with [onOpen]. A saved secret says whether it is kept, replaced or
+ * removed, without showing it.
  */
 @Composable
 fun FieldSettingRow(
@@ -80,6 +87,7 @@ fun FieldSettingRow(
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    secrets: SavedSecrets? = null,
     containerColor: Color = MaterialTheme.colorScheme.surface,
 ) {
     val control = field.control
@@ -96,9 +104,15 @@ fun FieldSettingRow(
             containerColor = containerColor,
         )
     } else {
+        val secret = secrets?.takeIf { field.name in it.named }
         SummaryRow(
             label = field.title,
-            summary = field.summary,
+            summary = when {
+                secret == null -> field.summary
+                secret.isRemoved(field.name) -> stringResource(R.string.secret_removed)
+                field.empty -> stringResource(R.string.secret_kept)
+                else -> stringResource(R.string.secret_changed)
+            },
             index = index,
             count = count,
             onClick = onOpen,
@@ -111,41 +125,54 @@ fun FieldSettingRow(
 }
 
 /**
- * A form's fields as one group of settings rows, each opening its editor.
- * When the form asks for focus on a field, its row takes it.
+ * The [fields] of a form, all of them unless given, as one group of
+ * settings rows, each opening its editor. When the form asks for focus on
+ * one of them, its row takes it. [secrets] are offered for removal in
+ * their editors.
  */
 @Composable
 fun FieldSettingRows(
     form: FieldForm,
     modifier: Modifier = Modifier,
+    fields: List<Field> = form.fields,
     enabled: Boolean = true,
+    secrets: SavedSecrets? = null,
     containerColor: Color = MaterialTheme.colorScheme.surface,
 ) {
     var open by rememberSaveable { mutableStateOf<String?>(null) }
-    val rows = remember(form) { form.fields.associateWith { FocusRequester() } }
+    val rows = remember(fields) { fields.associateWith { FocusRequester() } }
     LaunchedEffect(form.focusRequest, open) {
         val request = form.focusRequest ?: return@LaunchedEffect
         if (open != null) return@LaunchedEffect
-        val row = form.fields.find { it.owns(request.target) }?.let(rows::get) ?: return@LaunchedEffect
+        val row = fields.find { it.owns(request.target) }?.let(rows::get) ?: return@LaunchedEffect
         withFrameNanos { }
         if (runCatching { row.requestFocus() }.getOrDefault(false)) form.focused(request)
     }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
-        form.fields.forEachIndexed { index, field ->
+        fields.forEachIndexed { index, field ->
             key(field) {
                 FieldSettingRow(
                     field,
                     index,
-                    form.fields.size,
+                    fields.size,
                     onOpen = { open = field.name },
                     modifier = Modifier.focusRequester(rows.getValue(field)),
                     enabled = enabled,
+                    secrets = secrets,
                     containerColor = containerColor,
                 )
             }
         }
     }
-    form.fields.find { it.name == open }?.let { FieldEditor(it, onClose = { open = null }) }
+    fields.find { it.name == open }?.let { field ->
+        val secret = secrets?.takeIf { field.name in it.named }
+        val control = field.control
+        if (secret != null && control is TextControl && !control.multiline) {
+            SecretDialog(field, control, secret, onClose = { open = null })
+        } else {
+            FieldEditor(field, onClose = { open = null })
+        }
+    }
 }
 
 /**
@@ -233,6 +260,53 @@ private fun ValueDialog(field: Field, onClose: () -> Unit, content: @Composable 
                 TextButton(onClick = cancel) { Text(stringResource(R.string.cancel)) }
             }
         },
+    )
+}
+
+/**
+ * A saved secret: a new value to replace it, or **Remove saved value**,
+ * which leaves the field as it is but removes the secret on saving. Cancel
+ * puts both back.
+ */
+@Composable
+private fun SecretDialog(field: Field, control: TextControl, secrets: SavedSecrets, onClose: () -> Unit) {
+    val restore = remember(field) { field.snapshot() }
+    val wasRemoved = remember(field) { secrets.isRemoved(field.name) }
+    val removed = secrets.isRemoved(field.name)
+    val cancel = {
+        restore()
+        if (secrets.isRemoved(field.name) != wasRemoved) secrets.remove(field.name, wasRemoved)
+        onClose()
+    }
+    FocusRequests(field.form)
+    LaunchedEffect(field) {
+        if (!removed) {
+            withFrameNanos { }
+            runCatching { field.focus.requestFocus() }
+        }
+    }
+    val toggleLabel = stringResource(if (removed) R.string.keep_saved_value_of else R.string.remove_saved_value_of, field.title)
+    AlertDialog(
+        onDismissRequest = cancel,
+        title = { Text(field.title) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                field.description?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                TextControlField(field, control, Modifier.fillMaxWidth().locked(removed))
+                FieldProblem(field)
+                TextButton(
+                    onClick = { secrets.remove(field.name, !removed) },
+                    colors = if (removed) ButtonDefaults.textButtonColors() else ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.semantics { contentDescription = toggleLabel },
+                ) {
+                    Text(stringResource(if (removed) R.string.keep_saved_value else R.string.remove_saved_value))
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { if (removed || field.empty || field.check()) onClose() }) { Text(stringResource(R.string.ok)) }
+        },
+        dismissButton = { TextButton(onClick = cancel) { Text(stringResource(R.string.cancel)) } },
     )
 }
 

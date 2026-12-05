@@ -11,43 +11,56 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.halo.fleet.R
+import org.halo.fleet.form.brief
 import org.halo.fleet.providers.ProviderRecord
 import org.halo.fleet.providers.RegistryLists
 import org.halo.fleet.providers.accessLines
+import org.halo.fleet.providers.accessSummary
+import org.halo.fleet.providers.providerStatus
 import org.halo.fleet.ui.Destination
 import org.halo.fleet.ui.EmptyState
+import org.halo.fleet.ui.form.FocusedPage
+import org.halo.fleet.ui.form.SummaryRow
 import org.halo.fleet.ui.roles.PageStatus
 import org.halo.fleet.ui.roles.RoleContentWidth
 import org.halo.fleet.ui.roles.RoleScaffold
 import org.halo.fleet.ui.roles.SectionHeading
 import org.halo.fleet.ui.trace.ValueView
 import org.halo.fleet.ui.trace.isBlock
-import org.halo.fleet.ui.trace.monospace
 
 /**
- * A provider's page: its plugin, why it failed to load, its sign-in
- * connections, its configuration and the access it was granted. When Fleet
- * manages providers, it has **Edit**, for a provider Fleet can read, and
- * **Delete provider**.
+ * A provider's page: its name and state, why it failed to load, its
+ * sign-in connections, then a row each for its plugin, configuration and
+ * access, which open them, and **Delete provider** last. When Fleet
+ * manages providers, **Edit** opens the provider's form, as the
+ * Configuration row does.
  *
  * [connections] adds the Sign-in section's items, between the provider's
- * header and its configuration.
+ * header and its setup.
  */
 @Composable
 fun ProviderPageScreen(
@@ -65,13 +78,16 @@ fun ProviderPageScreen(
     connections: LazyListScope.(ProviderRecord) -> Unit = {},
 ) {
     val provider = lists?.provider(name)
-    val managed = lists?.managed == true
+    val editable = lists?.managed == true && provider?.readable == true
+    var open by rememberSaveable { mutableStateOf<ProviderPart?>(null) }
     RoleScaffold(
         title = name,
+        subtitle = provider?.let { providerStatus(it, lists.connections).text.ifEmpty { null } },
+        subtitleCode = false,
         onBack = onBack,
         modifier = modifier,
         actions = {
-            if (provider != null && managed && provider.readable) {
+            if (editable) {
                 IconButton(onClick = { onOpen(Destination.EditProvider(name)) }) {
                     Icon(painterResource(R.drawable.ic_edit), contentDescription = stringResource(R.string.edit_provider))
                 }
@@ -79,77 +95,164 @@ fun ProviderPageScreen(
         },
     ) { padding ->
         when {
-            provider != null -> ProviderContent(provider, lists, load.alert, padding, onOpen, onDelete, connections)
+            provider != null -> PageColumn(padding) {
+                providerContent(provider, lists, load.alert, editable, onOpen, { open = it }, onDelete, connections)
+            }
             lists != null && load.loaded -> Missing(stringResource(R.string.provider_not_found), load.alert, padding)
             else -> PageStatus(listsStatus(load), stringResource(R.string.providers_failed), onRetry, Modifier.padding(padding))
+        }
+    }
+    if (provider != null) {
+        when (open) {
+            ProviderPart.Access -> AccessPage(provider.capabilities, onBack = { open = null })
+            ProviderPart.Configuration -> ConfigurationPage(provider.config.orEmpty(), configTitles(provider, lists), onBack = { open = null })
+            null -> Unit
         }
     }
     if (removal != null) RemovalDialog(removal, onConfirm, onDismiss)
 }
 
+/** What the page opens over itself. */
+private enum class ProviderPart { Configuration, Access }
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun ProviderContent(
+private fun LazyListScope.providerContent(
     provider: ProviderRecord,
     lists: RegistryLists,
     alert: String?,
-    padding: PaddingValues,
+    editable: Boolean,
     onOpen: (Destination) -> Unit,
+    onOpenPart: (ProviderPart) -> Unit,
     onDelete: (ProviderRecord) -> Unit,
     connections: LazyListScope.(ProviderRecord) -> Unit,
 ) {
-    PageColumn(padding) {
-        provider.plugin?.let { plugin ->
-            item(key = "plugin", contentType = "plugin") {
-                SegmentedListItem(
-                    onClick = { onOpen(Destination.Plugin(plugin)) },
-                    shapes = ListItemDefaults.segmentedShapes(0, 1),
-                    leadingContent = { Icon(painterResource(R.drawable.ic_extension), contentDescription = null) },
-                    overlineContent = { Text(stringResource(R.string.provider_plugin)) },
-                    trailingContent = { Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null) },
-                    modifier = Modifier.padding(top = 8.dp),
-                ) {
-                    Text(plugin)
-                }
-            }
+    if (provider.failed) item(key = "failure", contentType = "alert") { LoadFailure(provider.error, Modifier.padding(top = 8.dp)) }
+    alert?.let { item(key = "alert", contentType = "alert") { AlertCard(it, Modifier.padding(top = 8.dp)) } }
+    connections(provider)
+    val plugin = provider.plugin
+    val config = provider.config
+    val capabilities = provider.capabilities
+    val rows = listOfNotNull(plugin, config, capabilities).size
+    if (rows > 0) item(key = "setup", contentType = "heading") { SectionHeading(stringResource(R.string.role_group_setup)) }
+    var index = 0
+    if (plugin != null) {
+        val at = index++
+        item(key = "plugin", contentType = "row") {
+            val failed = lists.group(plugin)?.plugin?.failed == true
+            SummaryRow(
+                label = stringResource(R.string.provider_plugin),
+                summary = if (failed) stringResource(R.string.plugin_failed_named, plugin) else plugin,
+                index = at,
+                count = rows,
+                onClick = { onOpen(Destination.Plugin(plugin)) },
+                modifier = Modifier.padding(bottom = ListItemDefaults.SegmentedGap),
+            )
         }
-        if (provider.failed) item(key = "failure", contentType = "alert") { LoadFailure(provider.error, Modifier.padding(top = 12.dp)) }
-        alert?.let { item(key = "alert", contentType = "alert") { AlertCard(it, Modifier.padding(top = 12.dp)) } }
-        connections(provider)
-        val config = provider.config.orEmpty().entries.toList()
-        if (config.isNotEmpty()) {
-            item(key = "config", contentType = "heading") { SectionHeading(stringResource(R.string.provider_section_configuration)) }
-            itemsIndexed(config, key = { _, (key) -> "config:$key" }, contentType = { _, _ -> "setting" }) { index, (key, value) ->
-                ConfigRow(key, value, index, config.size)
-            }
+    }
+    if (config != null) {
+        val at = index++
+        item(key = "config", contentType = "row") {
+            val titles = configTitles(provider, lists)
+            SummaryRow(
+                label = stringResource(R.string.provider_section_configuration),
+                summary = config.entries.joinToString(" · ") { (key, value) -> "${titles[key] ?: key}: ${brief(value)}" }
+                    .ifEmpty { stringResource(R.string.config_nothing_set) },
+                summaryLines = 2,
+                index = at,
+                count = rows,
+                onClick = { if (editable) onOpen(Destination.EditProvider(provider.name)) else onOpenPart(ProviderPart.Configuration) },
+                modifier = Modifier.padding(bottom = ListItemDefaults.SegmentedGap),
+            )
         }
-        provider.capabilities?.let { capabilities ->
-            item(key = "access", contentType = "heading") { SectionHeading(stringResource(R.string.provider_section_access)) }
-            item(key = "access-lines", contentType = "access") {
+    }
+    if (capabilities != null) {
+        val at = index
+        item(key = "access", contentType = "row") {
+            AccessRow(capabilities, at, rows, onClick = { onOpenPart(ProviderPart.Access) })
+        }
+    }
+    if (lists.managed) {
+        item(key = "delete", contentType = "action") {
+            QuietDeleteButton(stringResource(R.string.delete_provider), { onDelete(provider) }, Modifier.padding(top = 24.dp))
+        }
+    }
+}
+
+/** The access a provider has in a few words, marked when any of it is high risk. It opens the whole. */
+@Composable
+fun AccessRow(capabilities: JsonObject?, index: Int, count: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val parts = accessSummary(capabilities)
+    SummaryRow(
+        label = stringResource(R.string.provider_section_access),
+        summary = parts.joinToString(" · ") { it.text }.ifEmpty { stringResource(R.string.no_access) },
+        summaryLines = 2,
+        index = index,
+        count = count,
+        onClick = onClick,
+        modifier = modifier,
+        trailing = if (parts.any { it.risk }) {
+            {
+                Icon(
+                    painterResource(R.drawable.ic_warning),
+                    contentDescription = stringResource(R.string.high_risk_access),
+                    tint = MaterialTheme.colorScheme.error,
+                )
+            }
+        } else {
+            null
+        },
+    )
+}
+
+/** The titles the plugin's schema gives the config's keys. */
+private fun configTitles(provider: ProviderRecord, lists: RegistryLists?): Map<String, String> {
+    val schema = provider.plugin?.let { lists?.group(it)?.plugin?.schema }
+    val properties = schema?.get("properties") as? JsonObject ?: return emptyMap()
+    return properties.mapNotNull { (key, property) ->
+        ((property as? JsonObject)?.get("title") as? JsonPrimitive)?.takeIf { it.isString && it.content.isNotEmpty() }?.let { key to it.content }
+    }.toMap()
+}
+
+/** The access a provider has, a line to each grant, with high-risk lines marked. */
+@Composable
+fun AccessPage(capabilities: JsonObject?, onBack: () -> Unit) {
+    FocusedPage(title = stringResource(R.string.provider_section_access), onBack = onBack) { padding ->
+        PageColumn(padding) {
+            item(key = "lines", contentType = "card") {
                 SectionCard { AccessLines(accessLines(capabilities), stringResource(R.string.no_access)) }
-            }
-        }
-        if (lists.managed) {
-            item(key = "delete", contentType = "action") {
-                DangerButton(stringResource(R.string.delete_provider), { onDelete(provider) }, Modifier.padding(top = 24.dp))
             }
         }
     }
 }
 
-/** A setting by its key, with its value beside it when short and below it otherwise. */
+/** A provider's configuration, read only, for a provider that can't be edited here. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ConfigRow(key: String, value: JsonElement, index: Int, count: Int) {
+private fun ConfigurationPage(config: JsonObject, titles: Map<String, String>, onBack: () -> Unit) {
+    FocusedPage(title = stringResource(R.string.provider_section_configuration), onBack = onBack) { padding ->
+        val entries = config.entries.toList()
+        PageColumn(padding) {
+            if (entries.isEmpty()) item(key = "empty", contentType = "note") { Note(stringResource(R.string.config_nothing_set)) }
+            itemsIndexed(entries, key = { _, (key) -> "config:$key" }, contentType = { _, _ -> "setting" }) { index, (key, value) ->
+                ConfigRow(titles[key] ?: key, value, index, entries.size)
+            }
+        }
+    }
+}
+
+/** A setting by its title, with its value beside it when short and below it otherwise. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ConfigRow(label: String, value: JsonElement, index: Int, count: Int) {
     val shapes = ListItemDefaults.segmentedShapes(index, count)
     Box(Modifier.padding(bottom = ListItemDefaults.SegmentedGap)) {
         SectionCard(shapes = shapes) {
             if (value.isBlock()) {
-                Text(key, style = MaterialTheme.typography.bodyLarge.monospace())
+                Text(label, style = MaterialTheme.typography.bodyLarge)
                 ValueView(value, Modifier.fillMaxWidth())
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Text(key, style = MaterialTheme.typography.bodyLarge.monospace(), modifier = Modifier.weight(1f))
+                    Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                     ValueView(value, Modifier.weight(1f, fill = false))
                 }
             }
@@ -157,17 +260,23 @@ private fun ConfigRow(key: String, value: JsonElement, index: Int, count: Int) {
     }
 }
 
-/** A page's lazy column, as wide as role pages grow on large screens. */
+/** A page's lazy column, as wide as role pages grow on large screens, its end [bottom] clear of what floats over it. */
 @Composable
-fun PageColumn(padding: PaddingValues, content: LazyListScope.() -> Unit) {
+fun PageColumn(
+    padding: PaddingValues,
+    state: LazyListState = rememberLazyListState(),
+    bottom: Dp = 32.dp,
+    content: LazyListScope.() -> Unit,
+) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
+            state = state,
             modifier = Modifier.widthIn(max = RoleContentWidth).fillMaxWidth(),
             contentPadding = PaddingValues(
                 start = 16.dp,
                 end = 16.dp,
-                top = padding.calculateTopPadding(),
-                bottom = padding.calculateBottomPadding() + 32.dp,
+                top = padding.calculateTopPadding() + 8.dp,
+                bottom = padding.calculateBottomPadding() + bottom,
             ),
             content = content,
         )
@@ -183,4 +292,4 @@ fun Missing(message: String, alert: String?, padding: PaddingValues, icon: Int =
     }
 }
 
-private fun <K, V> Map<K, V>?.orEmpty(): Map<K, V> = this ?: emptyMap()
+private fun JsonObject?.orEmpty(): JsonObject = this ?: JsonObject(emptyMap())

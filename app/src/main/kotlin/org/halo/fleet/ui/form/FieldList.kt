@@ -21,8 +21,6 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -35,7 +33,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -55,46 +52,10 @@ import org.halo.fleet.form.ChoiceControl
 import org.halo.fleet.form.EntriesControl
 import org.halo.fleet.form.Entry
 import org.halo.fleet.form.Field
-import org.halo.fleet.form.FieldForm
 import org.halo.fleet.form.GroupControl
 import org.halo.fleet.form.OptionsControl
 import org.halo.fleet.form.TextControl
 import org.halo.fleet.form.ToggleControl
-
-/**
- * A form's fields as a group of settings rows, as in Settings: what each is,
- * with its control beside it where there is room and below it otherwise.
- * Shows nothing when the form has no fields. A top-level field is [locked]
- * while it must stay as it is, and [below] adds what follows its control,
- * such as an option. Rows take [color], one step from the page behind them.
- */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-fun FieldList(
-    form: FieldForm,
-    modifier: Modifier = Modifier,
-    locked: (Field) -> Boolean = { false },
-    color: Color = MaterialTheme.colorScheme.surfaceContainerLow,
-    below: @Composable (Field) -> Unit = {},
-) {
-    if (form.fields.isEmpty()) return
-    FocusRequests(form)
-    BoxWithConstraints(modifier) {
-        val beside = maxWidth >= BesideMinWidth && LocalDensity.current.fontScale < 1.5f
-        Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
-            form.fields.forEachIndexed { index, field ->
-                key(field) {
-                    Surface(
-                        color = color,
-                        shape = ListItemDefaults.segmentedShapes(index, form.fields.size).shape,
-                    ) {
-                        FieldBlock(field, beside, locked(field), below)
-                    }
-                }
-            }
-        }
-    }
-}
 
 /** Keeps touches and focus out of fields that must stay as they are, and shows them dimmed. */
 fun Modifier.locked(locked: Boolean): Modifier = if (!locked) {

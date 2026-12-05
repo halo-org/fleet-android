@@ -128,8 +128,8 @@ private fun Heading(connection: Connection, needsSignIn: Boolean) {
         val signedIn = connection.connected && !needsSignIn
         Surface(
             shape = CircleShape,
-            color = if (signedIn) colors.primaryContainer else colors.tertiaryContainer,
-            contentColor = if (signedIn) colors.onPrimaryContainer else colors.onTertiaryContainer,
+            color = if (signedIn) colors.primaryContainer else colors.secondaryContainer,
+            contentColor = if (signedIn) colors.onPrimaryContainer else colors.onSecondaryContainer,
             modifier = Modifier.size(40.dp),
         ) {
             Box(contentAlignment = Alignment.Center) {

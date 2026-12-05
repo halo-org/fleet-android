@@ -68,6 +68,7 @@ fun SummaryRow(
     summaryLines: Int = 1,
     summaryStyle: TextStyle? = null,
     problem: String? = null,
+    leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
     containerColor: Color = MaterialTheme.colorScheme.surface,
 ) {
@@ -100,6 +101,7 @@ fun SummaryRow(
         modifier = modifier.fillMaxWidth(),
         colors = ListItemDefaults.segmentedColors(containerColor = containerColor),
         supportingContent = supporting,
+        leadingContent = leading,
         trailingContent = trailing,
     ) {
         Text(label)
@@ -135,6 +137,35 @@ fun PreviewRow(
         SegmentedListItem(shapes = shapes, modifier = modifier.fillMaxWidth(), content = content)
     } else {
         SegmentedListItem(onClick = onClick, shapes = shapes, enabled = enabled, modifier = modifier.fillMaxWidth(), content = content)
+    }
+}
+
+/**
+ * A fact that is read rather than set, such as an address: its [label],
+ * and its [value] in as many as [lines] lines, with [trailing] beside it,
+ * such as Copy. Rows [index] of [count] read as one group.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun FactRow(
+    label: String,
+    value: String,
+    index: Int,
+    count: Int,
+    modifier: Modifier = Modifier,
+    lines: Int = 1,
+    valueStyle: TextStyle? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    SegmentedListItem(
+        shapes = ListItemDefaults.segmentedShapes(index, count),
+        modifier = modifier.fillMaxWidth(),
+        supportingContent = {
+            Text(value, maxLines = lines, overflow = TextOverflow.Ellipsis, style = valueStyle ?: MaterialTheme.typography.bodyMedium)
+        },
+        trailingContent = trailing,
+    ) {
+        Text(label)
     }
 }
 
@@ -176,7 +207,7 @@ fun SwitchRow(
 
 /**
  * A focused editor or reader over the whole window, with a top app bar
- * titled [title] that leads back, and its [actions]. Back closes it,
+ * titled [title] that leads back, its [actions] and [bottomBar]. Back closes it,
  * following the predictive back gesture. The content is centered at most
  * [maxWidth] wide on large screens, on [containerColor].
  */
@@ -188,6 +219,7 @@ fun FocusedPage(
     modifier: Modifier = Modifier,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
     actions: @Composable RowScope.() -> Unit = {},
+    bottomBar: @Composable () -> Unit = {},
     content: @Composable (PaddingValues) -> Unit,
 ) {
     Dialog(onDismissRequest = onBack, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
@@ -226,6 +258,7 @@ fun FocusedPage(
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = containerColor, scrolledContainerColor = containerColor),
                 )
             },
+            bottomBar = bottomBar,
         ) { padding ->
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                 Box(Modifier.widthIn(max = FocusedContentWidth).fillMaxWidth()) { content(padding) }

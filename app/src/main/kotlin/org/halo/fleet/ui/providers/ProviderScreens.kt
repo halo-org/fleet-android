@@ -35,9 +35,40 @@ fun ProviderDestination(destination: Destination, registry: ProviderRegistry, si
                 from = from,
                 onBack = back,
                 onOpen = { next ->
-                    from = (next as? Destination.Provider)?.name ?: (next as? Destination.Plugin)?.let { "plugin:${it.name}" }
+                    from = (next as? Destination.Provider)?.name ?: PLUGINS_ROW.takeIf { next == Destination.Plugins }
                     model.load.leaving()
                     backStack.add(next)
+                },
+                onRetry = model.load::refresh,
+            )
+        }
+        Destination.Plugins -> {
+            val model = viewModel { RegistryPageModel(registry) }
+            var from by rememberSaveable { mutableStateOf<String?>(null) }
+            Opened(model.load)
+            PluginListScreen(
+                lists = lists,
+                load = model.load,
+                from = from,
+                onBack = back,
+                onOpen = { next ->
+                    from = (next as? Destination.Plugin)?.name
+                    model.load.leaving()
+                    backStack.add(next)
+                },
+                onRetry = model.load::refresh,
+            )
+        }
+        Destination.NewProvider() -> {
+            val model = viewModel { RegistryPageModel(registry) }
+            Opened(model.load)
+            PluginPickerScreen(
+                lists = lists,
+                load = model.load,
+                onBack = back,
+                onOpen = {
+                    model.load.leaving()
+                    backStack.add(it)
                 },
                 onRetry = model.load::refresh,
             )
@@ -104,7 +135,7 @@ fun ProviderDestination(destination: Destination, registry: ProviderRegistry, si
                 missing = model.missing,
                 load = model.load,
                 onSubmit = model::submit,
-                onClose = { backStack.leave(model.opener) },
+                onClose = { backStack.closeForm(model.opener) },
                 onRetry = model.load::refresh,
             )
         }
@@ -120,7 +151,7 @@ fun ProviderDestination(destination: Destination, registry: ProviderRegistry, si
                 missing = model.missing,
                 load = model.load,
                 onSubmit = model::submit,
-                onClose = { backStack.leave(model.opener) },
+                onClose = { backStack.closeForm(model.opener) },
                 onRetry = model.load::refresh,
             )
         }
@@ -131,7 +162,7 @@ fun ProviderDestination(destination: Destination, registry: ProviderRegistry, si
 @Composable
 private fun formTitle(destination: Destination): String = when (destination) {
     is Destination.EditProvider -> stringResource(R.string.edit_provider_named, destination.name)
-    is Destination.NewProvider -> stringResource(R.string.add_provider)
+    is Destination.NewProvider -> stringResource(R.string.add_plugin_provider, destination.plugin.orEmpty())
     is Destination.UpgradePlugin -> stringResource(R.string.upgrade_plugin_named, destination.name)
     else -> stringResource(R.string.add_plugin)
 }
@@ -151,7 +182,7 @@ private fun Exits(exit: ProviderExit?, backStack: NavBackStack<Destination>, reg
                 registry.leaveNotice(exit.notice)
                 backStack.leave(exit.destination)
             }
-            is ProviderExit.Open -> backStack[backStack.lastIndex] = exit.destination
+            is ProviderExit.Open -> backStack.open(exit.destination)
         }
         onExited()
     }
@@ -163,4 +194,15 @@ private fun Exits(exit: ProviderExit?, backStack: NavBackStack<Destination>, reg
  */
 fun NavBackStack<Destination>.leave(destination: Destination) {
     if (getOrNull(lastIndex - 1) == destination) removeLastOrNull() else set(lastIndex, destination)
+}
+
+/** Closes a form: back to what to add when it was chosen there, and otherwise as [leave] does. */
+fun NavBackStack<Destination>.closeForm(opener: Destination) {
+    if (getOrNull(lastIndex - 1) == Destination.NewProvider()) removeLastOrNull() else leave(opener)
+}
+
+/** Opens [destination] in place of the form on top, and of the choice of what to add that led to it. */
+fun NavBackStack<Destination>.open(destination: Destination) {
+    set(lastIndex, destination)
+    if (getOrNull(lastIndex - 1) == Destination.NewProvider()) removeAt(lastIndex - 1)
 }
