@@ -9,7 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -65,6 +65,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
@@ -75,7 +76,10 @@ import org.halo.fleet.sync.agentTitle
 import org.halo.fleet.sync.compareDecimal
 import org.halo.fleet.sync.roleTitle
 import org.halo.fleet.ui.conversation.ChatScroll
-import org.halo.fleet.ui.conversation.ListInsets
+import org.halo.fleet.ui.conversation.END_GAP
+import org.halo.fleet.ui.conversation.edgeFades
+import org.halo.fleet.ui.conversation.rememberListInsets
+import org.halo.fleet.ui.conversation.uncovered
 import org.halo.fleet.ui.conversation.OlderHistory
 import org.halo.fleet.ui.conversation.OlderHistoryStatus
 import org.halo.fleet.ui.conversation.ReadingPosition
@@ -215,23 +219,22 @@ fun TraceList(
         if (next != null) focus.target = TraceTarget.Call(next.id) else header?.request()
     }
 
-    val insets = remember { ListInsets() }
+    val insets = rememberListInsets()
+    val background = MaterialTheme.colorScheme.background
     // Focus that moves the view, as keys do, is the reader moving.
     val bringIntoView = LocalBringIntoViewSpec.current
-    val focusScrolling = remember(bringIntoView, scroll) { bringIntoView.reporting(scroll::stopFollowing) }
+    val focusScrolling = remember(bringIntoView, scroll, insets) { bringIntoView.uncovered(insets).reporting(scroll::stopFollowing) }
     BoxWithConstraints(modifier.fillMaxSize().then(insets.modifier)) {
         // Rows pad their own content, so they line up with the chat's text.
         val side = readingMargin(maxWidth) - ROW_INSET
         CompositionLocalProvider(LocalBringIntoViewSpec provides focusScrolling, LocalTraceFocus provides focus) {
             LazyColumn(
                 state = list,
-                modifier = Modifier.fillMaxSize().nestedScroll(scroll.readerScrolling),
-                contentPadding = PaddingValues(
-                    start = side,
-                    end = side,
-                    top = 8.dp,
-                    bottom = 24.dp + insets.bottom(),
-                ),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(remember(insets, list, background) { Modifier.edgeFades(insets, list, background) })
+                    .nestedScroll(scroll.readerScrolling),
+                contentPadding = remember(insets, side) { insets.padding(horizontal = side, top = 8.dp, gap = END_GAP) },
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 items(rows, key = { it.key }, contentType = { it.kind }) { row ->
@@ -284,7 +287,8 @@ fun TraceList(
             visible = positioned && scroll.showLatest,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.End))
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End))
+                .offset { IntOffset(0, -insets.covered) }
                 .padding(16.dp),
             enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) + scaleIn(MaterialTheme.motionScheme.fastSpatialSpec()),
             exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) + scaleOut(MaterialTheme.motionScheme.fastSpatialSpec()),

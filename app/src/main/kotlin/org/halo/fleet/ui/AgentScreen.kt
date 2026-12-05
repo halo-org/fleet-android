@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -42,6 +41,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -79,7 +80,9 @@ import org.halo.fleet.ui.agents.LocalClock
 import org.halo.fleet.ui.conversation.StallNoticeBar
 import org.halo.fleet.ui.composer.AgentComposer
 import org.halo.fleet.ui.connection.ConnectionPillState
+import org.halo.fleet.ui.conversation.BottomOverlay
 import org.halo.fleet.ui.conversation.ChatState
+import org.halo.fleet.ui.conversation.LocalBottomOverlay
 import org.halo.fleet.ui.conversation.ConversationBody
 import org.halo.fleet.ui.conversation.ConversationModel
 import org.halo.fleet.ui.conversation.LoadState
@@ -317,9 +320,10 @@ internal fun rememberStallFocus(chat: ChatState): StallFocus {
 }
 
 /**
- * [content] above the composer, which rises with the keyboard, with a
- * [notice] such as a stall between them. Content keeps clear of the
- * keyboard and navigation bar only when nothing is below it.
+ * [content] with the composer floating over its bottom, rising with the
+ * keyboard, and a [notice] such as a stall above the composer. Lists in
+ * [content] scroll behind them, keeping clear of them through
+ * [LocalBottomOverlay].
  */
 @Composable
 fun WithComposer(
@@ -334,31 +338,42 @@ fun WithComposer(
     val noticeState = remember { MutableTransitionState(notice != null) }
     noticeState.targetState = notice != null
     val below = showComposer || noticeState.currentState || noticeState.targetState
+    val overlay = remember { BottomOverlay() }
     val motion = MaterialTheme.motionScheme
-    Column(Modifier.fillMaxSize()) {
-        Box(
-            Modifier
-                .weight(1f)
-                .then(if (below) Modifier.consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)) else Modifier),
-        ) { content() }
-        if (below) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Column(Modifier.widthIn(max = MAX_COMPOSER_WIDTH)) {
-                    AnimatedVisibility(
-                        visibleState = noticeState,
-                        enter = expandVertically(motion.defaultSpatialSpec(), expandFrom = Alignment.Bottom) + fadeIn(motion.defaultEffectsSpec()),
-                        exit = shrinkVertically(motion.fastSpatialSpec(), shrinkTowards = Alignment.Bottom) + fadeOut(motion.fastEffectsSpec()),
-                    ) {
-                        shown?.invoke()
+    // The composer measures before the content, so the chat places itself after it, and draws over it.
+    Layout(
+        content = {
+            Box(Modifier.fillMaxSize()) {
+                CompositionLocalProvider(LocalBottomOverlay provides overlay.takeIf { below }, content = content)
+            }
+            if (below) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                        .onSizeChanged { overlay.height = it.height },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Column(Modifier.widthIn(max = MAX_COMPOSER_WIDTH)) {
+                        AnimatedVisibility(
+                            visibleState = noticeState,
+                            enter = expandVertically(motion.defaultSpatialSpec(), expandFrom = Alignment.Bottom) + fadeIn(motion.defaultEffectsSpec()),
+                            exit = shrinkVertically(motion.fastSpatialSpec(), shrinkTowards = Alignment.Bottom) + fadeOut(motion.fastEffectsSpec()),
+                        ) {
+                            shown?.invoke()
+                        }
+                        if (showComposer) composer()
                     }
-                    if (showComposer) composer()
                 }
             }
+        },
+        modifier = Modifier.fillMaxSize(),
+    ) { measurables, constraints ->
+        val floating = measurables.getOrNull(1)?.measure(constraints.copy(minHeight = 0))
+        val main = measurables[0].measure(constraints)
+        layout(main.width, main.height) {
+            main.place(0, 0)
+            floating?.place(0, main.height - floating.height)
         }
     }
 }

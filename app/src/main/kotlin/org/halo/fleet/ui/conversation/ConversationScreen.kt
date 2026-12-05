@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -75,6 +74,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
@@ -215,10 +215,11 @@ internal fun ChatList(
         }
     }
 
-    val insets = remember { ListInsets() }
+    val insets = rememberListInsets()
+    val background = MaterialTheme.colorScheme.background
     // Focus that moves the view, as keys do, is the reader moving.
     val bringIntoView = LocalBringIntoViewSpec.current
-    val focusScrolling = remember(bringIntoView, scroll) { bringIntoView.reporting(scroll::stopFollowing) }
+    val focusScrolling = remember(bringIntoView, scroll, insets) { bringIntoView.uncovered(insets).reporting(scroll::stopFollowing) }
     BoxWithConstraints(modifier.fillMaxSize().then(insets.modifier)) {
         val side = readingMargin(maxWidth)
         CompositionLocalProvider(LocalBringIntoViewSpec provides focusScrolling) {
@@ -226,13 +227,9 @@ internal fun ChatList(
                 state = list,
                 modifier = Modifier
                     .fillMaxSize()
+                    .then(remember(insets, list, background) { Modifier.edgeFades(insets, list, background) })
                     .nestedScroll(scroll.readerScrolling),
-                contentPadding = PaddingValues(
-                    start = side,
-                    end = side,
-                    top = 8.dp,
-                    bottom = 24.dp + insets.bottom(),
-                ),
+                contentPadding = remember(insets, side) { insets.padding(horizontal = side, top = 8.dp, gap = END_GAP) },
                 // In sp, like the space inside replies, so messages stay further apart than paragraphs.
                 verticalArrangement = Arrangement.spacedBy(with(density) { MESSAGE_GAP.toDp() }),
             ) {
@@ -267,7 +264,8 @@ internal fun ChatList(
             visible = positioned && scroll.showLatest,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.End))
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End))
+                .offset { IntOffset(0, -insets.covered) }
                 .padding(16.dp),
             enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) + scaleIn(MaterialTheme.motionScheme.fastSpatialSpec()),
             exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) + scaleOut(MaterialTheme.motionScheme.fastSpatialSpec()),

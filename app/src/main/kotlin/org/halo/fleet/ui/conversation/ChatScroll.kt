@@ -2,6 +2,7 @@ package org.halo.fleet.ui.conversation
 
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.lazy.LazyListLayoutInfo
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
@@ -116,15 +117,15 @@ class ChatScroll(
     /** Follows new content until cancelled. Call once the view is placed. */
     suspend fun keepFollowing() {
         snapshotFlow { list.layoutInfo }.collect { info ->
-            val resized = info.viewportSize.height != viewport
-            viewport = info.viewportSize.height
+            val resized = info.visibleHeight != viewport
+            viewport = info.visibleHeight
             val remaining = distanceFromEnd()
             if (remaining <= END_SLACK) {
                 following = true
                 seekingEnd = false
             }
             if (!following || glide != null || list.isScrollInProgress) return@collect
-            // The keyboard and the composer resize the view: stay at the end without motion.
+            // The keyboard and the composer over the view change how much shows: stay at the end without motion.
             if (resized) {
                 if (remaining >= 1f) list.scrollBy(remaining)
                 return@collect
@@ -227,7 +228,10 @@ class ChatScroll(
         }
     }
 
-    private fun viewportHeight(): Float = list.layoutInfo.let { (it.viewportEndOffset - it.viewportStartOffset).toFloat() }
+    private fun viewportHeight(): Float = list.layoutInfo.visibleHeight.toFloat()
+
+    /** The height in which items show, above the padding that keeps them clear of what covers the list's bottom. */
+    private val LazyListLayoutInfo.visibleHeight: Int get() = viewportSize.height - afterContentPadding
 
     /** How far the end of the content is below the viewport, estimated from item sizes when it is not laid out. */
     fun distanceFromEnd(): Float {
