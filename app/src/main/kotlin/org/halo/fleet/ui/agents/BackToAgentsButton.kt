@@ -4,7 +4,9 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -12,7 +14,7 @@ import org.halo.fleet.R
 
 /**
  * Returns to the agent list where it is not showing. While agents are marked
- * stalled, it carries a red dot and says how many.
+ * stalled, it carries a small badge with how many.
  */
 @Composable
 fun BackToAgentsButton(stalled: Int, onClick: () -> Unit) {
@@ -38,8 +40,21 @@ fun ShowAgentListButton(stalled: Int, onClick: () -> Unit) {
 @Composable
 private fun ListButton(icon: Int, label: String, stalled: Int, onClick: () -> Unit) {
     IconButton(onClick = onClick) {
-        BadgedBox(badge = { if (stalled > 0) Badge() }) {
+        // Large text would make a numbered badge cover the icon, so it becomes a dot.
+        val numbered = LocalDensity.current.fontScale <= LARGE_TEXT
+        BadgedBox(
+            badge = {
+                when {
+                    stalled <= 0 -> Unit
+                    numbered -> Badge { Text(if (stalled > MAX_COUNT) "$MAX_COUNT+" else stalled.toString()) }
+                    else -> Badge()
+                }
+            },
+        ) {
             Icon(painterResource(icon), contentDescription = label)
         }
     }
 }
+
+private const val MAX_COUNT = 99
+private const val LARGE_TEXT = 1.3f

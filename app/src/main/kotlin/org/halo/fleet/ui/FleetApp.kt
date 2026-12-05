@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -17,9 +18,10 @@ import org.halo.fleet.ui.signin.SignInViewModel
 @Composable
 fun FleetApp(container: AppContainer) {
     val state by container.sessions.state.collectAsStateWithLifecycle()
+    val motion = MaterialTheme.motionScheme
     AnimatedContent(
         targetState = state,
-        transitionSpec = { fadeIn() togetherWith fadeOut() },
+        transitionSpec = { fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec()) },
         contentKey = { it::class },
         label = "session",
     ) { session ->

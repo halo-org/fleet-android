@@ -61,9 +61,8 @@ fun AgentRow(
     Column(
         modifier
             .fillMaxWidth()
-            .heightIn(min = 56.dp)
             .padding(horizontal = 8.dp)
-            .clip(MaterialTheme.shapes.large)
+            .clip(MaterialTheme.shapes.extraLarge)
             .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
             .combinedClickable(
                 onClick = onClick,
@@ -74,14 +73,16 @@ fun AgentRow(
                 this.selected = selected
                 stateDescription = state
             }
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+            .heightIn(min = 72.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
     ) {
+        val supporting = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(
                 row.title,
                 modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.titleMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -90,7 +91,7 @@ fun AgentRow(
                 relativeTimeText(row.time),
                 modifier = Modifier.clearAndSetSemantics { contentDescription = full },
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = supporting,
                 maxLines = 1,
             )
         }
@@ -104,7 +105,7 @@ fun AgentRow(
                     else -> row.roleTitle
                 },
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = supporting,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -124,9 +125,7 @@ private fun StateDot(row: AgentRowModel) {
         else -> colors.primary
     }
     val pulsing = row.inbox == Inbox.BUSY && !row.stalled
-    val dot = Modifier
-        .padding(horizontal = 2.dp)
-        .size(8.dp)
+    val dot = Modifier.size(8.dp)
     if (pulsing) {
         // Animator duration scale 0, the system's remove-animations setting, holds it still.
         val alpha = rememberInfiniteTransition(label = "pulse").animateFloat(

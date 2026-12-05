@@ -63,6 +63,7 @@ import org.halo.fleet.ui.conversation.ChatState
 import org.halo.fleet.ui.conversation.ConversationBody
 import org.halo.fleet.ui.conversation.ConversationModel
 import org.halo.fleet.ui.conversation.LoadState
+import org.halo.fleet.ui.conversation.ReadingWidth
 import org.halo.fleet.ui.conversation.reporting
 import org.halo.fleet.ui.trace.TraceList
 import org.halo.fleet.ui.trace.TraceState
@@ -304,7 +305,8 @@ fun WithComposer(
     }
 }
 
-private val MAX_COMPOSER_WIDTH = 840.dp
+/** The composer's own 12 dp margins line its field up with the chat's text. */
+private val MAX_COMPOSER_WIDTH = ReadingWidth + 24.dp
 
 /**
  * The agent's title bar over [content], titled from whichever metadata is

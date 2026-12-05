@@ -16,7 +16,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -100,8 +101,10 @@ fun ConnectionPill(
         AnimatedVisibility(
             visible = state != null,
             modifier = Modifier.align(Alignment.CenterHorizontally),
-            enter = fadeIn() + expandVertically(expandFrom = Alignment.Top),
-            exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Top),
+            enter = fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()) +
+                expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec(), expandFrom = Alignment.Top),
+            exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) +
+                shrinkVertically(MaterialTheme.motionScheme.fastSpatialSpec(), shrinkTowards = Alignment.Top),
         ) {
             shown?.let { Pill(it, onRetry, onRetryFocused = { focused -> if (retryShown) retryFocused = focused }) }
         }
@@ -118,6 +121,7 @@ fun ConnectionPill(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun Pill(state: ConnectionPillState, onRetry: () -> Unit, onRetryFocused: (Boolean) -> Unit) {
     val quiet = state.problem == Connectivity.Problem.Connecting || state.problem == Connectivity.Problem.Reconnecting
@@ -130,12 +134,12 @@ private fun Pill(state: ConnectionPillState, onRetry: () -> Unit, onRetryFocused
         Row(
             Modifier
                 .heightIn(min = 36.dp)
-                .padding(start = 14.dp, end = if (state.retry) 4.dp else 16.dp),
+                .padding(start = if (quiet) 8.dp else 14.dp, end = if (state.retry) 4.dp else 16.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (quiet) 6.dp else 10.dp),
         ) {
             if (quiet) {
-                CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                LoadingIndicator(Modifier.size(24.dp))
             } else {
                 Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.tertiary, CircleShape))
             }

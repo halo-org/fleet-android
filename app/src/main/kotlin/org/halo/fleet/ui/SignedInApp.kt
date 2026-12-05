@@ -197,7 +197,6 @@ fun SignedInApp(signedIn: SignedInSession, container: AppContainer) {
     LaunchedEffect(section) { signedIn.agents.showSettled(section == Section.Settled) }
     AgentNavigation(
         backStack = backStack,
-        serverLabel = signedIn.session.server.label,
         list = list,
         roleTitles = roleTitles,
         connection = connection,
@@ -279,7 +278,6 @@ private const val AGENT_DELETED = "This agent was deleted."
 @Composable
 fun AgentNavigation(
     backStack: NavBackStack<Destination>,
-    serverLabel: String,
     list: AgentListState,
     roleTitles: Map<String, String>,
     connection: ConnectionState,
@@ -318,7 +316,6 @@ fun AgentNavigation(
             entryProvider = entryProvider {
                 entry<Destination.AgentList>(metadata = ListDetailSceneStrategy.listPane()) {
                     AgentListPane(
-                        serverLabel = serverLabel,
                         content = content,
                         section = section,
                         openAgent = openAgent,

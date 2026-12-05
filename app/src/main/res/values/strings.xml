@@ -70,6 +70,7 @@
     <string name="ok">OK</string>
     <string name="cancel">Cancel</string>
     <string name="pinned">Pinned</string>
+    <string name="agents_title">Agents</string>
     <string name="section_ready">Ready</string>
     <string name="section_working">Working</string>
     <string name="section_snoozed">Snoozed</string>
