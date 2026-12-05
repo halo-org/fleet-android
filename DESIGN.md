@@ -1,0 +1,29 @@
+# Designing configuration screens
+
+Roles, providers, plugins and the new-agent page configure things. They
+should feel like Android Settings or a calendar event editor: calm, scannable,
+and detailed only where you ask for detail.
+
+- **Summary first.** A page opens with what matters at a glance: a title, a
+  line of description and a few key facts. Detail sits one tap away, in a
+  focused sub-screen, sheet or dialog.
+- **Settings rows, not forms.** Each setting is a row: its label, and its
+  current value summarised in one line (Model · openai:gpt-6, Tools · 7).
+  Tapping it opens a focused editor: a dialog for one value, a sheet or
+  dialog for a choice, a full-screen page for long text, JSON or a list.
+  A switch can stay in its row.
+- **Few, clearly titled groups.** Group related rows under short headings.
+  Rare and advanced settings go last, or into an overflow menu.
+- **Show values, not empty boxes.** A default is a value (“Default: High”),
+  and an unset setting says “Not set”. Say each piece of helper text once,
+  in the editor rather than on every row.
+- **Never dump long content inline.** System prompts, configuration JSON and
+  schemas show a two or three line preview that opens the whole.
+- **One primary action** per screen, in a consistent place: the top app bar
+  for Save, a filled button under the header for the page's main action.
+  Destructive actions come last, quiet, and confirm first.
+- **Typography and spacing carry hierarchy**, not borders and boxes. Use
+  segmented groups of rows on a container background, headings in the
+  primary color, and no field outlines on summary screens.
+- **Problems lead to their place.** A row with a problem says it in the
+  error color, and the editor it opens focuses the field at fault.
