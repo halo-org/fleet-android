@@ -1,6 +1,8 @@
 package org.halo.fleet.ui.agents
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.Text
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
@@ -11,7 +13,10 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import org.halo.fleet.sync.Inbox
 import org.halo.fleet.ui.theme.FleetTheme
@@ -55,6 +60,8 @@ class AgentListTest {
             AgentRow(row, selected, onClick, modifier, onLongClick)
         }
 
+    private val quietMenu = RowMenu(available = { true }) { _, _, _, _ -> }
+
     @Test
     fun `a live update recomposes only the rows it changes`() {
         // Each update builds every row again, as the list's content does.
@@ -69,7 +76,7 @@ class AgentListTest {
                     bottom = 0.dp,
                     onOpenAgent = {},
                     onLoadSettled = {},
-                    onAgentActions = {},
+                    rowMenu = quietMenu,
                     onFocusedRowLeft = {},
                     rowContent = countingRow,
                 )
@@ -100,7 +107,7 @@ class AgentListTest {
                     bottom = 0.dp,
                     onOpenAgent = {},
                     onLoadSettled = {},
-                    onAgentActions = null,
+                    rowMenu = null,
                     onFocusedRowLeft = {},
                 )
             }
@@ -109,5 +116,37 @@ class AgentListTest {
         compose.onNodeWithText("Agent 1").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Ready, pinned"))
         compose.onNodeWithText("Agent 2").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Ready"))
         compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).assertCountEquals(0)
+    }
+
+    @Test
+    fun `a long-press opens the row's menu while it is available, and closing it keeps the row`() {
+        var available = false
+        val menu = RowMenu(available = { available }) { agent, expanded, _, onClose ->
+            if (expanded) Text("Menu of $agent", Modifier.clickable(onClick = onClose))
+        }
+        compose.setContent {
+            FleetTheme(lightColorScheme()) {
+                AgentLazyList(
+                    content = listing(listOf(row("1"), row("2"))),
+                    openAgent = null,
+                    returnTo = null,
+                    listState = rememberLazyListState(),
+                    bottom = 0.dp,
+                    onOpenAgent = {},
+                    onLoadSettled = {},
+                    rowMenu = menu,
+                    onFocusedRowLeft = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText("Agent 2").performTouchInput { longClick() }
+        compose.onNodeWithText("Menu of 2").assertDoesNotExist()
+
+        available = true
+        compose.onNodeWithText("Agent 2").performTouchInput { longClick() }
+        compose.onNodeWithText("Menu of 2").performClick()
+        compose.onNodeWithText("Menu of 2").assertDoesNotExist()
+        compose.onNodeWithText("Agent 2").assertIsDisplayed()
     }
 }

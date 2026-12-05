@@ -38,14 +38,13 @@ import org.halo.fleet.api.SubscriptionStatus
 import org.halo.fleet.sync.AgentListState
 import org.halo.fleet.sync.Agents
 import org.halo.fleet.sync.Inbox
-import org.halo.fleet.sync.agentTitle
-import org.halo.fleet.sync.roleTitle
 import org.halo.fleet.ui.actions.ActionDialogs
-import org.halo.fleet.ui.actions.StatusMenuSheet
+import org.halo.fleet.ui.actions.StatusMenuPopup
 import org.halo.fleet.ui.actions.perform
 import org.halo.fleet.ui.actions.statusMenu
 import org.halo.fleet.ui.agents.LocalClock
 import org.halo.fleet.ui.agents.AgentListPane
+import org.halo.fleet.ui.agents.RowMenu
 import org.halo.fleet.ui.agents.Section
 import org.halo.fleet.ui.agents.agentListContent
 import org.halo.fleet.ui.connection.connectionPill
@@ -137,8 +136,12 @@ fun SignedInApp(signedIn: SignedInSession, container: AppContainer) {
     val roleTitles by signedIn.roles.titles.collectAsStateWithLifecycle()
     val connection by signedIn.connection.state.collectAsStateWithLifecycle()
     val heldStall by signedIn.heldStall.collectAsStateWithLifecycle()
-    // The agent whose actions a long-press in the list opened.
-    var listMenu by rememberSaveable { mutableStateOf<String?>(null) }
+    // Like the screen's menu, a row's does not open while an inbox or pin write runs.
+    val rowMenu = remember(signedIn) {
+        RowMenu(available = { !signedIn.actions.writing }) { agent, expanded, focusFirst, onClose ->
+            ListRowMenu(signedIn, agent, expanded, focusFirst, onClose)
+        }
+    }
     val context = LocalContext.current.applicationContext
     // The new-agent form lasts as long as the session, through configuration changes.
     val newAgent = viewModel(key = "new-agent-${System.identityHashCode(signedIn)}") {
@@ -201,8 +204,7 @@ fun SignedInApp(signedIn: SignedInSession, container: AppContainer) {
         onRetryConnection = signedIn::retryNow,
         listHidden = twoPane && listToggle.hidden,
         onToggleList = if (twoPane) listToggle::toggle else null,
-        // Like the screen's menu, it does not open while an inbox or pin write runs.
-        onAgentActions = { if (!signedIn.actions.writing) listMenu = it },
+        rowMenu = rowMenu,
         agentScreen = { agent, chrome ->
             AgentScreen(signedIn, agent, list.agents, roleTitles, chrome)
         },
@@ -226,31 +228,33 @@ fun SignedInApp(signedIn: SignedInSession, container: AppContainer) {
             }
         },
     )
-    ListActions(signedIn, list.agents, roleTitles, listMenu, onDismiss = { listMenu = null })
+    ListActionDialogs(signedIn, list.agents, roleTitles)
 }
 
 /**
- * The status menu of an agent long-pressed in the list, as a sheet, and the
- * dialogs it opens. The agent's own metadata is not loaded there, so its
- * summary stands in for renaming, and background work is not offered.
+ * The status menu of an agent long-pressed in the list. The agent's own
+ * metadata is not loaded there, so its summary stands in for renaming, and
+ * background work is not offered.
  */
 @Composable
-private fun ListActions(signedIn: SignedInSession, agents: Agents, roleTitles: Map<String, String>, agent: String?, onDismiss: () -> Unit) {
+private fun ListRowMenu(signedIn: SignedInSession, agent: String, expanded: Boolean, focusFirst: Boolean, onClose: () -> Unit) {
+    val list by signedIn.agents.state.collectAsStateWithLifecycle()
+    val clock = LocalClock.current
+    val agents = list.agents
+    val menu = statusMenu(agents[agent], details = null, renamable = true)
+    if (expanded && menu == null) LaunchedEffect(agent) { onClose() }
+    if (menu != null) {
+        StatusMenuPopup(menu, expanded, focusFirst, onDismiss = onClose) { action ->
+            signedIn.actions.perform(action, agent, agents[agent], details = null, { signedIn.composer.stopBackground(agent) }, clock, fromList = true)
+        }
+    }
+}
+
+/** The dialogs a row's status menu opens. */
+@Composable
+private fun ListActionDialogs(signedIn: SignedInSession, agents: Agents, roleTitles: Map<String, String>) {
     val actions = signedIn.actions
     val clock = LocalClock.current
-    val summary = agent?.let { agents[it] }
-    val menu = statusMenu(summary, details = null, renamable = true)
-    if (agent != null && (menu == null || summary == null)) LaunchedEffect(agent) { onDismiss() }
-    if (agent != null && summary != null && menu != null) {
-        StatusMenuSheet(
-            menu = menu,
-            title = agentTitle(summary, roleTitles.roleTitle(summary.role)),
-            onDismiss = onDismiss,
-            onAction = { action ->
-                actions.perform(action, agent, agents[agent], details = null, { signedIn.composer.stopBackground(agent) }, clock, fromList = true)
-            },
-        )
-    }
     ActionDialogs(
         actions = actions,
         agents = agents,
@@ -281,7 +285,7 @@ fun AgentNavigation(
     agentScreen: @Composable (agent: Destination.Agent, chrome: DetailChrome) -> Unit,
     newAgent: @Composable () -> Unit = {},
     heldStall: String? = null,
-    onAgentActions: ((String) -> Unit)? = null,
+    rowMenu: RowMenu? = null,
     roleScreen: @Composable (Destination) -> Unit = {},
     providerScreen: @Composable (Destination) -> Unit = {},
     settingsScreen: @Composable () -> Unit = {},
@@ -328,7 +332,7 @@ fun AgentNavigation(
                         onLoadSettled = onLoadSettled,
                         onRetryConnection = onRetryConnection,
                         onOpenSettings = { backStack.show(Destination.Settings) },
-                        onAgentActions = onAgentActions,
+                        rowMenu = rowMenu,
                         onHideList = onToggleList?.takeIf { !listHidden },
                     )
                 }

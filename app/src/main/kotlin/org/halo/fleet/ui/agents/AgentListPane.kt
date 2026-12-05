@@ -101,7 +101,7 @@ fun AgentListPane(
     onRetryConnection: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
-    onAgentActions: ((String) -> Unit)? = null,
+    rowMenu: RowMenu? = null,
     onHideList: (() -> Unit)? = null,
 ) {
     val listState = rememberLazyListState()
@@ -159,7 +159,7 @@ fun AgentListPane(
                         onOpenAgent(id)
                     },
                     onLoadSettled = onLoadSettled,
-                    onAgentActions = onAgentActions,
+                    rowMenu = rowMenu,
                     // A focused row that moves to a section not showing takes focus to the way there.
                     onFocusedRowLeft = { moved ->
                         val way = if (moved == Section.Ready) section else moved
@@ -200,7 +200,7 @@ internal fun AgentLazyList(
     bottom: Dp,
     onOpenAgent: (String) -> Unit,
     onLoadSettled: () -> Unit,
-    onAgentActions: ((String) -> Unit)?,
+    rowMenu: RowMenu?,
     onFocusedRowLeft: (Section) -> Unit,
     // It captures nothing: a composable lambda that did would recompose every row whenever the list does.
     rowContent: @Composable (row: AgentRowModel, selected: Boolean, onClick: () -> Unit, modifier: Modifier, onLongClick: (() -> Unit)?) -> Unit =
@@ -216,6 +216,7 @@ internal fun AgentLazyList(
         content.sections[id]?.let(onFocusedRowLeft)
     }
     val returning = remember { FocusRequester() }
+    val menuState = remember { RowMenuState() }
     val inputMode = LocalInputModeManager.current
     // Coming back to the list with a keyboard, focus goes to the agent left.
     LaunchedEffect(Unit) {
@@ -246,20 +247,18 @@ internal fun AgentLazyList(
         itemsIndexed(content.pinned, key = { _, row -> row.id }, contentType = { _, _ -> AGENT }) { index, row ->
             val tracking = remember(row.id, returnTo) { rowModifier(row.id) }
             val group = Modifier.background(MaterialTheme.colorScheme.surfaceContainer, pinnedShape(index, content.pinned.size))
-            rowContent(
-                row,
-                row.id == openAgent,
-                { onOpenAgent(row.id) },
-                Modifier.itemMotion(this).then(tracking).padding(horizontal = 8.dp).then(group),
-                onAgentActions?.let { { it(row.id) } },
-            )
+            RowWithMenu(row.id, rowMenu, menuState, Modifier.itemMotion(this).then(tracking).padding(horizontal = 8.dp).then(group)) { onLongClick ->
+                rowContent(row, row.id == openAgent, { onOpenAgent(row.id) }, Modifier, onLongClick)
+            }
         }
         if (content.pinned.isNotEmpty()) {
             item(key = PINNED_GAP, contentType = PINNED_GAP) { Spacer(Modifier.itemMotion(this).height(12.dp)) }
         }
         items(content.agents, key = { it.id }, contentType = { AGENT }) { row ->
             val tracking = remember(row.id, returnTo) { rowModifier(row.id) }
-            rowContent(row, row.id == openAgent, { onOpenAgent(row.id) }, Modifier.itemMotion(this).then(tracking).padding(horizontal = 8.dp), onAgentActions?.let { { it(row.id) } })
+            RowWithMenu(row.id, rowMenu, menuState, Modifier.itemMotion(this).then(tracking).padding(horizontal = 8.dp)) { onLongClick ->
+                rowContent(row, row.id == openAgent, { onOpenAgent(row.id) }, Modifier, onLongClick)
+            }
         }
         content.empty?.let { empty ->
             item(key = EMPTY, contentType = EMPTY) {

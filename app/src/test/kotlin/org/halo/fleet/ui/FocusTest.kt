@@ -38,7 +38,7 @@ import org.halo.fleet.sync.Inbox
 import org.halo.fleet.sync.StallNotice
 import org.halo.fleet.sync.StallStatus
 import org.halo.fleet.ui.actions.StatusMenu
-import org.halo.fleet.ui.actions.MenuGroups
+import org.halo.fleet.ui.actions.MenuContent
 import org.halo.fleet.ui.agents.AgentListContent
 import org.halo.fleet.ui.agents.AgentListPane
 import org.halo.fleet.ui.agents.AgentRowModel
@@ -292,7 +292,7 @@ class FocusTest {
             ),
         )
         var closed = 0
-        show { MenuGroups(menu, inSheet = true, focusFirst = true, onClose = { closed++ }, onChoose = {}) }
+        show { MenuContent(menu, focusFirst = true, onClose = { closed++ }, onChoose = {}) }
         compose.onNode(hasText("Rename…") and hasClickAction()).assertIsFocused()
 
         compose.onNode(isFocused()).performKeyInput { pressKey(Key.MoveEnd) }
@@ -309,6 +309,30 @@ class FocusTest {
         menu = menu.copy(rename = false)
         compose.waitForIdle()
         assertEquals(2, closed)
+    }
+
+    @Test
+    fun `Right turns the agent menu to its snooze choices and Left turns it back`() {
+        val menu = StatusMenu(
+            inbox = Inbox.PENDING, until = null, pinned = false, rename = true, pin = true,
+            restore = false, settle = true, snooze = true, stopBackground = false, delete = true,
+        )
+        var closed = 0
+        show { MenuContent(menu, focusFirst = true, onClose = { closed++ }, onChoose = {}) }
+        compose.onNode(hasText("Snooze") and hasClickAction()).focus()
+
+        compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionRight) }
+        compose.waitForIdle()
+        compose.onNode(hasText("For an hour") and hasClickAction()).assertIsFocused()
+        compose.onNode(isFocused()).performKeyInput { pressKey(Key.MoveEnd) }
+        compose.waitForIdle()
+        compose.onNode(hasText("Choose a time…") and hasClickAction()).assertIsFocused()
+
+        compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionLeft) }
+        compose.waitForIdle()
+        compose.onNode(hasText("Snooze") and hasClickAction()).assertIsFocused()
+        compose.onNodeWithText("For an hour").assertDoesNotExist()
+        assertEquals(0, closed)
     }
 
     @Test

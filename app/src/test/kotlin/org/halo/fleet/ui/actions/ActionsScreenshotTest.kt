@@ -14,6 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.navigation3.runtime.NavBackStack
 import androidx.test.core.app.ActivityScenario
@@ -29,8 +30,6 @@ import org.halo.fleet.sync.AgentListState
 import org.halo.fleet.sync.StallNotice
 import org.halo.fleet.sync.StallReason
 import org.halo.fleet.sync.StallStatus
-import org.halo.fleet.sync.agentTitle
-import org.halo.fleet.sync.roleTitle
 import org.halo.fleet.ui.AgentNavigation
 import org.halo.fleet.ui.AgentScreenContent
 import org.halo.fleet.ui.Destination
@@ -64,8 +63,8 @@ import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
 
 /**
- * The stall notice in every appearance, and the status menu and its dialogs
- * on a light phone, with the menu below its button on a light tablet.
+ * The stall notice in every appearance, the status menu on light and dark
+ * phones and a light tablet, and its dialogs on a light phone.
  */
 @OptIn(ExperimentalRoborazziApi::class)
 @RunWith(ParameterizedRobolectricTestRunner::class)
@@ -114,27 +113,20 @@ class ActionsScreenshotTest(private val appearance: Appearance) {
     }
 
     @Test
-    fun menuIdle() = capture("status_menu_idle", only = Appearance.PhoneLight) { AgentWithSheet(SampleAgents.READY) }
+    fun menuIdle() = captureMenu("status_menu_idle", SampleAgents.READY)
 
     @Test
-    fun menuWorking() = capture("status_menu_working", only = Appearance.PhoneLight) {
-        AgentWithSheet(WORKING, background = true)
-    }
+    fun menuWorking() = captureMenu("status_menu_working", WORKING, background = true)
 
     @Test
-    fun menuSettled() = capture("status_menu_settled", only = Appearance.PhoneLight) { AgentWithSheet(SETTLED) }
+    fun menuSettled() = captureMenu("status_menu_settled", SETTLED)
 
     @Test
-    fun menuSnoozed() = capture("status_menu_snoozed", only = Appearance.PhoneLight) { AgentWithSheet(SNOOZED) }
+    fun menuSnoozed() = captureMenu("status_menu_snoozed", SNOOZED)
 
-    /** On larger windows the menu drops down below its button. */
+    /** **Snooze** turns the menu to its choices in place. */
     @Test
-    fun menuDropdown() {
-        assumeTrue(appearance == Appearance.TabletLight)
-        captureScreen("status_menu_dropdown", before = { compose.onNodeWithContentDescription("Agent actions").performClick() }) {
-            Agent(SampleAgents.READY)
-        }
-    }
+    fun menuSnoozeChoices() = captureMenu("status_menu_snooze", SampleAgents.READY, snooze = true)
 
     @Test
     fun rename() = capture("rename", only = Appearance.PhoneLight) {
@@ -199,30 +191,31 @@ class ActionsScreenshotTest(private val appearance: Appearance) {
 
     private fun details(id: String) = summary(id).let { AgentDetails(id = it.id, role = it.role, title = it.title, pinned = it.pinned, metadataVersion = it.metadataVersion) }
 
-    @Composable
-    private fun AgentWithSheet(id: String, background: Boolean = false) {
-        val summary = summary(id)
-        Agent(id) {
-            StatusMenuSheet(
-                statusMenu(summary, details(id), background = background)!!.copy(trace = false),
-                agentTitle(summary, SampleAgents.roleTitles.roleTitle(summary.role)),
-                onDismiss = {},
-                onAction = {},
-            )
+    /** The agent [id] with its menu open from the top app bar, turned to the snooze choices when [snooze]. */
+    private fun captureMenu(screen: String, id: String, background: Boolean = false, snooze: Boolean = false) {
+        assumeTrue(appearance in MENU_APPEARANCES)
+        val open = {
+            compose.onNodeWithContentDescription("Agent actions").performClick()
+            if (snooze) {
+                ShadowLooper.idleMainLooper()
+                compose.mainClock.advanceTimeBy(SETTLE_MILLIS)
+                compose.onNodeWithText("Snooze").performClick()
+            }
         }
+        captureScreen(screen, before = open) { Agent(id, background = background) }
     }
 
     @Composable
     private fun AgentWithNotice(stall: StallStatus) = Agent(SampleAgents.READY, notice = stall)
 
-    /** The agent [id] open beside or over the list, with its menu, an optional [notice] and [overlay]. */
+    /** The agent [id] open beside or over the list, with its menu and an optional [notice]. */
     @Composable
     private fun Agent(
         id: String,
         actions: AgentActions? = null,
         working: Boolean = false,
+        background: Boolean = false,
         notice: StallStatus? = null,
-        overlay: @Composable () -> Unit = {},
     ) {
         val backStack = remember { NavBackStack<Destination>(Destination.AgentList, Destination.Agent(id)) }
         val chat = remember { quiet() }
@@ -244,7 +237,7 @@ class ActionsScreenshotTest(private val appearance: Appearance) {
                     SampleAgents.roleTitles,
                     chrome,
                     onShowTrace = {},
-                    menu = statusMenu(list.agents[agent.id], details(agent.id)),
+                    menu = statusMenu(list.agents[agent.id], details(agent.id), background = background),
                 ) {
                     if (actions != null) {
                         ActionDialogs(actions, list.agents, SampleAgents.roleTitles, agent.id, working, onSnooze = {})
@@ -273,7 +266,6 @@ class ActionsScreenshotTest(private val appearance: Appearance) {
                     ) {
                         ConversationBody(chat, SampleConversation.images, connectionDown = false, onRetry = {}, onLoadOlder = {}, onLeave = {})
                     }
-                    overlay()
                 }
             },
         )
@@ -337,6 +329,7 @@ class ActionsScreenshotTest(private val appearance: Appearance) {
         private const val MINUTE = 60_000L
         private const val HOUR = 60 * MINUTE
         private const val SETTLE_MILLIS = 2_000L
+        private val MENU_APPEARANCES = setOf(Appearance.PhoneLight, Appearance.PhoneDark, Appearance.TabletLight)
         private const val WORKING = "100000000000000000000000000000000021"
         private const val SETTLED = "100000000000000000000000000000000041"
         private const val SNOOZED = "100000000000000000000000000000000031"

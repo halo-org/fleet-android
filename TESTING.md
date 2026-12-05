@@ -52,7 +52,7 @@ For each, swipe back slowly, cancel, then swipe again and complete. → The pred
 - [ ] Open a page inside the role editor (Tools, then a tool). → Back returns step by step to the editor, and the editor's own “Discard changes?” only asks when leaving it.
 - [ ] Edit a role and change something, then swipe back. → The animation starts and “Discard changes?” asks before leaving. Unchanged, it leaves at once.
 - [ ] Edit a provider and change a field, then swipe back. → The animation shows the provider page and “Discard changes?” asks first. Same for **Add provider**, **Add plugin** and **Upgrade**. On **Review access** (and a plugin's review), back returns to the form with nothing lost, and the form's action reopens the review.
-- [ ] Open the agent actions sheet, the role chooser and the snooze date and time pickers. → Back closes each, with the sheet following the gesture.
+- [ ] Open the agent actions menu, turn it to **Snooze**, then open the role chooser and the snooze date and time pickers. → Back closes each (the menu at once, from either page), with the chooser sheet following the gesture.
 - [ ] Open an image full size. → It shrinks with the gesture and closes.
 - [ ] Open a subagent's subagent from Trace, then go back twice. → Each step returns to the agent below, at its call.
 - [ ] Open Trace from an agent's ⋮ menu (**Show trace**), then go back. → Trace eases away under the gesture and chat returns; the next back leaves the agent.
@@ -96,8 +96,9 @@ For each, swipe back slowly, cancel, then swipe again and complete. → The pred
 
 ## Motion, animations and haptics
 
-- [ ] Open and close the agent actions sheet on a phone, the actions menu on a tablet, and **Rename…**. → Each moves quickly and smoothly with Material's motion, without stutter.
-- [ ] Drag the agent actions sheet down slowly. → Released before a third it settles back, past a third it closes. A quick flick closes it from anywhere.
+- [ ] Open and close the agent actions menu on a phone and a tablet, turn it to **Snooze** and back, and open **Rename…**. → Each moves quickly and smoothly with Material's motion, without stutter; the menu stays anchored to ⋮ as it turns.
+- [ ] Long-press an agent row near the top and near the bottom of the list. → A tick is felt and the actions menu opens at the finger, below it or above it where there is no room, with no sheet. Choose **Snooze**, then **For an hour**. → The menu closes and the agent leaves Ready.
+- [ ] Drag the role chooser sheet down slowly. → Released before a third it settles back, past a third it closes. A quick flick closes it from anywhere.
 - [ ] Turn on **Remove animations** in accessibility settings, then open sheets, menus, an agent, a GIF and Settings. → Things appear without movement, and GIFs hold their first frame.
 - [ ] Toggle **Notify when agents finish**, long-press an agent reply, and send a message. → A tick is felt for each.
 - [ ] Press and hold an agent row, a Trace row and send. → Each shows a ripple, and send squares its corners while held.
@@ -110,6 +111,7 @@ For each, swipe back slowly, cancel, then swipe again and complete. → The pred
 - [ ] With TalkBack, open Settings and an agent. → Each screen's name is spoken as it opens.
 - [ ] With TalkBack, put focus on a running tool row in Trace and let it finish. → Focus stays on that row.
 - [ ] With TalkBack, explore the agent list, a chat, Trace, the composer and Settings. → Every control has a label, and rows read as one item.
+- [ ] With TalkBack, open an agent's ⋮ (“Agent actions, Collapsed”), choose **Snooze**, then use the row's **Agent actions** action in the list. → The menu's items are read; on the Snooze page the first row reads “Back, Snooze” and returns to the main items; the row's menu opens at its end.
 - [ ] With TalkBack, on the new-agent page, focus the role and Options chips, then send with a required option missing. → They read “Change role: <title>” and “Options, 2 set” or “A required option is missing”; the sheet opens and the problem is read. On a role page, the New agent button reads “New agent with this role”.
 - [ ] Set font size to the largest (200%) and display size to large. → The list, a chat, Trace, the composer, the new-agent page and its Options, a role page and the role editor and Settings stay usable; text wraps rather than clipping, and nothing overlaps.
 
@@ -119,10 +121,11 @@ For each, swipe back slowly, cancel, then swipe again and complete. → The pred
 - [ ] On a tablet, press Ctrl+B twice. → The list hides and returns. On a phone in an agent, Ctrl+B shows the list and again returns to the agent.
 - [ ] Press Ctrl+N and Ctrl+Shift+O. → Each opens the new-agent page. Open **Rename…** and press Ctrl+Shift+O. → Nothing happens behind the dialog.
 - [ ] Press Meta+/. → The system's shortcut helper lists Fleet's shortcuts.
-- [ ] On a phone, open an agent's actions and press Escape twice. → The sheet closes, then the agent returns to the list.
+- [ ] On a phone, open an agent's actions and press Escape twice. → The menu closes, then the agent returns to the list.
 - [ ] On a phone, press Tab repeatedly on the agent list. → Focus cycles through the list's controls only.
 - [ ] While an agent works, right-click send with a mouse, then focus send and press the menu key and Shift+F10. → Each opens the delivery menu. Escape closes it, with focus back in the field.
-- [ ] On a tablet, open the agent actions with Enter and choose **Pin** with Enter. → The menu closes and the actions button is focused.
+- [ ] On a tablet, open the agent actions with Enter and choose **Pin** with Enter. → The menu closes and the actions button is focused. Open it again, move to **Snooze** and press Right. → **For an hour** is focused; Left returns to **Snooze**.
+- [ ] Focus an agent row and hold Enter. → The actions menu opens at the row's end on its first item; Escape closes it with focus back on the row.
 - [ ] Open a role low in the role list with Enter, press Escape. → The list is back where it was with that role focused. Same for a provider in Providers, the Plugins row and a plugin in Plugins.
 - [ ] On the new-agent page with a keyboard, send with a required option missing. → The Options sheet opens with the row at fault focused; Enter opens its editor with the field focused.
 - [ ] Focus a running call's **Show call** in Trace, let the call finish, then press Tab. → Focus continues from the next call or the top bar.

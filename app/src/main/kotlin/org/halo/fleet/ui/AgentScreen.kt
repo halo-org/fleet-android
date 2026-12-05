@@ -473,7 +473,7 @@ fun AgentScreenContent(
         },
         actions = {
             if (shownMenu != null) {
-                StatusMenuButton(shownMenu, title, menuEnabled) { action ->
+                StatusMenuButton(shownMenu, menuEnabled) { action ->
                     when (action) {
                         MenuAction.ShowTrace -> onShowTrace(true)
                         MenuAction.ShowChat -> onShowTrace(false)
