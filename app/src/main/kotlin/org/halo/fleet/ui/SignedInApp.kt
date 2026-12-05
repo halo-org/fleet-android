@@ -62,6 +62,7 @@ import androidx.compose.material3.adaptive.layout.calculatePaneScaffoldDirective
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.focus.FocusRequester
 import androidx.core.content.edit
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import org.halo.fleet.AppContainer
 import org.halo.fleet.ui.roles.RoleScaffold
@@ -95,6 +96,13 @@ fun SignedInApp(signedIn: SignedInSession, container: AppContainer) {
         container.openAgent.filterNotNull().collect { agent ->
             container.openAgent.value = null
             backStack.show(Destination.Agent(agent))
+        }
+    }
+    LaunchedEffect(signedIn) {
+        // The launcher's New agent shortcut.
+        container.openNewAgent.filter { it }.collect {
+            container.openNewAgent.value = false
+            backStack.show(Destination.NewAgent)
         }
     }
     // No notification shows for the agent on screen, and opening it closes its notification.

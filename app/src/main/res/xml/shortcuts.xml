@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="new_agent"
+        android:icon="@drawable/ic_shortcut_new_agent"
+        android:shortcutShortLabel="@string/new_agent">
+        <intent
+            android:action="org.halo.fleet.action.NEW_AGENT"
+            android:targetClass="org.halo.fleet.MainActivity"
+            android:targetPackage="org.halo.fleet" />
+    </shortcut>
+</shortcuts>

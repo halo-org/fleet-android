@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.activity.enableEdgeToEdge
 import org.halo.fleet.notifications.AgentNotifications
 import org.halo.fleet.session.SessionState
+import org.halo.fleet.ui.ACTION_NEW_AGENT
 import org.halo.fleet.ui.shortcutFor
 import org.halo.fleet.ui.shortcutList
 import org.halo.fleet.ui.FleetApp
@@ -60,9 +61,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun receive(intent: Intent?) {
+        val container = (application as FleetApplication).container
         receiveShared(intent)
         receiveText(intent)
-        AgentNotifications.agentOf(intent)?.let { (application as FleetApplication).container.openAgent.value = it }
+        AgentNotifications.agentOf(intent)?.let { container.openAgent.value = it }
+        if (intent?.action == ACTION_NEW_AGENT) container.openNewAgent.value = true
     }
 
     /** Images shared to the app go to the new-agent page. */

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The New agent launcher shortcut, in the wallpaper's colors. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@android:color/system_accent1_100" />
+    <foreground android:drawable="@drawable/ic_shortcut_new_agent_glyph" />
+    <monochrome android:drawable="@drawable/ic_shortcut_new_agent_glyph" />
+</adaptive-icon>

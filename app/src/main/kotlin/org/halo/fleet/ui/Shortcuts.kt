@@ -4,6 +4,9 @@ import android.view.KeyEvent
 import androidx.annotation.StringRes
 import org.halo.fleet.R
 
+/** The action of the launcher's **New agent** shortcut, declared in `res/xml/shortcuts.xml`. */
+const val ACTION_NEW_AGENT = "org.halo.fleet.action.NEW_AGENT"
+
 /** What a keyboard shortcut does in the signed-in app. */
 enum class Shortcut { NewAgent, ToggleList }
 

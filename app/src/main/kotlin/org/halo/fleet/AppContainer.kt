@@ -85,6 +85,9 @@ class AppContainer(private val application: Application) {
     /** An agent to open, such as one whose notification was tapped. */
     val openAgent = MutableStateFlow<String?>(null)
 
+    /** Whether to open the new-agent page, as the launcher's **New agent** shortcut asks. */
+    val openNewAgent = MutableStateFlow(false)
+
     /** Keyboard shortcuts pressed, for the signed-in app to act on. */
     val shortcuts = MutableSharedFlow<Shortcut>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
