@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -13,6 +12,8 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -37,7 +38,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -74,12 +76,14 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.halo.fleet.R
+import org.halo.fleet.ui.EmptyState
 import org.halo.fleet.ui.LocalHeaderFocus
 import org.halo.fleet.sync.compareDecimal
 
@@ -122,6 +126,7 @@ fun ConversationBody(
 }
 
 /** A message in place of the conversation, with **Retry** when there is something to retry. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun Notice(text: String, modifier: Modifier, progress: Boolean = false, onRetry: (() -> Unit)? = null) {
     Column(
@@ -129,10 +134,10 @@ private fun Notice(text: String, modifier: Modifier, progress: Boolean = false, 
             .fillMaxSize()
             .padding(24.dp)
             .semantics { liveRegion = LiveRegionMode.Polite },
-        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        if (progress) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+        if (progress) LoadingIndicator()
         Text(
             text,
             style = MaterialTheme.typography.bodyLarge,
@@ -226,7 +231,8 @@ internal fun ChatList(
     // Focus that moves the view, as keys do, is the reader moving.
     val bringIntoView = LocalBringIntoViewSpec.current
     val focusScrolling = remember(bringIntoView, scroll) { bringIntoView.reporting(scroll::stopFollowing) }
-    Box(modifier.fillMaxSize().then(insets.modifier)) {
+    BoxWithConstraints(modifier.fillMaxSize().then(insets.modifier)) {
+        val side = readingMargin(maxWidth)
         CompositionLocalProvider(LocalBringIntoViewSpec provides focusScrolling) {
             LazyColumn(
                 state = list,
@@ -234,8 +240,8 @@ internal fun ChatList(
                     .fillMaxSize()
                     .nestedScroll(scroll.readerScrolling),
                 contentPadding = PaddingValues(
-                    start = 16.dp,
-                    end = 16.dp,
+                    start = side,
+                    end = side,
                     top = 8.dp,
                     bottom = 24.dp + insets.bottom(),
                 ),
@@ -270,8 +276,8 @@ internal fun ChatList(
                 .align(Alignment.BottomEnd)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.End))
                 .padding(16.dp),
-            enter = fadeIn() + scaleIn(),
-            exit = fadeOut() + scaleOut(),
+            enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) + scaleIn(MaterialTheme.motionScheme.fastSpatialSpec()),
+            exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) + scaleOut(MaterialTheme.motionScheme.fastSpatialSpec()),
         ) {
             SmallFloatingActionButton(onClick = { scope.launch { scroll.toLatest(smooth = true) } }) {
                 Icon(painterResource(R.drawable.ic_arrow_downward), contentDescription = stringResource(R.string.scroll_to_latest))
@@ -307,20 +313,21 @@ private fun UserMessage(message: ChatItem.UserMessage, images: BlobImages, onOpe
     Column(
         modifier
             .fillMaxWidth()
-            .padding(start = 48.dp)
+            .padding(start = 56.dp)
             .semantics { contentDescription = label },
         horizontalAlignment = Alignment.End,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (message.text.isNotEmpty()) {
             Surface(
-                shape = RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp),
-                color = MaterialTheme.colorScheme.secondaryContainer,
+                shape = UserBubble,
+                color = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
             ) {
                 SelectionContainer {
                     Text(
                         message.text,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                         style = MaterialTheme.typography.bodyLarge,
                     )
                 }
@@ -340,13 +347,13 @@ private fun AgentReply(reply: ChatItem.AgentReply, modifier: Modifier) {
     Column(modifier.fillMaxWidth().semantics { contentDescription = label }) {
         SelectionContainer { MarkdownBlocks(reply.blocks) }
         reply.copyText?.let { text ->
-            CopyButton(text, stringResource(R.string.copy_response), Modifier.padding(top = 2.dp).offsetStart())
+            // A quiet row of actions under the reply, its first glyph in line with the text.
+            Row(Modifier.offset(x = (-12).dp)) {
+                CopyButton(text, stringResource(R.string.copy_response))
+            }
         }
     }
 }
-
-/** Lines an icon button's glyph up with the text above it. */
-private fun Modifier.offsetStart(): Modifier = this.then(Modifier.graphicsLayer { translationX = -12.dp.toPx() })
 
 @Composable
 private fun ToolImages(item: ChatItem.ToolImages, images: BlobImages, onOpenImage: (String) -> Unit, modifier: Modifier) {
@@ -364,28 +371,40 @@ private fun ToolImages(item: ChatItem.ToolImages, images: BlobImages, onOpenImag
 
 @Composable
 private fun Marker(kind: MarkerKind, modifier: Modifier) {
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        HorizontalDivider(Modifier.weight(1f))
-        Text(
-            stringResource(if (kind == MarkerKind.Compacted) R.string.context_compacted else R.string.interrupted),
-            modifier = Modifier.padding(horizontal = 12.dp),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        HorizontalDivider(Modifier.weight(1f))
+    Row(modifier.fillMaxWidth().heightIn(min = STATUS_HEIGHT), verticalAlignment = Alignment.CenterVertically) {
+        HorizontalDivider(Modifier.weight(1f), color = MaterialTheme.colorScheme.outlineVariant)
+        Row(
+            Modifier.padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                painterResource(if (kind == MarkerKind.Compacted) R.drawable.ic_compress else R.drawable.ic_stop),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(14.dp),
+            )
+            Text(
+                stringResource(if (kind == MarkerKind.Compacted) R.string.context_compacted else R.string.interrupted),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        HorizontalDivider(Modifier.weight(1f), color = MaterialTheme.colorScheme.outlineVariant)
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun WorkingIndicator(indicator: Indicator) {
     Row(
         Modifier
-            .heightIn(min = 32.dp)
+            .heightIn(min = STATUS_HEIGHT)
             .semantics { liveRegion = LiveRegionMode.Polite },
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+        LoadingIndicator(Modifier.size(STATUS_MARK))
         Text(
             stringResource(
                 when (indicator) {
@@ -405,12 +424,14 @@ private fun WorkingIndicator(indicator: Indicator) {
 private fun BackgroundHint() {
     Row(
         Modifier
-            .heightIn(min = 32.dp)
+            .heightIn(min = STATUS_HEIGHT)
             .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Spacer(Modifier.padding(start = 4.dp).size(8.dp).background(MaterialTheme.colorScheme.tertiary, CircleShape))
+        Box(Modifier.size(STATUS_MARK), contentAlignment = Alignment.Center) {
+            Spacer(Modifier.size(8.dp).background(MaterialTheme.colorScheme.tertiary, CircleShape))
+        }
         Text(
             stringResource(R.string.running_in_background),
             style = MaterialTheme.typography.bodyMedium,
@@ -421,23 +442,18 @@ private fun BackgroundHint() {
 
 @Composable
 private fun NoMessages() {
-    Text(
-        stringResource(R.string.no_messages),
-        modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
-        style = MaterialTheme.typography.bodyLarge,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        textAlign = TextAlign.Center,
-    )
+    EmptyState(R.drawable.ic_chat, stringResource(R.string.no_messages), Modifier.padding(vertical = 48.dp))
 }
 
 /** Earlier history loading, or failing with **Retry**, floating over the top of the chat or Trace. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun OlderHistoryStatus(older: OlderHistory, onRetry: () -> Unit, modifier: Modifier) {
     AnimatedVisibility(
         visible = older == OlderHistory.Loading || older == OlderHistory.Failed,
         modifier = modifier.padding(8.dp),
-        enter = fadeIn(),
-        exit = fadeOut(),
+        enter = fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
+        exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
     ) {
         Surface(
             shape = CircleShape,
@@ -454,8 +470,8 @@ internal fun OlderHistoryStatus(older: OlderHistory, onRetry: () -> Unit, modifi
                 }
             } else {
                 val label = stringResource(R.string.older_loading)
-                Box(Modifier.padding(10.dp).semantics { contentDescription = label }) {
-                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                Box(Modifier.padding(4.dp).semantics { contentDescription = label }) {
+                    LoadingIndicator(Modifier.size(32.dp))
                 }
             }
         }
@@ -467,7 +483,8 @@ internal fun OlderHistoryStatus(older: OlderHistory, onRetry: () -> Unit, modifi
 private fun Modifier.riseIn(rise: Boolean): Modifier {
     if (!rise) return this
     val progress = remember { Animatable(0f) }
-    LaunchedEffect(progress) { progress.animateTo(1f, tween(RISE_MILLIS)) }
+    val spec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    LaunchedEffect(progress) { progress.animateTo(1f, spec) }
     return graphicsLayer {
         alpha = progress.value
         translationY = (1f - progress.value) * RISE_DISTANCE.toPx()
@@ -504,5 +521,13 @@ private const val INDICATOR = "indicator"
 private const val BACKGROUND = "background"
 private const val EMPTY = "empty"
 private const val OLDER_AHEAD = 3
-private const val RISE_MILLIS = 140
+private val STATUS_HEIGHT = 32.dp
+private val STATUS_MARK = 28.dp
+private val UserBubble = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomEnd = 8.dp, bottomStart = 24.dp)
+
+/** How wide the chat and Trace read at most, centered in a wider pane. */
+val ReadingWidth = 760.dp
+
+/** The space beside content of at most [ReadingWidth] in [width], and at least 16 dp. */
+fun readingMargin(width: Dp): Dp = maxOf(16.dp, (width - ReadingWidth) / 2)
 private val RISE_DISTANCE = 6.dp

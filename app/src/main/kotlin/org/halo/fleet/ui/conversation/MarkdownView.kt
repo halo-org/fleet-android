@@ -1,7 +1,7 @@
 package org.halo.fleet.ui.conversation
 
 import android.content.ClipData
-import androidx.compose.foundation.border
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,10 +16,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,8 +31,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
@@ -42,6 +47,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -49,9 +55,13 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -60,7 +70,7 @@ import org.halo.fleet.R
 /** Draws parsed Markdown. Links open through the screen's [androidx.compose.ui.platform.LocalUriHandler]. */
 @Composable
 fun MarkdownBlocks(blocks: List<MarkdownBlock>, modifier: Modifier = Modifier) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         for (block in blocks) MarkdownBlockView(block)
     }
 }
@@ -68,27 +78,32 @@ fun MarkdownBlocks(blocks: List<MarkdownBlock>, modifier: Modifier = Modifier) {
 @Composable
 private fun MarkdownBlockView(block: MarkdownBlock) {
     when (block) {
-        is MarkdownBlock.Paragraph -> MarkdownText(block.text, MaterialTheme.typography.bodyLarge)
+        is MarkdownBlock.Paragraph -> MarkdownText(block.text, bodyStyle())
         is MarkdownBlock.Heading -> MarkdownText(
             block.text,
             headingStyle(block.level),
-            Modifier.padding(top = 4.dp).semantics { heading() },
+            Modifier.padding(top = 8.dp).semantics { heading() },
         )
-        is MarkdownBlock.Code -> CodeBlock(block.code)
+        is MarkdownBlock.Code -> CodeBlock(block.code, block.language)
         is MarkdownBlock.Quote -> {
-            val bar = MaterialTheme.colorScheme.outlineVariant
-            MarkdownBlocks(
-                block.blocks,
-                Modifier
-                    .drawBehind { drawRect(bar, size = Size(3.dp.toPx(), size.height)) }
-                    .padding(start = 15.dp),
-            )
+            val bar = MaterialTheme.colorScheme.primary
+            CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant) {
+                MarkdownBlocks(
+                    block.blocks,
+                    Modifier
+                        .drawBehind {
+                            val width = QUOTE_BAR.toPx()
+                            drawRoundRect(bar, size = Size(width, size.height), cornerRadius = CornerRadius(width / 2))
+                        }
+                        .padding(start = 16.dp),
+                )
+            }
         }
-        is MarkdownBlock.Items -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        is MarkdownBlock.Items -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             block.items.forEachIndexed { index, item -> ListItemView(item, block.start?.let { "${it + index}." }) }
         }
         is MarkdownBlock.Table -> TableView(block)
-        MarkdownBlock.Rule -> HorizontalDivider(Modifier.padding(vertical = 4.dp))
+        MarkdownBlock.Rule -> HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
         // A tag that marks a part of a prompt is set apart from the prose it marks.
         is MarkdownBlock.Tag -> Text(
             block.text,
@@ -97,6 +112,10 @@ private fun MarkdownBlockView(block: MarkdownBlock) {
         )
     }
 }
+
+/** Prose, with room between its lines for reading at length. */
+@Composable
+private fun bodyStyle(): TextStyle = MaterialTheme.typography.bodyLarge.copy(lineHeight = 26.sp)
 
 @Composable
 private fun headingStyle(level: Int): TextStyle = when (level) {
@@ -109,128 +128,194 @@ private fun headingStyle(level: Int): TextStyle = when (level) {
 @Composable
 private fun ListItemView(item: MarkdownBlock.Item, number: String?) {
     Row {
-        Box(Modifier.widthIn(min = 24.dp).padding(end = 6.dp), contentAlignment = Alignment.TopEnd) {
+        Box(Modifier.widthIn(min = 24.dp).padding(end = 8.dp), contentAlignment = Alignment.TopEnd) {
             when {
                 item.checked != null -> Icon(
                     painterResource(if (item.checked) R.drawable.ic_check_box else R.drawable.ic_check_box_outline_blank),
                     contentDescription = stringResource(if (item.checked) R.string.task_done else R.string.task_not_done),
                     // Sized in sp, so the box grows with the text.
-                    modifier = Modifier.padding(top = 2.dp).size(with(LocalDensity.current) { 20.sp.toDp() }),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 3.dp).size(with(LocalDensity.current) { 20.sp.toDp() }),
+                    tint = if (item.checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                else -> Text(number ?: "•", style = MaterialTheme.typography.bodyLarge)
+                else -> Text(number ?: "•", style = bodyStyle(), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         MarkdownBlocks(item.blocks, Modifier.weight(1f))
     }
 }
 
+/** Text with its links, and its inline code on small rounded chips drawn behind it. */
 @Composable
 private fun MarkdownText(text: AnnotatedString, style: TextStyle, modifier: Modifier = Modifier) {
-    Text(styled(text), modifier, style = style)
-}
-
-/** Adds the theme's colors to inline code and links, which parsing left as annotations. */
-@Composable
-private fun styled(text: AnnotatedString): AnnotatedString {
-    val code = MaterialTheme.colorScheme.surfaceContainerHighest
-    val link = MaterialTheme.colorScheme.primary
-    return remember(text, code, link) { styled(text, code, link) }
-}
-
-private fun styled(text: AnnotatedString, code: Color, link: Color): AnnotatedString {
-    val codes = text.getStringAnnotations(MarkdownTags.CODE, 0, text.length)
-    val urls = text.getStringAnnotations(MarkdownTags.URL, 0, text.length)
-    if (codes.isEmpty() && urls.isEmpty()) return text
-    val linkStyles = TextLinkStyles(SpanStyle(color = link, textDecoration = TextDecoration.Underline))
-    return buildAnnotatedString {
-        append(text)
-        for (range in codes) addStyle(SpanStyle(background = code), range.start, range.end)
-        for (range in urls) addLink(LinkAnnotation.Url(range.item, linkStyles), range.start, range.end)
+    val styled = styled(text)
+    val codes = remember(text) { text.getStringAnnotations(MarkdownTags.CODE, 0, text.length).map { it.start until it.end } }
+    if (codes.isEmpty()) {
+        Text(styled, modifier, style = style)
+        return
     }
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val chip = MaterialTheme.colorScheme.surfaceContainerHighest
+    Text(
+        styled,
+        modifier.drawBehind { layout?.let { drawCodeChips(it, codes, chip) } },
+        style = style,
+        onTextLayout = { layout = it },
+    )
 }
 
-/** Code in a monospace font that scrolls sideways rather than wrapping, with **Copy code**. */
-@Composable
-private fun CodeBlock(code: String) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-    ) {
-        Row {
-            Text(
-                code,
-                modifier = Modifier
-                    .weight(1f)
-                    .horizontalScroll(rememberScrollState())
-                    .padding(start = 16.dp, top = 14.dp, bottom = 14.dp, end = 8.dp),
-                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-                softWrap = false,
+/** A rounded chip behind each line of each range, a little wider than its glyphs. */
+private fun DrawScope.drawCodeChips(layout: TextLayoutResult, ranges: List<IntRange>, color: Color) {
+    val outset = 3.dp.toPx()
+    val inset = 1.dp.toPx()
+    val radius = CornerRadius(6.dp.toPx())
+    val length = layout.layoutInput.text.length
+    for (range in ranges) {
+        if (range.isEmpty() || range.last >= length) continue
+        for (line in layout.getLineForOffset(range.first)..layout.getLineForOffset(range.last)) {
+            val start = max(range.first, layout.getLineStart(line))
+            val end = min(range.last + 1, layout.getLineEnd(line, visibleEnd = true))
+            if (end <= start) continue
+            val left = layout.getHorizontalPosition(start, usePrimaryDirection = true)
+            val right = layout.getHorizontalPosition(end, usePrimaryDirection = true).let { if (end == layout.getLineEnd(line, true)) layout.getLineRight(line) else it }
+            val top = layout.getLineTop(line)
+            val bottom = layout.getLineBottom(line)
+            drawRoundRect(
+                color,
+                topLeft = Offset(min(left, right) - outset, top + inset),
+                size = Size(abs(right - left) + outset * 2, bottom - top - inset * 2),
+                cornerRadius = radius,
             )
-            CopyButton(code, stringResource(R.string.copy_code))
         }
     }
 }
 
-/** A table whose columns line up, scrolling sideways when it is wider than the message. */
+/** Adds the theme's color to links, which parsing left as annotations. */
+@Composable
+private fun styled(text: AnnotatedString): AnnotatedString {
+    val link = MaterialTheme.colorScheme.primary
+    return remember(text, link) { styled(text, link) }
+}
+
+private fun styled(text: AnnotatedString, link: Color): AnnotatedString {
+    val urls = text.getStringAnnotations(MarkdownTags.URL, 0, text.length)
+    if (urls.isEmpty()) return text
+    val linkStyles = TextLinkStyles(SpanStyle(color = link, textDecoration = TextDecoration.Underline))
+    return buildAnnotatedString {
+        append(text)
+        for (range in urls) addLink(LinkAnnotation.Url(range.item, linkStyles), range.start, range.end)
+    }
+}
+
+/**
+ * Code in a monospace font that scrolls sideways rather than wrapping, under
+ * a small header with its language, if given, and **Copy code**.
+ */
+@Composable
+private fun CodeBlock(code: String, language: String?) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Column {
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    language.orEmpty(),
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                CopyButton(code, stringResource(R.string.copy_code))
+            }
+            Text(
+                code,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace, lineHeight = 20.sp),
+                softWrap = false,
+            )
+        }
+    }
+}
+
+/**
+ * A table in a rounded container whose columns line up, with a line between
+ * rows. It scrolls sideways inside the container when wider than the message.
+ */
 @Composable
 private fun TableView(table: MarkdownBlock.Table) {
     val line = MaterialTheme.colorScheme.outlineVariant
-    val header = MaterialTheme.colorScheme.surfaceContainer
-    Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-        Layout(
-            content = {
-                for (row in table.rows) {
-                    for (column in 0 until table.columns) {
-                        val cell = row.getOrNull(column)
-                        Box(
-                            Modifier
-                                .drawBehind { if (cell?.header == true) drawRect(header) }
-                                .border(0.5.dp, line)
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                        ) {
-                            if (cell != null) {
-                                MarkdownText(
-                                    cell.text,
-                                    MaterialTheme.typography.bodyMedium.copy(
-                                        fontWeight = if (cell.header) FontWeight.SemiBold else null,
-                                        textAlign = when (cell.alignment) {
-                                            MarkdownBlock.Alignment.Start -> TextAlign.Start
-                                            MarkdownBlock.Alignment.Center -> TextAlign.Center
-                                            MarkdownBlock.Alignment.End -> TextAlign.End
-                                        },
-                                    ),
-                                    Modifier.fillMaxWidth(),
-                                )
+    val header = MaterialTheme.colorScheme.surfaceContainerHigh
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, line),
+    ) {
+        Box(Modifier.horizontalScroll(rememberScrollState())) {
+            Layout(
+                content = {
+                    table.rows.forEachIndexed { rowIndex, row ->
+                        val divided = rowIndex < table.rows.lastIndex
+                        for (column in 0 until table.columns) {
+                            val cell = row.getOrNull(column)
+                            val headerCell = row.any { it.header }
+                            Box(
+                                Modifier
+                                    .drawBehind {
+                                        if (headerCell) drawRect(header)
+                                        if (divided) {
+                                            val stroke = 1.dp.toPx()
+                                            drawLine(line, Offset(0f, size.height - stroke / 2), Offset(size.width, size.height - stroke / 2), stroke)
+                                        }
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                            ) {
+                                if (cell != null) {
+                                    MarkdownText(
+                                        cell.text,
+                                        MaterialTheme.typography.bodyMedium.copy(
+                                            fontWeight = if (cell.header) FontWeight.SemiBold else null,
+                                            textAlign = when (cell.alignment) {
+                                                MarkdownBlock.Alignment.Start -> TextAlign.Start
+                                                MarkdownBlock.Alignment.Center -> TextAlign.Center
+                                                MarkdownBlock.Alignment.End -> TextAlign.End
+                                            },
+                                        ),
+                                        Modifier.fillMaxWidth(),
+                                    )
+                                }
                             }
                         }
                     }
+                },
+            ) { cells, _ ->
+                val columns = table.columns
+                val rows = table.rows.size
+                val widest = MAX_CELL_WIDTH.roundToPx()
+                val widths = IntArray(columns) { column ->
+                    (0 until rows).maxOf { row -> cells[row * columns + column].maxIntrinsicWidth(Constraints.Infinity) }
+                        .coerceAtMost(widest)
                 }
-            },
-        ) { cells, _ ->
-            val columns = table.columns
-            val rows = table.rows.size
-            val widest = MAX_CELL_WIDTH.roundToPx()
-            val widths = IntArray(columns) { column ->
-                (0 until rows).maxOf { row -> cells[row * columns + column].maxIntrinsicWidth(Constraints.Infinity) }
-                    .coerceAtMost(widest)
-            }
-            val heights = IntArray(rows) { row ->
-                (0 until columns).maxOf { column -> cells[row * columns + column].maxIntrinsicHeight(widths[column]) }
-            }
-            val placed = cells.mapIndexed { index, cell ->
-                cell.measure(Constraints.fixed(widths[index % columns], heights[index / columns]))
-            }
-            layout(widths.sum(), heights.sum()) {
-                var y = 0
-                for (row in 0 until rows) {
-                    var x = 0
-                    for (column in 0 until columns) {
-                        placed[row * columns + column].place(x, y)
-                        x += widths[column]
+                val heights = IntArray(rows) { row ->
+                    (0 until columns).maxOf { column -> cells[row * columns + column].maxIntrinsicHeight(widths[column]) }
+                }
+                val placed = cells.mapIndexed { index, cell ->
+                    cell.measure(Constraints.fixed(widths[index % columns], heights[index / columns]))
+                }
+                layout(widths.sum(), heights.sum()) {
+                    var y = 0
+                    for (row in 0 until rows) {
+                        var x = 0
+                        for (column in 0 until columns) {
+                            placed[row * columns + column].place(x, y)
+                            x += widths[column]
+                        }
+                        y += heights[row]
                     }
-                    y += heights[row]
                 }
             }
         }
@@ -279,4 +364,5 @@ fun CopyButton(text: String, label: String, modifier: Modifier = Modifier) {
 }
 
 private val MAX_CELL_WIDTH = 280.dp
+private val QUOTE_BAR = 4.dp
 private const val COPIED_MILLIS = 1_500L

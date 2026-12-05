@@ -6,7 +6,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,8 +17,8 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -42,6 +44,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -49,6 +52,7 @@ import kotlinx.coroutines.CancellationException
 import org.halo.fleet.R
 
 /** An image in a message, loaded when it is first shown. Tapping it opens [onOpen]. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun BlobImage(id: String, images: BlobImages, onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
     val density = LocalDensity.current
@@ -56,7 +60,7 @@ fun BlobImage(id: String, images: BlobImages, onOpen: (String) -> Unit, modifier
     val height = with(density) { MAX_HEIGHT.roundToPx() }
     val image = loadedImage(id, images, width, height)
     val description = stringResource(R.string.attached_image)
-    val shape = RoundedCornerShape(12.dp)
+    val shape = MaterialTheme.shapes.large
     when (image) {
         is Loaded.Image -> Image(
             rememberShownPainter(image.image),
@@ -67,23 +71,36 @@ fun BlobImage(id: String, images: BlobImages, onOpen: (String) -> Unit, modifier
                 .clickable(role = Role.Image) { onOpen(id) },
             contentScale = ContentScale.Fit,
         )
+        // The placeholder holds the image's room while it loads, so nothing jumps.
         Loaded.Waiting -> Box(
             modifier
                 .size(PLACEHOLDER_WIDTH, PLACEHOLDER_HEIGHT)
                 .clip(shape)
-                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-        )
-        Loaded.Failed -> Box(
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            contentAlignment = Alignment.Center,
+        ) {
+            LoadingIndicator(Modifier.size(40.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Loaded.Failed -> Column(
             modifier
                 .size(PLACEHOLDER_WIDTH, PLACEHOLDER_HEIGHT)
                 .clip(shape)
-                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-            contentAlignment = Alignment.Center,
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            Icon(
+                painterResource(R.drawable.ic_error),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(24.dp),
+            )
             Text(
                 stringResource(R.string.image_unavailable),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
             )
         }
     }
@@ -93,6 +110,7 @@ fun BlobImage(id: String, images: BlobImages, onOpen: (String) -> Unit, modifier
  * An image full screen, over everything else. It zooms with a pinch or a
  * double tap, and back closes it, following the predictive back gesture.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ImageViewer(id: String, images: BlobImages, onClose: () -> Unit) {
     Dialog(
@@ -126,7 +144,7 @@ fun ImageViewer(id: String, images: BlobImages, onClose: () -> Unit) {
             val height = (constraints.maxHeight * 2).coerceAtMost(MAX_VIEWER_PIXELS)
             when (val image = loadedImage(id, images, width, height)) {
                 is Loaded.Image -> ZoomableImage(rememberShownPainter(image.image), stringResource(R.string.attached_image))
-                Loaded.Waiting -> CircularProgressIndicator(color = Color.White)
+                Loaded.Waiting -> LoadingIndicator(color = Color.White)
                 Loaded.Failed -> Text(stringResource(R.string.image_unavailable), color = Color.White)
             }
             IconButton(

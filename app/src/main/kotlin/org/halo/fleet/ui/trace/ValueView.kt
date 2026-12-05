@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -66,7 +65,7 @@ private fun ValueNodeView(node: ValueNode, onMore: (String) -> Unit) {
         )
         is ValueNode.Items -> FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             for (item in node.values) {
-                Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest) {
+                Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
                     Column(Modifier.padding(horizontal = 8.dp, vertical = 2.dp)) { ValueNodeView(item, onMore) }
                 }
             }
@@ -145,8 +144,8 @@ fun ExcerptText(text: String, code: Boolean, modifier: Modifier = Modifier, fram
     val textModifier = Modifier.revealTarget(fullFocus, 0)
     Column(modifier.fillMaxWidth()) {
         if (framed) {
-            Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = textModifier.fillMaxWidth()) {
-                Text(shown, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), style = style)
+            Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = textModifier.fillMaxWidth()) {
+                Text(shown, modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp), style = style)
             }
         } else {
             Text(shown, textModifier, style = style)

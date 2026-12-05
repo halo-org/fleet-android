@@ -8,6 +8,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -24,8 +25,8 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SmallFloatingActionButton
@@ -80,6 +81,7 @@ import org.halo.fleet.ui.conversation.ImageViewer
 import org.halo.fleet.ui.conversation.OlderHistory
 import org.halo.fleet.ui.conversation.OlderHistoryStatus
 import org.halo.fleet.ui.conversation.ReadingPosition
+import org.halo.fleet.ui.conversation.readingMargin
 import org.halo.fleet.ui.conversation.reporting
 import org.halo.fleet.ui.LocalHeaderFocus
 
@@ -209,14 +211,16 @@ fun TraceList(
     // Focus that moves the view, as keys do, is the reader moving.
     val bringIntoView = LocalBringIntoViewSpec.current
     val focusScrolling = remember(bringIntoView, scroll) { bringIntoView.reporting(scroll::stopFollowing) }
-    Box(modifier.fillMaxSize().then(insets.modifier)) {
+    BoxWithConstraints(modifier.fillMaxSize().then(insets.modifier)) {
+        // Rows pad their own content, so they line up with the chat's text.
+        val side = readingMargin(maxWidth) - ROW_INSET
         CompositionLocalProvider(LocalBringIntoViewSpec provides focusScrolling, LocalTraceFocus provides focus) {
             LazyColumn(
                 state = list,
                 modifier = Modifier.fillMaxSize().nestedScroll(scroll.readerScrolling),
                 contentPadding = PaddingValues(
-                    start = 8.dp,
-                    end = 8.dp,
+                    start = side,
+                    end = side,
                     top = 8.dp,
                     bottom = 24.dp + insets.bottom(),
                 ),
@@ -273,8 +277,8 @@ fun TraceList(
                 .align(Alignment.BottomEnd)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.End))
                 .padding(16.dp),
-            enter = fadeIn() + scaleIn(),
-            exit = fadeOut() + scaleOut(),
+            enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) + scaleIn(MaterialTheme.motionScheme.fastSpatialSpec()),
+            exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) + scaleOut(MaterialTheme.motionScheme.fastSpatialSpec()),
         ) {
             SmallFloatingActionButton(onClick = { scope.launch { scroll.toLatest(smooth = true) } }) {
                 Icon(painterResource(R.drawable.ic_arrow_downward), contentDescription = stringResource(R.string.scroll_to_latest))
@@ -310,6 +314,7 @@ private fun PendingLineView(line: PendingLine) {
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun IndicatorLine(indicator: TraceIndicator) {
     val text = when (indicator) {
@@ -327,7 +332,7 @@ private fun IndicatorLine(indicator: TraceIndicator) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+        LoadingIndicator(Modifier.size(28.dp))
         Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -382,7 +387,7 @@ private fun RunningCall(
     }
     val show = stringResource(R.string.trace_show_call)
     val description = listOf(call.name, summary, show).filter { it.isNotEmpty() }.joinToString(" · ")
-    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = modifier.fillMaxWidth()) {
+    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = modifier.fillMaxWidth()) {
         Column(Modifier.padding(bottom = if (call.children.isEmpty()) 0.dp else 4.dp)) {
             Row(
                 Modifier
@@ -429,4 +434,5 @@ private const val RUNNING = "running"
 private const val RUNNING_CALL = "running-call"
 private const val EMPTY = "empty"
 private const val OLDER_AHEAD = 3
+private val ROW_INSET = 8.dp
 private const val TARGET_FRAMES = 3

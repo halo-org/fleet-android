@@ -76,7 +76,7 @@ fun TraceRowView(
         modifier = modifier
             .fillMaxWidth()
             .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()),
-        shape = RoundedCornerShape(20.dp),
+        shape = MaterialTheme.shapes.large,
         color = container,
     ) {
         Column {
@@ -105,7 +105,7 @@ private fun RowLine(row: TraceRow, expanded: Boolean, onToggle: (String) -> Unit
         Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(20.dp))
+            .clip(MaterialTheme.shapes.large)
             .toggleRow(row.key, expanded, description, onToggle)
             .padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -156,7 +156,7 @@ private fun MarkerLine(row: TraceRow, expanded: Boolean, onToggle: (String) -> U
         Modifier
             .fillMaxWidth()
             .heightIn(min = 40.dp)
-            .clip(RoundedCornerShape(20.dp))
+            .clip(MaterialTheme.shapes.large)
             .toggleRow(row.key, expanded, listOf(kindLabel(row.kind), label).distinct().joinToString(" · "), onToggle)
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -258,7 +258,7 @@ private fun Section(row: TraceRow, section: DetailSection, images: BlobImages, o
         }
         when (val body = section.body) {
             is SectionBody.Value -> SelectionContainer { ValueView(body.value) }
-            is SectionBody.Code -> SelectionContainer { ExcerptText(body.text, code = true) }
+            is SectionBody.Code -> SelectionContainer { ExcerptText(body.text, code = true, framed = true) }
             is SectionBody.Prose -> SelectionContainer { ExcerptText(body.text, code = false) }
             is SectionBody.Note -> Note(noteText(body.note))
             is SectionBody.RowSummary -> Note(
