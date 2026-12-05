@@ -99,9 +99,9 @@ fun sortedRoles(roles: List<RoleSummary>): List<RoleSummary> {
 }
 
 /**
- * A role's page. Its tools and toolkits are looked up when their rows are
- * first opened, each provider once for as long as the page is in the back
- * stack.
+ * A role's page, and what is open over it. Its tools and toolkits are
+ * looked up when their details are first opened, each provider once for as
+ * long as the page is in the back stack.
  */
 class RolePageModel(private val name: String, private val read: suspend (path: String) -> ApiResponse) : ViewModel() {
     private val loader = PageLoader(viewModelScope, { roleLoadError(name, it) }) {
@@ -112,21 +112,29 @@ class RolePageModel(private val name: String, private val read: suspend (path: S
 
     val state: PageLoad<RolePage> get() = loader.state
 
-    /** The rows that are open, by key. */
-    val open = mutableStateMapOf<String, Boolean>()
+    /** What is open over the page, outermost first: a section's page, a row's details or the prompt, by key. */
+    var open: List<String> by mutableStateOf(emptyList())
+        private set
 
     /** What providers said of tools and toolkits by name, or null while they are asked. */
     val lookups = mutableStateMapOf<ToolKey, ToolLookup?>()
 
     fun load() = loader.load()
 
-    fun toggle(row: RoleRow) {
-        val opening = open[row.key] != true
-        open[row.key] = opening
-        val key = (row as? SelectionRow)?.lookUp ?: return
-        if (!opening || key in lookups) return
-        lookups[key] = null
-        viewModelScope.launch { lookups[key] = lookUpTools(tools::load, key.kind, key.name) }
+    /** Opens what [key] names over what is open, looking up a tool or toolkit the first time. */
+    fun open(key: String) {
+        open = open + key
+        val page = (state as? PageLoad.Loaded)?.value ?: return
+        val row = page.sections.firstNotNullOfOrNull { section -> section.rows.find { it.key == key } }
+        val lookUp = (row as? SelectionRow)?.lookUp ?: return
+        if (lookUp in lookups) return
+        lookups[lookUp] = null
+        viewModelScope.launch { lookups[lookUp] = lookUpTools(tools::load, lookUp.kind, lookUp.name) }
+    }
+
+    /** Closes what was opened last. */
+    fun close() {
+        open = open.dropLast(1)
     }
 }
 

@@ -2,7 +2,6 @@ package org.halo.fleet.ui.roles
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -103,7 +102,7 @@ private fun RoleEntries(roles: List<RoleSummary>, from: String?, padding: Paddin
                     shapes = ListItemDefaults.segmentedShapes(index, roles.size),
                     modifier = if (role.name == from) Modifier.focusRequester(returning) else Modifier,
                     supportingContent = role.description?.ifEmpty { null }?.let {
-                        { Text(it, maxLines = 3, overflow = TextOverflow.Ellipsis) }
+                        { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     },
                 ) {
                     RoleHeadline(role)
@@ -113,25 +112,26 @@ private fun RoleEntries(roles: List<RoleSummary>, from: String?, padding: Paddin
     }
 }
 
-/** The role's title, its name in code when the title says something else, and whether it is hidden. */
+/**
+ * The role's title, then quietly its name in code when the title says
+ * something else, and whether it is hidden.
+ */
 @Composable
 private fun RoleHeadline(role: RoleSummary) {
-    Column {
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            itemVerticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(role.label)
-            if (role.hidden) HiddenBadge()
-        }
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(role.label)
         // The name is shown beside a title that says something else, not one that repeats it.
         val title = role.title?.ifEmpty { null }
         if (title != null && !title.equals(role.name, ignoreCase = true)) {
             Text(
                 role.name,
-                style = MaterialTheme.typography.bodySmall.monospace(),
+                style = MaterialTheme.typography.labelMedium.monospace(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        if (role.hidden) HiddenBadge()
     }
 }

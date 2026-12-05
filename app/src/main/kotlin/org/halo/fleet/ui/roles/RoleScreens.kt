@@ -54,7 +54,8 @@ fun RoleDestination(
                 onBack = back,
                 onEdit = { backStack.add(Destination.EditRole(destination.name)) },
                 onNewAgent = { backStack.newAgentWithRole(destination.name, newAgent) },
-                onToggle = model::toggle,
+                onOpen = model::open,
+                onClose = model::close,
                 onRetry = model::load,
                 onNewRole = { backStack.add(Destination.EditRole(null)) },
             )

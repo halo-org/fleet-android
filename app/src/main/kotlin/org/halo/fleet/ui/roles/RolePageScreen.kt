@@ -1,17 +1,14 @@
 package org.halo.fleet.ui.roles
 
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -19,60 +16,66 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItemDefaults
-import androidx.compose.material3.ListItemShapes
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SegmentedListItem
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import org.halo.fleet.R
 import org.halo.fleet.roles.ToolLookup
 import org.halo.fleet.roles.ToolkitTool
 import org.halo.fleet.ui.conversation.CopyButton
-import org.halo.fleet.ui.conversation.CopyGlyphInset
 import org.halo.fleet.ui.conversation.MarkdownBlocks
+import org.halo.fleet.ui.form.FocusedPage
+import org.halo.fleet.ui.form.PreviewRow
+import org.halo.fleet.ui.form.SummaryRow
 import org.halo.fleet.ui.trace.ValueView
 import org.halo.fleet.ui.trace.monospace
 
 /**
- * A role's page: what it is, **New agent with this role** unless it is
- * hidden, and its model, tools, toolkits, workspace, parameters,
- * compaction and system prompt. [open] says which rows are open, and
- * [lookups] what providers said of the tools and toolkits opened.
+ * A role's page: what it is and **New agent**, unless it is hidden, then
+ * its setup as rows that each sum up one part, and a preview of its system
+ * prompt. Rows open what they sum up: a sheet of details, or a page of
+ * tools, toolkits or parameters, each of which opens its own details.
+ * [open] is what is open, outermost first, and [lookups] what providers
+ * said of the tools and toolkits opened.
  */
 @Composable
 fun RolePageScreen(
     name: String,
     state: PageLoad<RolePage>,
-    open: Map<String, Boolean>,
+    open: List<String>,
     lookups: Map<ToolKey, ToolLookup?>,
     onBack: () -> Unit,
     onEdit: () -> Unit,
     onNewAgent: () -> Unit,
-    onToggle: (RoleRow) -> Unit,
+    onOpen: (String) -> Unit,
+    onClose: () -> Unit,
     onRetry: () -> Unit,
     onNewRole: () -> Unit,
     modifier: Modifier = Modifier,
@@ -104,54 +107,81 @@ fun RolePageScreen(
                     top = padding.calculateTopPadding(),
                     bottom = padding.calculateBottomPadding() + 32.dp,
                 ),
+                verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
             ) {
                 item(key = "header", contentType = "header") { Header(page, onNewAgent) }
-                for (section in page.sections) section(section, open, lookups, onToggle)
-                prompt(page)
+                setup(page, onOpen)
+                prompt(page, onOpen)
             }
         }
     }
+    if (page != null) Opened(page, open, lookups, onOpen, onClose)
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun Header(page: RolePage, onNewAgent: () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(
+        Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
         if (page.hidden) HiddenBadge()
-        page.description?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
+        page.description?.let {
+            Text(it, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         if (!page.hidden) {
-            Button(onClick = onNewAgent, shapes = ButtonDefaults.shapes()) {
+            val label = stringResource(R.string.new_agent_with_role)
+            Button(onClick = onNewAgent, shapes = ButtonDefaults.shapes(), modifier = Modifier.semantics { contentDescription = label }) {
                 Icon(painterResource(R.drawable.ic_add), contentDescription = null, Modifier.size(ButtonDefaults.IconSize))
                 Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                Text(stringResource(R.string.new_agent_with_role))
+                Text(stringResource(R.string.new_agent))
             }
         }
     }
 }
 
-private fun LazyListScope.section(
-    section: RoleSection,
-    open: Map<String, Boolean>,
-    lookups: Map<ToolKey, ToolLookup?>,
-    onToggle: (RoleRow) -> Unit,
-) {
-    item(key = "section:${section.kind}", contentType = "heading") { SectionHeading(stringResource(section.kind.title)) }
-    if (section.rows.isEmpty()) {
-        item(key = "empty:${section.kind}", contentType = "empty") { EmptyNote(stringResource(R.string.role_no_tools)) }
-        return
-    }
-    itemsIndexed(section.rows, key = { _, row -> row.key }, contentType = { _, row -> row::class }) { index, row ->
-        val shapes = ListItemDefaults.segmentedShapes(index, section.rows.size)
-        val opened = open[row.key] == true
-        Box(Modifier.padding(bottom = ListItemDefaults.SegmentedGap)) {
-            when (row) {
-                is SelectionRow -> SelectionRowView(row, opened, row.lookUp?.let(lookups::get), row.lookUp in lookups, shapes, onToggle)
-                is ParameterRow -> ParameterRowView(row, opened, shapes, onToggle)
-                is PlainRow -> PlainRowView(row, shapes)
-            }
-        }
+/** A row for each part of the role it has, each summed up in a line. */
+private fun LazyListScope.setup(page: RolePage, onOpen: (String) -> Unit) {
+    item(key = "setup", contentType = "heading") { SectionHeading(stringResource(R.string.role_group_setup)) }
+    val sections = page.sections
+    itemsIndexed(sections, key = { _, section -> "section:${section.kind}" }, contentType = { _, _ -> "row" }) { index, section ->
+        SummaryRow(
+            label = stringResource(section.kind.title),
+            summary = sectionSummary(section),
+            index = index,
+            count = sections.size,
+            onClick = { onOpen(sectionKey(section)) },
+        )
     }
 }
+
+/** What a section's row opens: the details of its one row, or a page of its rows. */
+private fun sectionKey(section: RoleSection): String = when (section.kind) {
+    SectionKind.Model, SectionKind.Workspace -> section.rows.single().key
+    SectionKind.Compaction -> COMPACTION
+    else -> "section:${section.kind}"
+}
+
+private const val COMPACTION = "compaction"
+private const val PROMPT = "prompt"
+
+@Composable
+private fun sectionSummary(section: RoleSection): String {
+    val rows = section.rows
+    return when (section.kind) {
+        SectionKind.Model, SectionKind.Workspace -> {
+            val row = rows.single() as SelectionRow
+            listOfNotNull(row.name.ifEmpty { null }, settingsCount(row.settings)).joinToString(" · ")
+        }
+        SectionKind.Tools, SectionKind.Toolkits ->
+            if (rows.isEmpty()) stringResource(R.string.role_no_tools) else rows.joinToString(", ") { (it as SelectionRow).name }
+        SectionKind.Parameters -> rows.joinToString(", ") { (it as ParameterRow).label }
+        SectionKind.Compaction -> rows.joinToString(" · ") { (it as PlainRow).let { row -> row.value ?: row.text.orEmpty() } }
+    }
+}
+
+@Composable
+private fun settingsCount(count: Int): String? = count.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.role_settings, it, it) }
 
 private val SectionKind.title: Int
     get() = when (this) {
@@ -163,98 +193,147 @@ private val SectionKind.title: Int
         SectionKind.Compaction -> R.string.role_section_compaction
     }
 
-/**
- * A row that opens to its details when it has any, with a chevron that turns
- * as it does. The details take the row's whole width below it.
- */
+/** The system prompt's first lines, which open it in full, with Copy. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+private fun LazyListScope.prompt(page: RolePage, onOpen: (String) -> Unit) {
+    item(key = "prompt:heading", contentType = "heading") { SectionHeading(stringResource(R.string.role_section_system_prompt)) }
+    item(key = PROMPT, contentType = "prompt") {
+        if (page.systemPrompt.isEmpty()) {
+            PreviewRow(stringResource(R.string.role_no_system_prompt), onClick = null, placeholder = true)
+        } else {
+            PreviewRow(page.promptPreview, onClick = { onOpen(PROMPT) })
+        }
+    }
+}
+
+/** What is open over the page, outermost first. */
+@Composable
+private fun Opened(page: RolePage, open: List<String>, lookups: Map<ToolKey, ToolLookup?>, onOpen: (String) -> Unit, onClose: () -> Unit) {
+    for (key in open) {
+        when {
+            key == PROMPT -> PromptReader(page, onClose)
+            key == COMPACTION -> DetailSheet(stringResource(R.string.role_section_compaction), null, onClose) {
+                page.sections.find { it.kind == SectionKind.Compaction }?.rows?.forEach { row ->
+                    row as PlainRow
+                    Fact(row.label) { Prose(row.value ?: row.text.orEmpty()) }
+                }
+            }
+            key.startsWith("section:") -> page.sections.find { "section:${it.kind}" == key }?.let { SectionPage(it, onOpen, onClose) }
+            else -> page.sections.firstNotNullOfOrNull { section -> section.rows.find { it.key == key }?.let { section to it } }?.let { (section, row) ->
+                when (row) {
+                    is SelectionRow -> {
+                        val title = if (section.rows.size == 1 && row.lookUp == null) stringResource(section.kind.title) else row.name
+                        val subtitle = if (title == row.name) null else row.name
+                        DetailSheet(title, subtitle, onClose, code = title == row.name) {
+                            SelectionDetails(row, row.lookUp?.let(lookups::get), row.lookUp in lookups)
+                        }
+                    }
+                    is ParameterRow -> DetailSheet(row.label, null, onClose) { ParameterDetails(row) }
+                    is PlainRow -> Unit
+                }
+            }
+        }
+    }
+}
+
+/** A section's rows on a page of their own: tools, toolkits or parameters. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ExpandableRow(
-    row: RoleRow,
-    opened: Boolean,
-    shapes: ListItemShapes,
-    onToggle: (RoleRow) -> Unit,
-    supporting: (@Composable () -> Unit)?,
-    details: @Composable () -> Unit,
-    headline: @Composable () -> Unit,
-) {
-    val state = stringResource(if (opened) R.string.row_expanded else R.string.row_collapsed)
-    val trailingContent: (@Composable () -> Unit)? = if (row.opens) {
-        { Chevron(opened) }
-    } else {
-        null
-    }
-    val colors = ListItemDefaults.segmentedColors(containerColor = Color.Transparent)
-    Surface(shape = shapes.shape, color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())) {
-            if (row.opens) {
-                SegmentedListItem(
-                    onClick = { onToggle(row) },
-                    shapes = shapes,
-                    modifier = Modifier.semantics { stateDescription = state },
-                    colors = colors,
-                    trailingContent = trailingContent,
-                    supportingContent = supporting,
-                    content = headline,
-                )
-            } else {
-                SegmentedListItem(shapes = shapes, colors = colors, trailingContent = trailingContent, supportingContent = supporting, content = headline)
-            }
-            if (opened && row.opens) {
-                Column(
-                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) { details() }
-            }
-        }
-    }
-}
-
-@Composable
-private fun Chevron(opened: Boolean) {
-    val turn by animateFloatAsState(if (opened) 180f else 0f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "chevron")
-    Icon(painterResource(R.drawable.ic_expand_more), contentDescription = null, modifier = Modifier.rotate(turn))
-}
-
-@Composable
-private fun SelectionRowView(
-    row: SelectionRow,
-    opened: Boolean,
-    lookup: ToolLookup?,
-    asked: Boolean,
-    shapes: ListItemShapes,
-    onToggle: (RoleRow) -> Unit,
-) {
-    val count = row.settings.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.role_settings, it, it) }
-    ExpandableRow(
-        row,
-        opened,
-        shapes,
-        onToggle,
-        supporting = null,
-        details = { SelectionDetails(row, lookup, asked) },
-    ) {
-        // The count goes under the name when both do not fit on one line.
-        FlowRow(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            itemVerticalAlignment = Alignment.CenterVertically,
+private fun SectionPage(section: RoleSection, onOpen: (String) -> Unit, onClose: () -> Unit) {
+    FocusedPage(title = stringResource(section.kind.title), onBack = onClose) { padding ->
+        LazyColumn(
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = padding.calculateTopPadding() + 8.dp,
+                bottom = padding.calculateBottomPadding() + 24.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
         ) {
-            Row(Modifier.padding(end = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    breakableName(row.name),
-                    fontFamily = FontFamily.Monospace,
-                    modifier = Modifier.weight(1f, fill = false).semantics { contentDescription = row.name },
-                )
-                if (row.hidden) HiddenBadge()
+            if (section.rows.isEmpty()) {
+                item(key = "empty") { EmptyNote(stringResource(R.string.role_no_tools)) }
             }
-            count?.let { Text(it, style = MaterialTheme.typography.labelMedium) }
+            itemsIndexed(section.rows, key = { _, row -> row.key }, contentType = { _, row -> row::class }) { index, row ->
+                val shapes = ListItemDefaults.segmentedShapes(index, section.rows.size)
+                when (row) {
+                    is SelectionRow -> SegmentedListItem(
+                        onClick = { onOpen(row.key) },
+                        shapes = shapes,
+                        supportingContent = selectionSummary(row)?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
+                    ) { SelectionName(row) }
+                    is ParameterRow -> SegmentedListItem(
+                        onClick = { onOpen(row.key) },
+                        shapes = shapes,
+                        supportingContent = { ParameterSummary(row) },
+                    ) { Text(row.label) }
+                    is PlainRow -> Unit
+                }
+            }
         }
+    }
+}
+
+/** The provider's name for a tool or toolkit, and how many settings it is given. */
+@Composable
+private fun selectionSummary(row: SelectionRow): String? =
+    listOfNotNull(row.facts.firstOrNull()?.second, settingsCount(row.settings)).ifEmpty { null }?.joinToString(" · ")
+
+/** A tool's or toolkit's alias, and whether the role hides it from the model. */
+@Composable
+private fun SelectionName(row: SelectionRow) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+        Text(breakableName(row.name), modifier = Modifier.semantics { contentDescription = row.name })
+        if (row.hidden) HiddenBadge()
+    }
+}
+
+/** Where a parameter points and the value the role sets there, then what it accepts. */
+@Composable
+private fun ParameterSummary(row: ParameterRow) {
+    Column {
+        Text(
+            buildAnnotatedString {
+                withStyle(SpanStyle(fontFamily = FontFamily.Monospace)) { append(row.path) }
+                row.brief?.let { append(" = $it") }
+            },
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        row.accepts?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) }
     }
 }
 
 /** A name such as provider:model that may wrap after its separators rather than within a word. */
 private fun breakableName(name: String) = name.replace(Regex("(?<=[:/])(?=.)"), "\u200B")
+
+/** Details in a sheet, titled [title] with [subtitle] below, that scroll when long. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DetailSheet(title: String, subtitle: String?, onDismiss: () -> Unit, code: Boolean = false, content: @Composable () -> Unit) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        modifier = Modifier.semantics { paneTitle = title },
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Column {
+                val style = MaterialTheme.typography.titleLarge
+                Text(breakableName(title), style = if (code) style.monospace() else style, modifier = Modifier.semantics { heading() })
+                subtitle?.let {
+                    Text(it, style = MaterialTheme.typography.bodyMedium.monospace(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            content()
+        }
+    }
+}
 
 /**
  * What a tool's or toolkit's provider says of it, then the names it goes
@@ -274,15 +353,17 @@ private fun SelectionDetails(row: SelectionRow, lookup: ToolLookup?, asked: Bool
         about?.let { Prose(it) }
     }
     row.facts.firstOrNull()?.let { (label, value) -> Fact(label) { Code(value) } }
+    if (row.hidden) Fact(stringResource(R.string.role_hidden_badge)) { Prose(stringResource(R.string.role_tool_hidden)) }
     when (lookup) {
         is ToolLookup.Toolkit -> Fact(stringResource(R.string.role_fact_tools)) { ToolList(lookup.tools) }
         is ToolLookup.Tool -> lookup.tool.title?.takeIf { it.isNotEmpty() && plain(it) != plain(row.name) }?.let {
-            Fact(stringResource(R.string.role_fact_title)) { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            Fact(stringResource(R.string.role_fact_title)) { Prose(it) }
         }
         else -> Unit
     }
     row.facts.drop(1).forEach { (label, value) -> Fact(label) { Code(value) } }
     if (row.config.isNotEmpty()) Fact(stringResource(R.string.role_fact_configuration)) { ValueView(row.config) }
+    if (row.lookUp == null && row.facts.isEmpty() && row.config.isEmpty()) Prose(stringResource(R.string.role_no_configuration))
 }
 
 /** A title that only repeats the name in other letters adds nothing to it. */
@@ -314,31 +395,11 @@ private fun ToolList(tools: List<ToolkitTool>) {
                         Modifier
                     },
                 )
-                if (tool.summary.isNotEmpty()) Text(tool.summary, style = MaterialTheme.typography.bodySmall)
+                if (tool.summary.isNotEmpty()) {
+                    Text(tool.summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
-    }
-}
-
-@Composable
-private fun ParameterRowView(row: ParameterRow, opened: Boolean, shapes: ListItemShapes, onToggle: (RoleRow) -> Unit) {
-    ExpandableRow(
-        row,
-        opened,
-        shapes,
-        onToggle,
-        supporting = {
-            Text(
-                buildAnnotatedString {
-                    withStyle(SpanStyle(fontFamily = FontFamily.Monospace)) { append(row.path) }
-                    row.brief?.let { append(" = $it") }
-                },
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        },
-        details = { ParameterDetails(row) },
-    ) {
-        Text(row.label)
     }
 }
 
@@ -346,21 +407,38 @@ private fun ParameterRowView(row: ParameterRow, opened: Boolean, shapes: ListIte
 private fun ParameterDetails(row: ParameterRow) {
     row.description?.let { Prose(it) }
     row.name?.let { Fact(stringResource(R.string.role_fact_name)) { Code(it) } }
-    row.accepts?.let { Fact(stringResource(R.string.role_fact_accepts)) { Text(it, style = MaterialTheme.typography.bodyMedium) } }
+    Fact(stringResource(R.string.role_fact_sets)) { Code(row.path) }
+    row.accepts?.let { Fact(stringResource(R.string.role_fact_accepts)) { Prose(it) } }
     row.schema?.let { Fact(stringResource(R.string.role_fact_schema)) { ValueView(it) } }
-    row.value?.let { Fact(stringResource(R.string.role_fact_value)) { ValueView(it) } }
+    when {
+        row.value != null -> Fact(stringResource(R.string.role_fact_value)) { ValueView(row.value) }
+        row.brief != null -> Fact(stringResource(R.string.role_fact_value)) { Code(row.brief) }
+    }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+/** The whole system prompt as Markdown, with **Copy system prompt**, which copies it as written. */
 @Composable
-private fun PlainRowView(row: PlainRow, shapes: ListItemShapes) {
-    SegmentedListItem(
-        shapes = shapes,
-        modifier = Modifier.fillMaxWidth(),
-        trailingContent = row.value?.let { { Text(it, style = MaterialTheme.typography.bodyLarge) } },
-        supportingContent = row.text?.let { { Text(it, style = MaterialTheme.typography.bodyMedium) } },
-    ) {
-        Text(row.label)
+private fun PromptReader(page: RolePage, onClose: () -> Unit) {
+    FocusedPage(
+        title = stringResource(R.string.role_section_system_prompt),
+        onBack = onClose,
+        containerColor = MaterialTheme.colorScheme.surface,
+        actions = { CopyButton({ page.systemPrompt }, stringResource(R.string.copy_system_prompt), iconSize = 24.dp) },
+    ) { padding ->
+        val blocks = page.promptBlocks
+        LazyColumn(
+            contentPadding = PaddingValues(
+                start = 20.dp,
+                end = 20.dp,
+                top = padding.calculateTopPadding() + 8.dp,
+                bottom = padding.calculateBottomPadding() + 32.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            itemsIndexed(blocks, key = { index, _ -> index }, contentType = { _, block -> block::class }) { _, block ->
+                MarkdownBlocks(listOf(block))
+            }
+        }
     }
 }
 
@@ -368,64 +446,27 @@ private fun PlainRowView(row: PlainRow, shapes: ListItemShapes) {
 @Composable
 private fun Fact(label: String, value: @Composable () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         value()
     }
 }
 
 @Composable
 private fun Code(text: String) {
-    Text(text, style = MaterialTheme.typography.bodyMedium.monospace(), color = MaterialTheme.colorScheme.onSurface)
+    Text(breakableName(text), style = MaterialTheme.typography.bodyLarge.monospace(), color = MaterialTheme.colorScheme.onSurface)
 }
 
 @Composable
 private fun Prose(text: String) {
-    Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+    Text(text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
 }
 
 @Composable
 private fun EmptyNote(text: String) {
     Text(
         text,
-        style = MaterialTheme.typography.bodyMedium,
+        style = MaterialTheme.typography.bodyLarge,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
     )
-}
-
-/** The system prompt as Markdown, a block to an item, with **Copy system prompt**, which copies it as written. */
-private fun LazyListScope.prompt(page: RolePage) {
-    item(key = "prompt:heading", contentType = "heading") {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            SectionHeading(stringResource(R.string.role_section_system_prompt), Modifier.weight(1f))
-            if (page.systemPrompt.isNotEmpty()) {
-                CopyButton({ page.systemPrompt }, stringResource(R.string.copy_system_prompt), Modifier.padding(top = 16.dp).offset(x = CopyGlyphInset))
-            }
-        }
-    }
-    val blocks = page.promptBlocks
-    if (blocks.isEmpty()) {
-        item(key = "prompt:empty", contentType = "empty") { EmptyNote(stringResource(R.string.role_no_system_prompt)) }
-        return
-    }
-    itemsIndexed(blocks, key = { index, _ -> "prompt:$index" }, contentType = { _, block -> block::class }) { index, block ->
-        val first = index == 0
-        val last = index == blocks.lastIndex
-        val corner = 20.dp
-        Surface(
-            color = MaterialTheme.colorScheme.surface,
-            shape = RoundedCornerShape(
-                topStart = if (first) corner else 0.dp,
-                topEnd = if (first) corner else 0.dp,
-                bottomStart = if (last) corner else 0.dp,
-                bottomEnd = if (last) corner else 0.dp,
-            ),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            MarkdownBlocks(
-                listOf(block),
-                Modifier.padding(start = 20.dp, end = 20.dp, top = if (first) 18.dp else 5.dp, bottom = if (last) 18.dp else 5.dp),
-            )
-        }
-    }
 }

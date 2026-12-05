@@ -96,14 +96,14 @@ fun BackButton(onBack: () -> Unit) {
     }
 }
 
-/** Marks a role that is not offered for new agents. */
+/** Quietly marks a role that is not offered for new agents, or a tool not offered to the model. */
 @Composable
 fun HiddenBadge(modifier: Modifier = Modifier) {
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(6.dp),
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
     ) {
         Text(
             stringResource(R.string.role_hidden_badge),

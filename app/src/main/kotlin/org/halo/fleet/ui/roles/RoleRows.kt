@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import org.halo.fleet.form.preview
 import org.halo.fleet.form.schemaSummary
 import org.halo.fleet.roles.SelectionKind
 import org.halo.fleet.roles.objectAt
@@ -25,6 +26,8 @@ class RolePage(val role: JsonObject) {
     val hidden: Boolean = (role["hidden"] as? JsonPrimitive)?.content == "true"
     val systemPrompt: String = role.string("system_prompt").orEmpty()
     val promptBlocks: List<MarkdownBlock> = parseMarkdown(systemPrompt, literal = true)
+
+    val promptPreview: String = preview(systemPrompt)
     val sections: List<RoleSection> = roleSections(role)
 }
 
