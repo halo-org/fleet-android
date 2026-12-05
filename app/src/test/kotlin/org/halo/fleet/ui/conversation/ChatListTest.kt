@@ -1,6 +1,8 @@
 package org.halo.fleet.ui.conversation
 
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -52,7 +54,17 @@ class ChatListTest {
         range.value() >= range.maxValue() - 2f
     }
 
-    private fun show(chat: ChatState, counts: MutableMap<String, Int>? = null, positions: MutableList<ReadingPosition>? = null) {
+    /** How many times each item has composed. */
+    private val counts = mutableMapOf<String, Int>()
+
+    // Made once, outside composition, so that it is the same lambda however often the chat recomposes.
+    private val countingItem: @Composable LazyItemScope.(ChatItem, BlobImages, Boolean, (String) -> Unit) -> Unit =
+        { item, images, _, onOpenImage ->
+            counts.merge(item.key, 1, Int::plus)
+            ChatItemView(item, images, onOpenImage)
+        }
+
+    private fun show(chat: ChatState, positions: MutableList<ReadingPosition>? = null) {
         compose.setContent {
             if (showing.value) FleetTheme(lightColorScheme()) {
                 ChatList(
@@ -60,10 +72,7 @@ class ChatListTest {
                     images = images,
                     onLoadOlder = {},
                     onLeave = { positions?.add(it) },
-                    itemContent = { item, rise, onOpenImage ->
-                        counts?.merge(item.key, 1, Int::plus)
-                        ChatItemView(item, images, onOpenImage)
-                    },
+                    itemContent = countingItem,
                 )
             }
         }
@@ -113,9 +122,8 @@ class ChatListTest {
 
     @Test
     fun `streamed text recomposes the preview and nothing else`() {
-        val counts = mutableMapOf<String, Int>()
         val chat = ChatState(load = LoadState.Ready, history = messages(1..5))
-        show(chat, counts)
+        show(chat)
         chat.preview = ChatItem.AgentReply(ChatItem.PREVIEW, parseMarkdown("Token 0"), copyText = null)
         compose.waitForIdle()
         val settled = counts.toMap()
@@ -128,6 +136,21 @@ class ChatListTest {
         compose.onNodeWithText("Token 20").assertIsDisplayed()
         assertEquals(settled, counts)
         assertEquals(1, counts["event:5"])
+    }
+
+    @Test
+    fun `a new message composes itself and leaves the others alone`() {
+        val chat = ChatState(load = LoadState.Ready, history = messages(1..5))
+        show(chat)
+        val settled = counts.toMap()
+
+        // Each update gives a new list, with the items that did not change kept.
+        chat.history = chat.history + messages(6..6)
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Message 6").assertIsDisplayed()
+        assertEquals(1, counts["event:6"])
+        assertEquals(settled, counts - "event:6")
     }
 
     @Test
@@ -153,7 +176,7 @@ class ChatListTest {
         val grown = mutableStateOf(0.dp)
         compose.setContent {
             FleetTheme(lightColorScheme()) {
-                ChatList(chat, images, onLoadOlder = {}, onLeave = {}, itemContent = { item, _, onOpenImage ->
+                ChatList(chat, images, onLoadOlder = {}, onLeave = {}, itemContent = { item, images, _, onOpenImage ->
                     Column {
                         ChatItemView(item, images, onOpenImage)
                         if (item.key == "event:30") Spacer(Modifier.height(grown.value))

@@ -49,7 +49,7 @@ class MessageTextTest {
 
     @Test
     fun `copying says Copied with a check for a second and a half`() {
-        show { CopyButton("fun main() = Unit", "Copy code") }
+        show { CopyButton({ "fun main() = Unit" }, "Copy code") }
         compose.mainClock.autoAdvance = false
 
         compose.onNodeWithContentDescription("Copy code").performClick()

@@ -1,10 +1,12 @@
 package org.halo.fleet.ui.trace
 
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import kotlinx.coroutines.Dispatchers
@@ -21,6 +23,7 @@ import org.halo.fleet.ui.stallReason
 import org.halo.fleet.ui.theme.FleetTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -39,6 +42,17 @@ class TraceListTest {
     private val images = BlobImages(fetch = { error("No images here") }, decoding = Dispatchers.Unconfined)
     private val opened = mutableListOf<String>()
 
+    /** How many times each row has composed. */
+    private val counts = mutableMapOf<String, Int>()
+
+    // Made once, outside composition, so that it is the same lambda however often Trace recomposes.
+    private val countingRow: @Composable (
+        TraceRow, Boolean, BlobImages, Map<String, String>, (String) -> Unit, (String) -> Unit, (String) -> Unit, (TraceRow) -> Unit,
+    ) -> Unit = { row, expanded, images, roleTitles, onToggle, onOpenAgent, onOpenImage, onRawEvents ->
+        counts.merge(row.key, 1, Int::plus)
+        TraceRowView(row, expanded, images, roleTitles, onToggle, onOpenAgent, onOpenImage, onRawEvents)
+    }
+
     private fun show(trace: TraceState) {
         compose.setContent {
             FleetTheme(lightColorScheme()) {
@@ -55,10 +69,41 @@ class TraceListTest {
                     onRetryChildren = {},
                     onLoadOlder = {},
                     onLeave = {},
+                    rowContent = countingRow,
                 )
             }
         }
         compose.waitForIdle()
+    }
+
+    @Test
+    fun `a live update recomposes only the rows it changes`() {
+        val trace = TraceState()
+        val events = listOf(input("1", "Read the notes"), response("2", call("a")), result("3", "a"))
+        trace.rows = traceRows(events)
+        show(trace)
+        val settled = counts.toMap()
+
+        // Rows are built again from the events, as each update does.
+        trace.rows = traceRows(events + response("4", call("b", tool = "write")), listOf(pending("b")))
+        compose.waitForIdle()
+
+        assertEquals(settled, counts.filterKeys { it in settled })
+        assertEquals(1, counts["tool:b"])
+    }
+
+    @Test
+    fun `opening a row recomposes that row and nothing else`() {
+        val trace = TraceState()
+        trace.rows = traceRows(listOf(input("1", "Read the notes"), response("2", call("a")), result("3", "a")))
+        show(trace)
+        val settled = counts.toMap()
+
+        compose.onNodeWithContentDescription("Read the notes", substring = true).performClick()
+        compose.waitForIdle()
+
+        assertEquals(settled - "event:1", counts - "event:1")
+        assertTrue(counts.getValue("event:1") > settled.getValue("event:1"))
     }
 
     @Test
@@ -100,6 +145,8 @@ class TraceListTest {
         show(trace)
 
         compose.onNodeWithText("Raw events").performClick()
+        // The JSON is written off the main thread.
+        compose.waitUntil { compose.onAllNodesWithText("\"type\": \"tool_result\"", substring = true).fetchSemanticsNodes().isNotEmpty() }
 
         compose.onNodeWithText("Events 2, 3").assertIsDisplayed()
         compose.onNodeWithText("\"type\": \"tool_result\"", substring = true).assertIsDisplayed()

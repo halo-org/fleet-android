@@ -97,10 +97,10 @@ class TraceRendererTest {
         )
         val sections = detailSections(traceRows(listOf(call, output)).single())
         assertEquals(listOf(SectionKind.Arguments, SectionKind.Result, SectionKind.StructuredOutput), sections.map { it.kind })
-        assertEquals("{\n  \"count\": 2\n}", sections[0].copy)
+        assertEquals("{\n  \"count\": 2\n}", sections[0].copy?.value)
         assertEquals(SectionBody.Code("Two"), sections[1].body)
         assertEquals(listOf("7"), sections[1].images)
-        assertEquals("{\n  \"n\": 2\n}", sections[2].copy)
+        assertEquals("{\n  \"n\": 2\n}", sections[2].copy?.value)
     }
 
     @Test
