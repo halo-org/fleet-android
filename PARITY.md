@@ -155,9 +155,9 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 - [x] The open agent's row is marked as current — Android: selected state in the list pane, and the selected semantics (screenshot of the two-pane layout)
 - [x] Rows are keyed by agent ID, so focus and scroll position survive updates — Android: LazyColumn keys and content types, with animateItem
 - [x] If a focused row moves to a section that is not showing, focus moves to that section's button — Android: or to the chosen section's button when the row moved to Ready, which has none; a row that is deleted takes focus nowhere, as on the web (tested)
-- [x] While any agent is marked stalled, the control that shows the list gets a red dot and reads “Open sidebar, N stalled” — Android: a badge on the navigation affordance when the list pane is hidden, with a content description that gives the count (screenshot) — Android: the back button of a screen over the list reads “Back to agents, N stalled”
+- [x] While any agent is marked stalled, the control that shows the list gets a red dot and reads “Open sidebar, N stalled” — Android: a small badge with the count on the navigation affordance when the list pane is hidden (a dot with large text), with a content description that gives the count (screenshot) — Android: the back button of a screen over the list reads “Back to agents, N stalled”
 - [x] The list can be hidden on large screens with Ctrl/⌘ B, and that choice is kept across launches — Android: a hide-list-pane control on expanded layouts, with the shortcut on hardware keyboards — Android: **Hide agent list** in the list pane's top app bar, and **Show agent list** (with the stalled count, as “Back to agents” has) in place of the way back while it is hidden; Ctrl+B does the same, kept in app-private preferences. With only the list open, it shows anyway (tested: the keys; screenshot of the button)
-- [x] Settings and New agent are reachable from the list — Android: from the list pane's top bar or a FAB — Android: **New agent** is an extended FAB that collapses on scroll, and Settings is the gear in the top app bar (screenshot)
+- [x] Settings and New agent are reachable from the list — Android: from the list pane's top bar or a FAB — Android: **New agent** is the floating action button of the list's floating toolbar, beside the sections, and Settings is the gear in the top app bar (screenshot)
 - [x] An agent deleted here or elsewhere leaves the list at once and never comes back (tested, and against the sandbox) — Android: an open agent screen closes too
 
 ## New agent
@@ -218,7 +218,7 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 - [x] A 404 while loading shows “This agent could not be found.”, or “This agent was deleted.” if it is among the deleted IDs. Other failures show “Could not load this conversation.”. Both have **Retry**, except the deleted case (tested, screenshot) — Android: in place of the conversation
 - [x] The composer stays in place while a conversation loads and cannot be used until Fleet says whether the agent takes messages — Android: the field and **Attach images** are disabled until the agent's metadata or summary is known (tested), and send until the conversation has loaded (tested)
 - [x] The header shows the agent's title as soon as it is known, falling back to “Agent · <last 6 digits of ID>” — Android: the title is the newer of the collection summary and the agent's own metadata, and the fallback shows until either is known (tested). The web's “<title> · Fleet” tab title has no Android counterpart: the task keeps the app's name, and the screen's pane title gives TalkBack the agent's title as it opens
-- [x] **Trace** in the header appears once the agent's metadata is known and shows whether it is on (screenshot) — Android: connected Chat and Trace toggle buttons in the top app bar, icons only with large text
+- [x] **Trace** in the header appears once the agent's metadata is known and shows whether it is on (screenshot) — Android: connected Chat and Trace toggle buttons in the top app bar, with their names on wide windows and icons only on phones and with large text
 - [x] A conversation with nothing to show (no events, pending messages, work, background calls or stall) says “No messages yet” (tested, screenshot) — Android: a stall counts while the agent's activity reports one, until the stall notice exists
 
 ### Chat rendering
@@ -363,7 +363,7 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 - [x] An `Upload-Offset` that is missing, not a whole number or larger than the file fails the upload with “The server returned an invalid upload offset.”. A chunk that is not fully accepted fails with “The server did not accept the complete chunk.” (tested)
 - [x] Validation failures (4xx other than 409) are not retried (tested)
 - [x] An invalid `blob_id` from completion fails the upload (tested)
-- [x] Each tile shows a preview and “Uploading N%” while uploading, the error when the upload failed, or the image's name once ready (screenshot) — Android: a system thumbnail of the picked file, or Fleet's copy for a restored image
+- [x] Each tile shows a preview and “Uploading N%” while uploading, the error when the upload failed, or the image's name once ready (screenshot) — Android: a rounded thumbnail of the picked file, or Fleet's copy for a restored image, with a progress ring and percentage over it while uploading, an error mark that retries it with the error in words below the row, and the name as its description
 - [x] A failed tile has **Retry** (the same upload resumes) and every tile has a remove button (“Remove <name>”) (tested, screenshot)
 - [x] Removing an image cancels its upload and sends `DELETE /uploads/{id}` (tested)
 - [x] Attaching and the attachment tiles are disabled while sending (tested)
@@ -880,7 +880,7 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 - [x] Reduced motion turns off every animation, including scroll glides, apart from a sheet following the finger that drags it — Android: honor the system “Remove animations” setting (animator duration scale 0). Compose's animations follow the scale, and so do the app's scroll glides and the working dot's pulse (tested: a glide jumps at scale 0; the screenshots are taken at scale 0)
 - [x] High-contrast modes keep focus indicators visible — Android: honor high-contrast text and keep contrast in dynamic color (device: turn on high-contrast text and the highest contrast level, then look at the list, a chat and Trace with a keyboard; text is legible and focus rings stay visible)
 - [x] Text scales with the system font size without clipping or losing controls — Android: test at 200 % (screenshot: every screen at 200 %, checked for clipping)
-- [x] The app follows the device's light or dark appearance — Android: with Material You dynamic color, which every Android version the app runs on provides, so it needs no fallback palette (screenshot: light, dark and a wallpaper scheme)
+- [x] The app follows the device's light or dark appearance — Android: with Material You dynamic color, which every Android version the app runs on provides, so it needs no fallback palette. Screenshots, which have no wallpaper, use Fleet Web's own neutral colors as a Material scheme (screenshot: light, dark and a wallpaper scheme)
 
 ## Updates and install
 

@@ -29,6 +29,7 @@ import org.halo.fleet.ui.signin.SignInProblem
 import org.halo.fleet.ui.signin.SignInScreen
 import org.halo.fleet.ui.signin.SignInStatus
 import org.halo.fleet.ui.theme.FleetTheme
+import org.halo.fleet.ui.theme.fleetColorScheme
 import org.halo.fleet.ui.conversation.ChatState
 import org.halo.fleet.ui.conversation.ChatStatus
 import org.halo.fleet.ui.conversation.ConversationBody
@@ -48,8 +49,8 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Renders each screen in every appearance. Robolectric has no wallpaper, so
- * the light and dark dynamic schemes come from AOSP's default palette, and a
- * fixed green scheme stands in for a wallpaper-derived one.
+ * light and dark use Fleet's own neutral scheme, and a fixed green scheme
+ * stands in for a wallpaper-derived one.
  */
 @OptIn(ExperimentalRoborazziApi::class)
 @RunWith(ParameterizedRobolectricTestRunner::class)
@@ -60,14 +61,14 @@ class ScreenshotTest(private val appearance: Appearance) {
         val qualifiers: String,
         val night: Boolean = false,
         val fontScale: Float = 1f,
-        val colorScheme: ColorScheme? = null,
+        val colorScheme: ColorScheme = fleetColorScheme(dark = false),
     ) {
         PhoneLight(RobolectricDeviceQualifiers.Pixel7),
-        PhoneDark(RobolectricDeviceQualifiers.Pixel7, night = true),
+        PhoneDark(RobolectricDeviceQualifiers.Pixel7, night = true, colorScheme = fleetColorScheme(dark = true)),
         PhoneWallpaper(RobolectricDeviceQualifiers.Pixel7, colorScheme = greenScheme),
         PhoneLargeFont(RobolectricDeviceQualifiers.Pixel7, fontScale = 2f),
         TabletLight(RobolectricDeviceQualifiers.MediumTablet),
-        TabletDark(RobolectricDeviceQualifiers.MediumTablet, night = true),
+        TabletDark(RobolectricDeviceQualifiers.MediumTablet, night = true, colorScheme = fleetColorScheme(dark = true)),
     }
 
     @Before
@@ -261,7 +262,6 @@ class ScreenshotTest(private val appearance: Appearance) {
         val backStack = remember { NavBackStack<Destination>(Destination.AgentList).apply { addAll(under); open?.let(::add) } }
         AgentNavigation(
             backStack = backStack,
-            serverLabel = "fleet.example.com",
             list = state,
             roleTitles = SampleAgents.roleTitles,
             connection = connection,
@@ -311,8 +311,7 @@ class ScreenshotTest(private val appearance: Appearance) {
             roborazziComposeOptions = RoborazziComposeOptions { addOption(Settle) },
         ) {
             CompositionLocalProvider(LocalClock provides SampleAgents.clock) {
-                val scheme = appearance.colorScheme
-                if (scheme == null) FleetTheme(content = content) else FleetTheme(scheme, content)
+                FleetTheme(appearance.colorScheme, content)
             }
         }
     }

@@ -12,6 +12,7 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasStateDescription
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -72,6 +73,8 @@ class AccessibilityTest {
         assertEquals(emptyList<String>(), unlabelled.map { "${it.boundsInRoot} ${it.config}" })
     }
 
+    private fun named(name: String) = hasText(name) or hasContentDescription(name)
+
     private fun headings() = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).fetchSemanticsNodes()
         .map { node ->
             node.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString()
@@ -87,7 +90,6 @@ class AccessibilityTest {
         val backStack = remember { NavBackStack<Destination>(Destination.AgentList, Destination.Agent(SampleAgents.READY)) }
         AgentNavigation(
             backStack = backStack,
-            serverLabel = "fleet.example.com",
             list = list,
             roleTitles = SampleAgents.roleTitles,
             connection = connection,
@@ -135,8 +137,8 @@ class AccessibilityTest {
         assertControlsLabelled()
         assertTrue(compose.onAllNodesWithContentDescription("Your message").fetchSemanticsNodes().isNotEmpty())
         assertEquals(1, compose.onAllNodesWithContentDescription("Agent response in progress").fetchSemanticsNodes().size)
-        assertTrue(headings().containsAll(listOf("Fleet", "Pinned")))
-        assertTrue(paneTitles().containsAll(listOf("Fleet", "Summarize customer feedback from the last three sprint reviews")))
+        assertTrue(headings().containsAll(listOf("Agents", "Pinned")))
+        assertTrue(paneTitles().containsAll(listOf("Agents", "Summarize customer feedback from the last three sprint reviews")))
     }
 
     @Test
@@ -160,8 +162,9 @@ class AccessibilityTest {
 
         compose.onNode(hasText("Trace") and isToggleable()).assertIsOn()
         compose.onNode(hasText("Chat") and isToggleable()).assertIsOff()
-        compose.onNode(hasText("Working 2") and isToggleable()).assertIsOff()
-        compose.onNode(hasText("Settled") and isToggleable()).assertIsOff()
+        // A narrow list pane shows the sections as icons, named by their descriptions.
+        compose.onNode(named("Working") and hasText("2") and isToggleable()).assertIsOff()
+        compose.onNode(named("Settled") and isToggleable()).assertIsOff()
         assertTrue(compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Selected, true)).fetchSemanticsNodes().isNotEmpty())
         assertTrue(compose.onAllNodes(hasStateDescription("Expanded")).fetchSemanticsNodes().isNotEmpty())
         assertTrue(compose.onAllNodes(hasStateDescription("Collapsed")).fetchSemanticsNodes().isNotEmpty())

@@ -224,7 +224,6 @@ class ComposerScreenshotTest(private val appearance: Appearance) {
         val backStack = remember { NavBackStack<Destination>(Destination.AgentList, Destination.Agent(SampleAgents.READY)) }
         AgentNavigation(
             backStack = backStack,
-            serverLabel = "fleet.example.com",
             list = list,
             roleTitles = SampleAgents.roleTitles,
             connection = ConnectionState(Connectivity.Stage.Live, null),
@@ -316,7 +315,7 @@ class ComposerScreenshotTest(private val appearance: Appearance) {
         CompositionLocalProvider(LocalClock provides SampleAgents.clock) {
             val scheme = appearance.colorScheme
             val surface = @Composable { Surface(content = content) }
-            if (scheme == null) FleetTheme(content = surface) else FleetTheme(scheme, surface)
+            FleetTheme(scheme, surface)
         }
     }
 

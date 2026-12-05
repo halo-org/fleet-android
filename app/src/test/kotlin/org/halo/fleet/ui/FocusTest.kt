@@ -99,7 +99,7 @@ class FocusTest {
         var content by mutableStateOf(listContent(listOf(first, second), mapOf("1" to Section.Ready, "2" to Section.Ready)))
         show {
             AgentListPane(
-                serverLabel = "fleet.example.com", content = content, section = Section.Ready, openAgent = null,
+                content = content, section = Section.Ready, openAgent = null,
                 connection = null, live = true, onChooseSection = {}, onOpenAgent = {}, onNewAgent = {},
                 onLoadSettled = {}, onRetryConnection = {}, onOpenSettings = {},
             )
@@ -109,7 +109,7 @@ class FocusTest {
         content = listContent(listOf(second), mapOf("1" to Section.Working, "2" to Section.Ready), working = 1)
         compose.waitForIdle()
 
-        compose.onNode(hasText("Working 1") and hasClickAction()).assertIsFocused()
+        compose.onNode(hasText("Working") and hasText("1") and hasClickAction()).assertIsFocused()
     }
 
     private fun listContent(rows: List<AgentRowModel>, sections: Map<String, Section>, working: Int = 0) = AgentListContent(

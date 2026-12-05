@@ -113,7 +113,6 @@ class InsetsScreenshotTest(private val device: Device) {
         val backStack = remember { NavBackStack<Destination>(Destination.AgentList).apply { open?.let(::add) } }
         AgentNavigation(
             backStack = backStack,
-            serverLabel = "fleet.example.com",
             list = list,
             roleTitles = SampleAgents.roleTitles,
             connection = ConnectionState(Connectivity.Stage.Slow, Connectivity.Problem.Reconnecting),

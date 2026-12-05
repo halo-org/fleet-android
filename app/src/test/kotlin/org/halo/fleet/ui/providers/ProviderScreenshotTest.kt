@@ -91,7 +91,6 @@ class ProviderScreenshotTest(private val appearance: Appearance) {
         val backStack = remember { NavBackStack<Destination>(Destination.AgentList, Destination.Providers) }
         AgentNavigation(
             backStack = backStack,
-            serverLabel = "fleet.example.com",
             list = AgentListState(AgentList().apply { page(SampleAgents.all) }.snapshot, complete = true, status = SubscriptionStatus.Live),
             roleTitles = SampleAgents.roleTitles,
             connection = ConnectionState(Connectivity.Stage.Live, null),
@@ -336,7 +335,7 @@ class ProviderScreenshotTest(private val appearance: Appearance) {
         CompositionLocalProvider(LocalClock provides SampleAgents.clock) {
             val scheme = appearance.colorScheme
             val surface = @Composable { Surface(content = content) }
-            if (scheme == null) FleetTheme(content = surface) else FleetTheme(scheme, surface)
+            FleetTheme(scheme, surface)
         }
     }
 
