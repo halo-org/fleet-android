@@ -211,7 +211,7 @@ private fun FieldProblem(field: Field) {
             color = MaterialTheme.colorScheme.error,
             modifier = Modifier
                 .padding(top = 6.dp)
-                .semantics { liveRegion = LiveRegionMode.Polite },
+                .semantics { liveRegion = LiveRegionMode.Assertive },
         )
     }
 }
@@ -352,7 +352,7 @@ private fun EntryNameField(field: Field, entry: Entry, modifier: Modifier) {
                 color = MaterialTheme.colorScheme.error,
                 modifier = Modifier
                     .padding(top = 6.dp)
-                    .clearAndSetSemantics { contentDescription = it; liveRegion = LiveRegionMode.Polite },
+                    .clearAndSetSemantics { contentDescription = it; liveRegion = LiveRegionMode.Assertive },
             )
         }
     }

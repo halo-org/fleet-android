@@ -148,6 +148,22 @@ class RequestTest {
     }
 
     @Test
+    fun `reads time out after 15 s and each write attempt after 20 s`() = runTest {
+        val timeouts = mutableListOf<Long>()
+        val api = FleetApi(
+            lazyOf(
+                OkHttpClient.Builder()
+                    .addInterceptor(Interceptor { chain -> chain.request().reply(200).also { timeouts += chain.call().timeout().timeoutNanos() } })
+                    .build(),
+            ),
+        )
+        api.request(session, "/roles")
+        api.write(session, prepareWrite("/agents", JsonPrimitive(1)))
+
+        assertEquals(listOf(15_000_000_000L, 20_000_000_000L), timeouts)
+    }
+
+    @Test
     fun `makes 128-bit decimal IDs`() {
         val ids = List(100) { newId() }
         assertTrue(ids.all { it.matches(Regex("[0-9]+")) && BigInteger(it).bitLength() <= 128 })

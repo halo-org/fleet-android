@@ -44,6 +44,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -121,7 +122,8 @@ fun StatusMenuButton(menu: StatusMenu, title: String, enabled: Boolean, onAction
             tooltip = { PlainTooltip { Text(tooltip) } },
             state = rememberTooltipState(),
         ) {
-            IconButton(onClick = { open = true }, enabled = enabled) {
+            val state = stringResource(if (open) R.string.row_expanded else R.string.row_collapsed)
+            IconButton(onClick = { open = true }, enabled = enabled, modifier = Modifier.semantics { stateDescription = state }) {
                 Icon(painterResource(R.drawable.ic_more_vert), contentDescription = stringResource(R.string.agent_actions))
             }
         }

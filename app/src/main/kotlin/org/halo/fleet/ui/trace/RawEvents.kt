@@ -43,7 +43,7 @@ fun RawEventsDialog(events: List<Event>, onClose: () -> Unit) {
                     title = { Text(title) },
                     navigationIcon = {
                         IconButton(onClick = onClose) {
-                            Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.close))
+                            Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.close_event))
                         }
                     },
                     actions = { CopyButton(json, stringResource(R.string.trace_copy_events)) },

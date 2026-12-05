@@ -34,6 +34,15 @@ import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -45,6 +54,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -80,17 +90,24 @@ fun AgentListPane(
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    val appName = stringResource(R.string.app_name)
+    val newAgent = stringResource(R.string.new_agent)
+    // Keyboard focus goes to Settings when the connection's button goes away.
+    val settingsFocus = remember { FocusRequester() }
+    // The agent opened last, whose row takes keyboard focus on returning to the list.
+    var opened by rememberSaveable { mutableStateOf<String?>(null) }
     val fabExpanded by remember { derivedStateOf { !listState.canScrollBackward || listState.lastScrolledBackward } }
     Scaffold(
         modifier = modifier
             .fillMaxSize()
-            .nestedScroll(scrollBehavior.nestedScrollConnection),
+            .nestedScroll(scrollBehavior.nestedScrollConnection)
+            .semantics { paneTitle = appName },
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.app_name)) },
+                title = { Text(appName, Modifier.semantics { heading() }) },
                 subtitle = { Text(serverLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 actions = {
-                    IconButton(onClick = onOpenSettings) {
+                    IconButton(onClick = onOpenSettings, modifier = Modifier.focusRequester(settingsFocus)) {
                         Icon(painterResource(R.drawable.ic_settings), contentDescription = stringResource(R.string.settings))
                     }
                 },
@@ -110,20 +127,26 @@ fun AgentListPane(
         },
         floatingActionButton = {
             ExtendedFloatingActionButton(
-                text = { Text(stringResource(R.string.new_agent)) },
+                text = { Text(newAgent) },
                 icon = { Icon(painterResource(R.drawable.ic_edit), contentDescription = null) },
                 onClick = onNewAgent,
+                // Collapsed, or on its way in or out, the button shows no text to name it.
+                modifier = Modifier.semantics { contentDescription = newAgent },
                 expanded = fabExpanded,
             )
         },
     ) { padding ->
         Column(Modifier.padding(padding)) {
-            ConnectionPill(connection, live, onRetryConnection)
+            ConnectionPill(connection, live, onRetryConnection, settingsFocus)
             AgentLazyList(
                 content = content,
                 openAgent = openAgent,
+                returnTo = opened,
                 listState = listState,
-                onOpenAgent = onOpenAgent,
+                onOpenAgent = { id ->
+                    opened = id
+                    onOpenAgent(id)
+                },
                 onLoadSettled = onLoadSettled,
                 onAgentActions = onAgentActions,
             )
@@ -135,21 +158,37 @@ fun AgentListPane(
 private fun AgentLazyList(
     content: AgentListContent,
     openAgent: String?,
+    returnTo: String?,
     listState: LazyListState,
     onOpenAgent: (String) -> Unit,
     onLoadSettled: () -> Unit,
     onAgentActions: ((String) -> Unit)?,
 ) {
     val pinnedHeading = stringResource(R.string.pinned)
+    val returning = remember { FocusRequester() }
+    val inputMode = LocalInputModeManager.current
+    // Coming back to the list with a keyboard, focus goes to the agent left.
+    LaunchedEffect(Unit) {
+        if (returnTo == null || inputMode.inputMode != InputMode.Keyboard) return@LaunchedEffect
+        val index = content.itemIndex(returnTo) ?: return@LaunchedEffect
+        withFrameNanos {}
+        if (listState.layoutInfo.visibleItemsInfo.none { it.index == index }) {
+            listState.scrollToItem(index)
+            withFrameNanos {}
+        }
+        runCatching { returning.requestFocus() }
+    }
+    val rowModifier = { id: String -> if (id == returnTo) Modifier.focusRequester(returning) else Modifier }
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-        // Room for the floating button over the last row.
-        contentPadding = PaddingValues(top = 4.dp, bottom = 88.dp),
+        // Room for the floating button over the last row. The pinned heading takes the room above.
+        contentPadding = PaddingValues(top = if (content.pinned.isEmpty()) LIST_TOP else 0.dp, bottom = 88.dp),
     ) {
         if (content.pinned.isNotEmpty()) {
             item(key = PINNED_HEADING, contentType = PINNED_HEADING) {
-                Box(Modifier.semantics { heading(); contentDescription = pinnedHeading })
+                // Heard by screen readers only. A node without size would be left out.
+                Box(Modifier.fillMaxWidth().height(LIST_TOP).semantics { heading(); contentDescription = pinnedHeading })
             }
         }
         items(content.pinned, key = { it.id }, contentType = { AGENT }) { row ->
@@ -157,7 +196,7 @@ private fun AgentLazyList(
                 row,
                 selected = row.id == openAgent,
                 onClick = { onOpenAgent(row.id) },
-                modifier = Modifier.animateItem(),
+                modifier = Modifier.animateItem().then(rowModifier(row.id)),
                 onLongClick = onAgentActions?.let { { it(row.id) } },
             )
         }
@@ -171,7 +210,7 @@ private fun AgentLazyList(
                 row,
                 selected = row.id == openAgent,
                 onClick = { onOpenAgent(row.id) },
-                modifier = Modifier.animateItem(),
+                modifier = Modifier.animateItem().then(rowModifier(row.id)),
                 onLongClick = onAgentActions?.let { { it(row.id) } },
             )
         }
@@ -211,6 +250,15 @@ private fun AgentLazyList(
             }
         }
     }
+}
+
+/** Where the row of agent [id] is among the list's items: below the pinned heading, or below the pinned rows and their divider. */
+private fun AgentListContent.itemIndex(id: String): Int? {
+    val pinnedRow = pinned.indexOfFirst { it.id == id }
+    if (pinnedRow >= 0) return 1 + pinnedRow
+    val row = agents.indexOfFirst { it.id == id }
+    if (row < 0) return null
+    return row + if (pinned.isEmpty()) 0 else pinned.size + 2
 }
 
 /**
@@ -271,6 +319,7 @@ private val EmptyText.text: Int
         EmptyText.Loading -> R.string.loading
     }
 
+private val LIST_TOP = 4.dp
 private const val AGENT = "agent"
 private const val PINNED_HEADING = "pinned-heading"
 private const val DIVIDER = "divider"

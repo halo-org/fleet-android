@@ -102,7 +102,7 @@ fun SignInScreen(
                             problem.message(),
                             Modifier
                                 .padding(top = 16.dp)
-                                .semantics { liveRegion = LiveRegionMode.Polite },
+                                .semantics { liveRegion = LiveRegionMode.Assertive },
                             color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodyMedium,
                         )
@@ -220,7 +220,7 @@ private fun SignInButton(checking: Boolean, onSignIn: () -> Unit) {
 
 @Composable
 private fun ErrorText(text: String) {
-    Text(text, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    Text(text, Modifier.semantics { liveRegion = LiveRegionMode.Assertive })
 }
 
 private enum class Field { Server, Token, Form }

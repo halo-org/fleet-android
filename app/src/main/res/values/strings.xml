@@ -240,6 +240,7 @@
     <string name="trace_earlier_call_not_loaded">Earlier call not loaded</string>
     <string name="trace_show_call">Show call</string>
     <string name="close">Close</string>
+    <string name="close_event">Close event</string>
 
     <string name="agent_working">Working</string>
     <string name="agent_idle">Idle</string>

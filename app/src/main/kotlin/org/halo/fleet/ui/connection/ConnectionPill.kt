@@ -8,6 +8,8 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -28,6 +30,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -56,10 +61,17 @@ fun connectionPill(connection: ConnectionState, listLive: Boolean): ConnectionPi
 /**
  * A small pill under the top app bar that says what is wrong with the
  * connection. Once a problem it showed is over and the connection is [live],
- * screen readers hear “Reconnected”.
+ * screen readers hear “Reconnected”. When **Retry now** goes away while it
+ * has keyboard focus, focus moves to [nearbyFocus].
  */
 @Composable
-fun ConnectionPill(state: ConnectionPillState?, live: Boolean, onRetry: () -> Unit, modifier: Modifier = Modifier) {
+fun ConnectionPill(
+    state: ConnectionPillState?,
+    live: Boolean,
+    onRetry: () -> Unit,
+    nearbyFocus: FocusRequester,
+    modifier: Modifier = Modifier,
+) {
     var shown by remember { mutableStateOf(state) }
     if (state != null) shown = state
     var reported by remember { mutableStateOf(false) }
@@ -75,27 +87,39 @@ fun ConnectionPill(state: ConnectionPillState?, live: Boolean, onRetry: () -> Un
             reconnected = false
         }
     }
+    val retryShown = state?.retry == true
+    var retryFocused by remember { mutableStateOf(false) }
+    LaunchedEffect(retryShown) {
+        if (!retryShown && retryFocused) {
+            retryFocused = false
+            nearbyFocus.requestFocus()
+        }
+    }
     val announcement = stringResource(R.string.reconnected)
-    Box(modifier.fillMaxWidth()) {
-        Box(
-            Modifier.semantics {
-                liveRegion = LiveRegionMode.Polite
-                if (reconnected) contentDescription = announcement
-            },
-        )
+    Column(modifier.fillMaxWidth()) {
         AnimatedVisibility(
             visible = state != null,
-            modifier = Modifier.align(Alignment.Center),
+            modifier = Modifier.align(Alignment.CenterHorizontally),
             enter = fadeIn() + expandVertically(expandFrom = Alignment.Top),
             exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Top),
         ) {
-            shown?.let { Pill(it, onRetry) }
+            shown?.let { Pill(it, onRetry, onRetryFocused = { focused -> if (retryShown) retryFocused = focused }) }
         }
+        // Screen readers leave out nodes without size, so the announcement takes a hairline.
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(with(LocalDensity.current) { 1.toDp() })
+                .semantics {
+                    liveRegion = LiveRegionMode.Polite
+                    if (reconnected) contentDescription = announcement
+                },
+        )
     }
 }
 
 @Composable
-private fun Pill(state: ConnectionPillState, onRetry: () -> Unit) {
+private fun Pill(state: ConnectionPillState, onRetry: () -> Unit, onRetryFocused: (Boolean) -> Unit) {
     val quiet = state.problem == Connectivity.Problem.Connecting || state.problem == Connectivity.Problem.Reconnecting
     Surface(
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
@@ -123,7 +147,11 @@ private fun Pill(state: ConnectionPillState, onRetry: () -> Unit) {
                     .semantics { liveRegion = LiveRegionMode.Polite },
                 style = MaterialTheme.typography.bodyMedium,
             )
-            if (state.retry) TextButton(onClick = onRetry) { Text(stringResource(R.string.retry_now)) }
+            if (state.retry) {
+                TextButton(onClick = onRetry, modifier = Modifier.onFocusChanged { onRetryFocused(it.isFocused) }) {
+                    Text(stringResource(R.string.retry_now))
+                }
+            }
         }
     }
 }

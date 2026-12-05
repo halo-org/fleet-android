@@ -5,6 +5,8 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.onCompletion
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -44,6 +46,7 @@ class ConversationModelTest {
         val reads = mutableListOf<String>()
         val subscriptions = mutableListOf<Pair<String, String?>>()
         val streams = mutableMapOf<String, Channel<SubscriptionUpdate>>()
+        var open = 0
 
         suspend fun read(path: String): ApiResponse {
             reads += path
@@ -55,6 +58,8 @@ class ConversationModelTest {
         fun follow(path: String, after: String?): Flow<SubscriptionUpdate> {
             subscriptions += path to after
             return Channel<SubscriptionUpdate>(Channel.UNLIMITED).also { streams[path] = it }.receiveAsFlow()
+                .onStart { open++ }
+                .onCompletion { open-- }
         }
 
         fun answer(path: String, revision: String, data: JsonElement) {
@@ -136,6 +141,20 @@ class ConversationModelTest {
 
         model.stop()
         assertEquals(listOf(SubscriptionStatus.Live, null), statuses)
+    }
+
+    @Test
+    fun `leaving the agent closes both of its streams`() = runTest {
+        fleet.agent(listOf(input("1")))
+        val model = model()
+        model.start()
+        runCurrent()
+        assertEquals(2, fleet.open)
+
+        model.stop()
+        runCurrent()
+
+        assertEquals(0, fleet.open)
     }
 
     @Test

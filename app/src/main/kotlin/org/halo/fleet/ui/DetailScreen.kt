@@ -1,5 +1,6 @@
 package org.halo.fleet.ui
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,7 +12,13 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import org.halo.fleet.ui.agents.BackToAgentsButton
 import org.halo.fleet.ui.connection.ConnectionPill
@@ -39,19 +46,25 @@ fun DetailScreen(
     actions: @Composable RowScope.() -> Unit = {},
     content: @Composable () -> Unit = {},
 ) {
-    val navigation: @Composable () -> Unit = navigationIcon ?: { if (!listShowing) BackToAgentsButton(stalled, onBack) }
+    // Keyboard focus goes to the way back when the connection's button goes away.
+    val nearbyFocus = remember { FocusRequester() }
+    val navigation: @Composable () -> Unit = {
+        Box(Modifier.focusRequester(nearbyFocus)) {
+            if (navigationIcon != null) navigationIcon() else if (!listShowing) BackToAgentsButton(stalled, onBack)
+        }
+    }
     Scaffold(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize().semantics { paneTitle = title },
         topBar = {
             if (subtitle == null) {
                 TopAppBar(
-                    title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    title = { Text(title, Modifier.semantics { heading() }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     navigationIcon = navigation,
                     actions = actions,
                 )
             } else {
                 TopAppBar(
-                    title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    title = { Text(title, Modifier.semantics { heading() }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     subtitle = subtitle,
                     navigationIcon = navigation,
                     actions = actions,
@@ -60,7 +73,7 @@ fun DetailScreen(
         },
     ) { padding ->
         Column(Modifier.padding(padding).consumeWindowInsets(padding)) {
-            if (!listShowing) ConnectionPill(connection, live, onRetryConnection)
+            if (!listShowing) ConnectionPill(connection, live, onRetryConnection, nearbyFocus)
             content()
         }
     }

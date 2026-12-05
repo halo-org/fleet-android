@@ -11,7 +11,6 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -19,6 +18,7 @@ import org.halo.fleet.api.ConnectionStatus
 import org.halo.fleet.api.Connectivity
 import org.halo.fleet.api.DefaultNetwork
 import org.halo.fleet.api.FleetApi
+import org.halo.fleet.api.LiveStreams
 import org.halo.fleet.api.SubscriptionStatus
 import org.halo.fleet.api.WriteOperation
 import org.halo.fleet.api.discardUpload
@@ -60,8 +60,7 @@ class SignedInSession(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var started = false
     private val mutableRetries = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-    private val conversationLive = MutableStateFlow(true)
-    private var conversationOwner: Any? = null
+    private val streams = LiveStreams()
 
     val roles = Roles(read = { api.request(session, it) })
 
@@ -125,12 +124,9 @@ class SignedInSession(
 
     init {
         scope.launch {
-            // Live needs the list's stream and, once a conversation has loaded, its update stream.
-            agents.state.map { it.status == SubscriptionStatus.Live }
-                .combine(conversationLive) { list, conversation -> list && conversation }
-                .distinctUntilChanged()
-                .collect(connection::set)
+            agents.state.map { it.status }.distinctUntilChanged().collect(streams::list)
         }
+        scope.launch { streams.live.collect(connection::set) }
         scope.launch {
             // The composer forgets drafts and sends of deleted agents itself.
             agents.removals.collect(::agentsRemoved)
@@ -189,16 +185,7 @@ class SignedInSession(
      * when it stops. Only the latest owner's report counts, since a closing
      * conversation may report after the next one opens.
      */
-    fun conversationStatus(owner: Any, status: SubscriptionStatus?) {
-        if (status == null) {
-            if (conversationOwner !== owner) return
-            conversationOwner = null
-            conversationLive.value = true
-        } else {
-            conversationOwner = owner
-            conversationLive.value = status == SubscriptionStatus.Live
-        }
-    }
+    fun conversationStatus(owner: Any, status: SubscriptionStatus?) = streams.conversation(owner, status)
 
     /**
      * Reports the root that the conversation [owner] shows marked stalled,

@@ -41,6 +41,13 @@ class ServerSentEventParserTest {
     }
 
     @Test
+    fun `a blank line without data sends nothing and starts a fresh event`() {
+        parser.push("id: 3\nevent: update\n\ndata: x\n\n")
+
+        assertEquals(listOf(ServerSentEvent("message", "x", null)), events)
+    }
+
+    @Test
     fun `ignores an id containing NUL and resets the type after each event`() {
         parser.push("id: 4\u00005\nevent: update\ndata\n\ndata: x\n\n")
 
