@@ -60,6 +60,12 @@ class SettingsScreenshotTest(private val appearance: Appearance) {
     @Test
     fun settings() = capture("settings") { Settings(NotificationState(NotificationStatus.On)) }
 
+    /** A Fleet that stores skills offers them between Roles and Providers. */
+    @Test
+    fun settingsSkills() = capture("settings_skills", only = Appearance.PhoneLight) {
+        Settings(NotificationState(NotificationStatus.On), skills = true)
+    }
+
     @Test
     fun settingsUnreachable() = capture("settings_unreachable", only = Appearance.PhoneLight) {
         Settings(NotificationState(), unreachable = true)
@@ -97,7 +103,7 @@ class SettingsScreenshotTest(private val appearance: Appearance) {
     }
 
     @Composable
-    private fun Settings(notifications: NotificationState, unreachable: Boolean = false) {
+    private fun Settings(notifications: NotificationState, unreachable: Boolean = false, skills: Boolean = false) {
         val backStack = remember { NavBackStack<Destination>(Destination.AgentList, Destination.Settings) }
         AgentNavigation(
             backStack = backStack,
@@ -116,6 +122,7 @@ class SettingsScreenshotTest(private val appearance: Appearance) {
                     notifications = notifications,
                     signingOut = false,
                     actions = SettingsActions({}, {}, {}, {}, {}, {}, {}),
+                    skills = skills,
                 )
             },
         )
