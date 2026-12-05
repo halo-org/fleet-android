@@ -29,9 +29,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -80,12 +78,7 @@ fun FieldList(
     below: @Composable (Field) -> Unit = {},
 ) {
     if (form.fields.isEmpty()) return
-    LaunchedEffect(form.focusRequest) {
-        val request = form.focusRequest ?: return@LaunchedEffect
-        // A new entry's controls attach in the frame after it is added.
-        withFrameNanos { }
-        runCatching { request.target.requestFocus() }
-    }
+    FocusRequests(form)
     BoxWithConstraints(modifier) {
         val beside = maxWidth >= BesideMinWidth && LocalDensity.current.fontScale < 1.5f
         Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
@@ -114,6 +107,51 @@ fun Modifier.locked(locked: Boolean): Modifier = if (!locked) {
                 while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
             }
         }
+}
+
+/**
+ * Fields one under another on a page of their own, set apart by space
+ * rather than containers. A group's fields follow its title as a heading.
+ */
+@Composable
+internal fun FieldStack(fields: List<Field>, modifier: Modifier = Modifier) {
+    BoxWithConstraints(modifier) {
+        val beside = maxWidth >= BesideMinWidth && LocalDensity.current.fontScale < 1.5f
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            fields.forEach { field ->
+                key(field) {
+                    val control = field.control
+                    if (control is GroupControl) GroupSection(field, control) else FieldBlock(field, beside, locked = false, below = {})
+                }
+            }
+        }
+    }
+}
+
+/** A group within a page: its title as a heading, then its fields. */
+@Composable
+private fun GroupSection(field: Field, control: GroupControl) {
+    Column(Modifier.padding(top = 12.dp)) {
+        Row(Modifier.padding(horizontal = 16.dp).heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                field.title,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.weight(1f).semantics { heading() },
+            )
+            if (field.resettable) ResetButton(field)
+        }
+        field.description?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+        }
+        FieldProblem(field, Modifier.padding(horizontal = 16.dp))
+        FieldStack(control.fields)
+    }
 }
 
 private val BesideMinWidth = 480.dp
@@ -159,7 +197,7 @@ private fun FieldRow(field: Field, beside: Boolean, modifier: Modifier) {
                 FieldHint(field)
             }
         }
-        FieldProblem(field)
+        FieldProblem(field, Modifier.padding(top = 6.dp))
     }
 }
 
@@ -207,27 +245,13 @@ private fun FieldText(field: Field, modifier: Modifier = Modifier, hint: Boolean
 }
 
 @Composable
-private fun FieldHint(field: Field) {
+internal fun FieldHint(field: Field) {
     field.hint?.let {
         Text(
             it,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 4.dp),
-        )
-    }
-}
-
-@Composable
-private fun FieldProblem(field: Field) {
-    field.problem?.let {
-        Text(
-            it,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.error,
-            modifier = Modifier
-                .padding(top = 6.dp)
-                .semantics { liveRegion = LiveRegionMode.Assertive },
         )
     }
 }
@@ -351,7 +375,7 @@ private fun EntryCard(field: Field, control: EntriesControl, entry: Entry, index
 }
 
 @Composable
-private fun EntryNameField(field: Field, entry: Entry, modifier: Modifier) {
+internal fun EntryNameField(field: Field, entry: Entry, modifier: Modifier) {
     val description = stringResource(R.string.field_entry_name, field.title)
     Column(modifier) {
         PlainTextField(

@@ -54,6 +54,14 @@
     <string name="search_roles">Search roles…</string>
     <string name="search_roles_label">Search roles</string>
     <string name="no_matching_roles">No matching roles</string>
+    <string name="new_agent_options">Options</string>
+    <string name="new_agent_options_for">Options for %1$s</string>
+    <string name="close_options">Close options</string>
+    <plurals name="new_agent_options_set">
+        <item quantity="one">%d set</item>
+        <item quantity="other">%d set</item>
+    </plurals>
+    <string name="new_agent_options_missing">A required option is missing</string>
 
     <string name="field_reset">Reset</string>
     <string name="field_reset_named">Reset %1$s</string>
@@ -61,6 +69,9 @@
     <string name="field_add">Add</string>
     <string name="field_add_to">Add to %1$s</string>
     <string name="field_remove">Remove %1$s</string>
+    <string name="field_remove_entry">Remove</string>
+    <string name="not_set">Not set</string>
+    <string name="more_options">More options</string>
     <string name="field_entry_name">%1$s name</string>
     <string name="field_name_placeholder">Name</string>
     <string name="field_show">Show %1$s</string>

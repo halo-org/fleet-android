@@ -283,7 +283,7 @@ fun TextFieldRow(
 
 /** Fields read as inputs set into their tonal rows: filled lighter, with a quiet outline until focused. */
 @Composable
-private fun fieldColors(): TextFieldColors {
+internal fun fieldColors(): TextFieldColors {
     val colors = MaterialTheme.colorScheme
     return OutlinedTextFieldDefaults.colors(
         focusedContainerColor = colors.surfaceContainerLowest,
@@ -294,7 +294,7 @@ private fun fieldColors(): TextFieldColors {
     )
 }
 
-private val FieldShape: Shape
+internal val FieldShape: Shape
     @Composable get() = MaterialTheme.shapes.medium
 
 @OptIn(ExperimentalMaterial3Api::class)

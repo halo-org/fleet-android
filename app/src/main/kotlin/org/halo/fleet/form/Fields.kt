@@ -116,6 +116,11 @@ class FieldForm(definitions: List<FieldDefinition>, saved: JsonObject = EmptyObj
     internal fun focus(target: FocusRequester) {
         focusRequest = FocusRequest(target)
     }
+
+    /** Marks [request] as carried out, so that a screen shown later does not repeat it. */
+    fun focused(request: FocusRequest) {
+        if (focusRequest === request) focusRequest = null
+    }
 }
 
 private fun readFields(fields: List<Field>): JsonObject = buildJsonObject {
@@ -221,6 +226,36 @@ class Field internal constructor(
             }
         }
 
+    /**
+     * Whether the field can be read, showing its problem and asking for
+     * focus when it cannot, as sending would.
+     */
+    fun check(): Boolean = try {
+        read()
+        true
+    } catch (_: FieldProblem) {
+        false
+    }
+
+    /**
+     * Remembers what the field holds, and returns what puts it back, for an
+     * editor that is cancelled. Only fields of one value can be remembered:
+     * not groups or entries.
+     */
+    fun snapshot(): () -> Unit {
+        val changed = changed
+        val edited = edited
+        val problem = problem
+        val restoreControl = control.snapshot()
+        return {
+            restoreControl()
+            this.changed = changed
+            this.edited = edited
+            this.problem = problem
+            if (parent != null) parent.input() else form.edited()
+        }
+    }
+
     /** Returns the field to its default and leaves the value out. */
     fun reset() {
         changed = false
@@ -277,6 +312,9 @@ sealed class FieldControl {
     internal open fun invalid(): String? = null
 
     internal abstract fun read(): JsonElement?
+
+    /** What puts the control back as it is now. */
+    internal open fun snapshot(): () -> Unit = throw UnsupportedOperationException("Only controls of one value are remembered.")
 }
 
 /** One of the listed values, or the default. */
@@ -313,6 +351,11 @@ class ChoiceControl internal constructor(private val field: Field, value: JsonEl
     override val blank get() = selected == -1
 
     override fun read() = options.getOrNull(selected)?.value
+
+    override fun snapshot(): () -> Unit {
+        val selected = selected
+        return { this.selected = selected }
+    }
 }
 
 /** A switch. Left unset it shows the default, which is off when the schema gives none. */
@@ -333,6 +376,11 @@ class ToggleControl internal constructor(private val field: Field) : FieldContro
     override val blank get() = !field.changed
 
     override fun read() = JsonPrimitive(checked)
+
+    override fun snapshot(): () -> Unit {
+        val checked = checked
+        return { this.checked = checked }
+    }
 }
 
 /** Any of the listed values, in the order they are listed. */
@@ -357,6 +405,11 @@ class OptionsControl internal constructor(private val field: Field) : FieldContr
     override val blank get() = !field.changed
 
     override fun read() = JsonArray(options.filterIndexed { index, _ -> checked[index] }.map { it.value })
+
+    override fun snapshot(): () -> Unit {
+        val checked = checked.toList()
+        return { checked.forEachIndexed { index, on -> this.checked[index] = on } }
+    }
 }
 
 /** What a text control is for, which sets its keyboard, picker and checks. */
@@ -438,6 +491,11 @@ class TextControl internal constructor(private val field: Field, value: JsonElem
     }
 
     override val blank get() = text.jsTrim().isEmpty()
+
+    override fun snapshot(): () -> Unit {
+        val text = text
+        return { this.text = text }
+    }
 
     private val isNumber get() = input == TextInput.Integer || input == TextInput.Number
 
