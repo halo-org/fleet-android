@@ -131,6 +131,16 @@ For each, swipe back slowly, cancel, then swipe again and complete. → The pred
 - [ ] Focus a running call's **Show call** in Trace, let the call finish, then press Tab. → Focus continues from the next call or the top bar.
 - [ ] Start a resource sign-in on a provider page with Enter. → **Open sign-in page** is focused.
 
+## Skills
+
+- [ ] Open Settings on a Fleet with skills, then on one without. → **Skills** shows between Roles and Providers only on the first.
+- [ ] Open Skills, a skill, a file and the editor, and swipe back slowly from each, cancel, then complete. → Each previews the page below; the editor asks “Discard changes?” only after an edit.
+- [ ] On a skill's page, tap **Upload files** and pick several files from Files, Downloads and a cloud provider. → The system picker opens without a storage permission; each file is a row with its name as the path; change one path and upload. → The page lists them at the paths given.
+- [ ] Tap **Import from zip** and pick a zip made on macOS (with `__MACOSX`) and one made on Android. → Each opens the new skill; an encrypted zip and a zip64 one are refused before anything is written.
+- [ ] Open a PNG, a JPEG, an animated GIF, a WebP and a large text file of a skill. → Images show (GIFs still), and long text scrolls smoothly without a pause on opening.
+- [ ] Edit `SKILL.md` with the keyboard up, then save. → The text stays above the keyboard and the page shows the new instructions.
+- [ ] Turn on airplane mode, save an edit, then turn it off and tap **Retry save**. → It saves once; the file is not duplicated or saved twice.
+
 ## Writes on a bad network
 
 - [ ] In airplane mode, rename an agent and tap outside the dialog while it says “Saving…”. → It stays open until the save settles.

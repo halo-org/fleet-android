@@ -61,6 +61,7 @@ class SettingsActions(
     val onOpenNotificationSettings: () -> Unit,
     val onFindPushApp: () -> Unit,
     val onSignOut: () -> Unit,
+    val onOpenSkills: () -> Unit = {},
 )
 
 private enum class SettingsDialog { Shortcuts, SignOut, ChangeServer }
@@ -78,6 +79,8 @@ fun SettingsScreen(
     signingOut: Boolean,
     actions: SettingsActions,
     modifier: Modifier = Modifier,
+    /** Whether this Fleet stores skills, so that Settings offers them. */
+    skills: Boolean = false,
 ) {
     var dialog by rememberSaveable { mutableStateOf<SettingsDialog?>(null) }
     RoleScaffold(title = stringResource(R.string.settings), onBack = actions.onBack, modifier = modifier) { padding ->
@@ -96,11 +99,17 @@ fun SettingsScreen(
                     item(key = "unreachable", contentType = "notice") { Unreachable(server) }
                     gap("unreachable-gap")
                 }
+                val pages = if (skills) 3 else 2
                 item(key = "roles", contentType = ROW) {
-                    LinkRow(R.drawable.ic_badge, R.string.roles_title, R.string.settings_roles_hint, 0, 2, actions.onOpenRoles)
+                    LinkRow(R.drawable.ic_badge, R.string.roles_title, R.string.settings_roles_hint, 0, pages, actions.onOpenRoles)
+                }
+                if (skills) {
+                    item(key = "skills", contentType = ROW) {
+                        LinkRow(R.drawable.ic_menu_book, R.string.skills_title, R.string.settings_skills_hint, 1, pages, actions.onOpenSkills)
+                    }
                 }
                 item(key = "providers", contentType = ROW) {
-                    LinkRow(R.drawable.ic_hub, R.string.providers_title, R.string.settings_providers_hint, 1, 2, actions.onOpenProviders)
+                    LinkRow(R.drawable.ic_hub, R.string.providers_title, R.string.settings_providers_hint, pages - 1, pages, actions.onOpenProviders)
                 }
                 gap("notifications-gap")
                 notificationRows(notifications, actions)

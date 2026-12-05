@@ -6,8 +6,9 @@ harness. It signs in to a Fleet server with its admin token and does what
 inbox, starts agents from the server's roles and their parameters, shows each
 conversation as chat with Markdown and images and the tool calls, models and
 subagents in Trace, and sends, steers, queues and interrupts. It also renames,
-pins, snoozes, settles and deletes agents, edits roles, manages providers,
-plugins and their sign-ins, and notifies you when an agent finishes.
+pins, snoozes, settles and deletes agents, edits roles and skills, manages
+providers, plugins and their sign-ins, and notifies you when an agent
+finishes.
 [PARITY.md](PARITY.md) lists each behavior and how the app matches it.
 
 ## Build and install

@@ -8,6 +8,7 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -26,12 +27,16 @@ fun SettingsRoute(
     signingOut: Boolean,
     onBack: () -> Unit,
     onOpenRoles: () -> Unit,
+    onOpenSkills: () -> Unit,
     onOpenProviders: () -> Unit,
     onSignOut: () -> Unit,
 ) {
     val context = LocalContext.current
     val device = signedIn.device
     val notifications by device.state.collectAsStateWithLifecycle()
+    // Skills are offered when this Fleet stores them.
+    val skills by signedIn.skills.available.collectAsStateWithLifecycle()
+    LaunchedEffect(signedIn) { signedIn.findSkills() }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) device.turnOn(signedIn.session) else device.denied()
     }
@@ -45,9 +50,11 @@ fun SettingsRoute(
         unreachable = unreachable,
         notifications = notifications,
         signingOut = signingOut,
+        skills = skills,
         actions = SettingsActions(
             onBack = onBack,
             onOpenRoles = onOpenRoles,
+            onOpenSkills = onOpenSkills,
             onOpenProviders = onOpenProviders,
             onNotificationsChange = { on ->
                 when {

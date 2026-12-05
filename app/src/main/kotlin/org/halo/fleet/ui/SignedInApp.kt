@@ -69,6 +69,7 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import org.halo.fleet.AppContainer
 import org.halo.fleet.ui.settings.SettingsRoute
+import org.halo.fleet.ui.skills.SkillDestination
 import org.halo.fleet.ui.trace.TraceBesideDetails
 import kotlinx.serialization.json.JsonObject
 
@@ -210,6 +211,7 @@ fun SignedInApp(signedIn: SignedInSession, container: AppContainer) {
         },
         roleScreen = { destination -> RoleDestination(destination, signedIn, newAgent, backStack) },
         providerScreen = { destination -> ProviderDestination(destination, signedIn.providers, signedIn.signIns, backStack) },
+        skillScreen = { destination -> SkillDestination(destination, signedIn.skills, backStack) },
         settingsScreen = {
             SettingsRoute(
                 signedIn = signedIn,
@@ -217,6 +219,7 @@ fun SignedInApp(signedIn: SignedInSession, container: AppContainer) {
                 signingOut = signingOut,
                 onBack = { backStack.removeLastOrNull() },
                 onOpenRoles = { backStack.add(Destination.Roles) },
+                onOpenSkills = { backStack.add(Destination.Skills) },
                 onOpenProviders = { backStack.add(Destination.Providers) },
                 onSignOut = { container.signOut(signedIn.session) },
             )
@@ -288,6 +291,7 @@ fun AgentNavigation(
     rowMenu: RowMenu? = null,
     roleScreen: @Composable (Destination) -> Unit = {},
     providerScreen: @Composable (Destination) -> Unit = {},
+    skillScreen: @Composable (Destination) -> Unit = {},
     settingsScreen: @Composable () -> Unit = {},
     listHidden: Boolean = false,
     /** Hides or shows the list beside the open screen, on windows wide enough for both. */
@@ -384,7 +388,11 @@ fun AgentNavigation(
                 entry<Destination.Roles>(metadata = ListDetailSceneStrategy.detailPane()) { roleScreen(it) }
                 entry<Destination.Role>(metadata = ListDetailSceneStrategy.detailPane()) { roleScreen(it) }
                 entry<Destination.EditRole>(metadata = ListDetailSceneStrategy.detailPane()) { roleScreen(it) }
-                // Provider and plugin pages open the same way.
+                // Skill pages open the same way, as do provider and plugin pages.
+                entry<Destination.Skills>(metadata = ListDetailSceneStrategy.detailPane()) { skillScreen(it) }
+                entry<Destination.Skill>(metadata = ListDetailSceneStrategy.detailPane()) { skillScreen(it) }
+                entry<Destination.SkillFile>(metadata = ListDetailSceneStrategy.detailPane()) { skillScreen(it) }
+                entry<Destination.EditSkillFile>(metadata = ListDetailSceneStrategy.detailPane()) { skillScreen(it) }
                 entry<Destination.Providers>(metadata = ListDetailSceneStrategy.detailPane()) { providerScreen(it) }
                 entry<Destination.Provider>(metadata = ListDetailSceneStrategy.detailPane()) { providerScreen(it) }
                 entry<Destination.EditProvider>(metadata = ListDetailSceneStrategy.detailPane()) { providerScreen(it) }

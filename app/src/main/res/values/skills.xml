@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="skills_title">Skills</string>
+    <string name="settings_skills_hint">Instructions and files agents load</string>
+    <string name="skills_failed">Could not load skills.</string>
+    <string name="skills_unavailable">This Fleet doesn’t store skills.</string>
+    <string name="skills_empty">No skills yet.</string>
+    <string name="new_skill">New skill</string>
+    <string name="import_skill">Import from zip</string>
+    <string name="reading_archive">Reading the archive…</string>
+    <string name="skill_name_help">Up to 64 letters, digits, - and _. It cannot be changed later.</string>
+    <string name="skill_name">Name</string>
+    <string name="skill_continue">Continue</string>
+    <string name="skill_checking">Checking…</string>
+    <string name="skill_missing">This skill could not be found.</string>
+    <string name="skill_load_failed">Could not load this skill.</string>
+    <string name="skill_instructions">Instructions</string>
+    <string name="skill_no_instructions">No instructions</string>
+    <string name="skill_files">Files</string>
+    <string name="skill_no_files">No other files</string>
+    <string name="upload_files">Upload files</string>
+    <string name="upload">Upload</string>
+    <string name="new_file">New file</string>
+    <string name="file_path">Path</string>
+    <string name="file_path_example">references/notes.md</string>
+    <string name="edit_skill_file">Edit</string>
+    <string name="edit_skill_file_named">Edit %1$s</string>
+    <string name="create_skill">Create skill</string>
+    <string name="skill_template_help">Its frontmatter names the skill and describes what it does and when to use it.</string>
+    <string name="file_missing">This file could not be found.</string>
+    <string name="file_load_failed">Could not load this file.</string>
+    <string name="file_empty">This file is empty.</string>
+    <string name="file_not_shown">This file isn’t text or an image, so it isn’t shown.</string>
+    <string name="file_not_text">This file isn’t text, so it can’t be edited here.</string>
+    <string name="delete_file">Delete file</string>
+    <string name="delete_skill">Delete skill</string>
+    <string name="delete_skill_title">Delete %1$s?</string>
+    <string name="delete_file_text">It is removed from %1$s.</string>
+    <string name="delete_skill_text">Its files are deleted too, and agents can no longer load it.</string>
+    <string name="discard_file_text">Your unsaved changes to this file will be lost.</string>
+    <string name="file_size_kilobytes">%1$s kB</string>
+    <string name="file_size_megabytes">%1$s MB</string>
+    <plurals name="file_size_bytes">
+        <item quantity="one">%d byte</item>
+        <item quantity="other">%d bytes</item>
+    </plurals>
+</resources>

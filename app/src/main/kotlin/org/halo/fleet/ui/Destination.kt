@@ -30,6 +30,19 @@ sealed interface Destination : NavKey {
     data class EditRole(val name: String?) : Destination
 
     @Serializable
+    data object Skills : Destination
+
+    @Serializable
+    data class Skill(val name: String) : Destination
+
+    @Serializable
+    data class SkillFile(val name: String, val path: String) : Destination
+
+    /** The editor of a skill's file at [path], or of a new skill's `SKILL.md` when [create] is true. */
+    @Serializable
+    data class EditSkillFile(val name: String, val path: String, val create: Boolean = false) : Destination
+
+    @Serializable
     data object Providers : Destination
 
     @Serializable
