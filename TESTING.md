@@ -1,0 +1,141 @@
+# Testing on a device
+
+Unit and screenshot tests cover state, requests and layout on the JVM.
+These checks need a real phone or tablet. Each line is the steps, then what
+should happen. [PARITY.md](PARITY.md) notes the same checks beside the
+behavior they belong to.
+
+## Setup
+
+1. Build and install the release APK (see the [README](README.md)):
+   `adb install -r app/build/outputs/apk/release/app-release.apk`, or copy
+   the APK to the phone and open it from Files. Uninstall first if a debug
+   build is installed, since the two are signed with different keys.
+2. Run a Fleet server the phone can reach. Use its HTTPS address, or an
+   `http://` address on the local network or Tailscale (a private IP, a
+   name without dots, or `.local`, `.lan`, `.home.arpa`, `.internal` or
+   `.ts.net`). Add `/api` if Fleet is behind Fleet Web.
+3. Open Fleet and sign in with the address and the server's admin token.
+4. For notifications, install a UnifiedPush distributor such as
+   [ntfy](https://f-droid.org/packages/io.heckel.ntfy/) or Sunup from
+   F-Droid. Fleet only accepts public HTTPS push endpoints, so keep ntfy on
+   its default `ntfy.sh` server or another public HTTPS server, and make
+   sure Fleet can reach the internet.
+5. Have a role that delegates to subagents, a role with `date` and `time`
+   parameters, and a provider with an OAuth sign-in. Several checks below
+   use them.
+
+## Sign-in and session
+
+- [ ] Sign in, force-stop Fleet in system settings and open it again. → It opens signed in, on the agent list.
+- [ ] Sign in, reboot the phone, unlock it and open Fleet. → It opens signed in.
+- [ ] On the sign-in form, enter a public `http://` address. → It is refused with a message; an `http://` address on the local network is accepted with a warning that the token is not encrypted.
+- [ ] Submit a wrong token. → TalkBack (if on) reads the error once, and the token field shows it.
+
+## Look and layout
+
+- [ ] Set a wallpaper with strong colors, open Fleet, then change to a very different wallpaper. → The app's colors follow each wallpaper (Material You), in light and dark theme.
+- [ ] Switch between light and dark theme with Fleet open. → Every screen switches without flashes or unreadable text.
+- [ ] Use gesture navigation, then 3-button navigation, on the agent list, a chat with the keyboard up, Trace and Settings. → Content draws edge to edge behind the bars, nothing is hidden under the status bar, navigation bar or keyboard, and the list's last item scrolls clear of the floating toolbar.
+- [ ] Turn on themed icons in the launcher. → Fleet's icon is tinted like the others.
+- [ ] Long-press the launcher icon and tap **New agent**. Also drag the shortcut to the home screen and open it. → Each opens the new-agent page.
+- [ ] Open Fleet on a tablet or an unfolded foldable, in landscape and portrait. → The list sits beside the agent; **Hide agent list** and **Show agent list** work, and the choice is kept after reopening the app.
+- [ ] Turn on high-contrast text and the highest contrast level, then look at the list, a chat and Trace with a keyboard. → Text is legible and focus rings stay visible.
+
+## Back and predictive back
+
+For each, swipe back slowly, cancel, then swipe again and complete. → The predictive animation previews the screen below, cancelling restores the screen, and completing goes back.
+
+- [ ] On a phone: an agent back to the list. → The agent shrinks to show the list behind it.
+- [ ] Settings, Roles, a role page, Providers, a provider page and a plugin page.
+- [ ] The new-agent page.
+- [ ] Edit a role and change something, then swipe back. → The animation starts and “Discard changes?” asks before leaving. Unchanged, it leaves at once.
+- [ ] Edit a provider and change a field, then swipe back. → The animation shows the provider page and “Discard changes?” asks first. Same for **Add provider**, **Add plugin** and **Upgrade**.
+- [ ] Open the agent actions sheet, the role chooser and the snooze date and time pickers. → Back closes each, with the sheet following the gesture.
+- [ ] Open an image full size. → It shrinks with the gesture and closes.
+- [ ] Open a subagent's subagent from Trace, then go back twice. → Each step returns to the agent below, at its call.
+- [ ] Open a notification for an agent, then go back. → It returns to the list.
+
+## Composer and keyboard (IME)
+
+- [ ] At the end of a long conversation, tap the composer. → The last message stays just above the keyboard as it rises, without a glide.
+- [ ] Type a message with the on-screen keyboard and press send, in an agent and on the new-agent page. → The keyboard stays up and focus stays in the field.
+- [ ] While an agent works, hold send. → A tick is felt and the delivery menu opens. Slide onto **Queue** and release; then hold again, release, and tap **Steer**.
+- [ ] Open the delivery menu with the keyboard up and tap outside. → The menu closes and the keyboard stays.
+- [ ] Type a long multi-line message. → The composer grows to eight lines, then scrolls, and the send button stays in reach.
+- [ ] In the role editor, the provider form and a new agent's parameters, tap fields near the bottom. → Each field scrolls above the keyboard; the provider form's error bar sits above the keyboard.
+- [ ] On the sign-in form, press the keyboard's action key in the token field. → It signs in.
+- [ ] On a phone, open the role chooser. → The keyboard stays down until the search field is tapped.
+- [ ] In a role with `date` and `time` parameters, tap each field. → The Material date and time pickers open and fill the field.
+
+## Images and attachments
+
+- [ ] Attach with the button. → The system photo picker opens, with no storage permission asked; picked images become tiles that upload.
+- [ ] Paste a copied image into the composer, and insert a GIF from the keyboard. → Each becomes a tile that uploads.
+- [ ] On a tablet, drag an image from Files onto the composer. → It becomes a tile.
+- [ ] Share an image from Photos or Files to Fleet. → The new-agent page opens with the image attached.
+- [ ] Send an animated GIF. → It plays in chat, in Trace and full size.
+- [ ] Open an image in chat, pinch and pan it, and double-tap in and out. → It zooms around the fingers and never pans past its edges.
+- [ ] Attach an image in airplane mode, then turn the network back on and retry the tile. → The tile says it failed, and uploads on retry.
+
+## Streaming and scrolling
+
+- [ ] Watch a long reply stream in at the end of a chat. → Scrolling stays smooth, the view follows the end, and nothing above it jumps.
+- [ ] Scroll up while a reply streams. → The view stays where you left it, and the jump-to-latest button appears.
+- [ ] Watch a reply arrive at the end of a chat. → It rises a few pixels into place.
+- [ ] Open Trace while a tool's arguments stream, open the row, select part of the text, and let more arrive. → The selection stays.
+- [ ] Open a large tool result in Trace. → It shows on demand without a hitch.
+- [ ] Drag past the top and bottom of the agent list, a chat and Trace. → Each stretches on its own; nothing refreshes or moves the screen around it.
+
+## Motion, animations and haptics
+
+- [ ] Open and close the agent actions sheet on a phone, the actions menu on a tablet, and **Rename…**. → Each moves quickly and smoothly with Material's motion, without stutter.
+- [ ] Drag the agent actions sheet down slowly. → Released before a third it settles back, past a third it closes. A quick flick closes it from anywhere.
+- [ ] Turn on **Remove animations** in accessibility settings, then open sheets, menus, an agent, a GIF and Settings. → Things appear without movement, and GIFs hold their first frame.
+- [ ] Toggle **Notify when agents finish**, switch Chat and Trace, and send a message. → A light tick is felt for each.
+- [ ] Press and hold an agent row, a Trace row and send. → Each shows a ripple, and send squares its corners while held.
+- [ ] Tap a button. → No focus ring. Press Tab on a keyboard. → A focus ring shows.
+
+## TalkBack and font size
+
+- [ ] With TalkBack on, turn on airplane mode until the connection status shows, then turn it off. → TalkBack says “Reconnected” once.
+- [ ] With TalkBack, lose the network, send to a stalled agent, attach an image and submit a bad token. → Each is announced once.
+- [ ] With TalkBack, open Settings and an agent. → Each screen's name is spoken as it opens.
+- [ ] With TalkBack, put focus on a running tool row in Trace and let it finish. → Focus stays on that row.
+- [ ] With TalkBack, explore the agent list, a chat, Trace, the composer and Settings. → Every control has a label, and rows read as one item.
+- [ ] Set font size to the largest (200%) and display size to large. → The list, a chat, Trace, the composer, the new-agent form and Settings stay usable; text wraps rather than clipping, and nothing overlaps.
+
+## Hardware keyboard
+
+- [ ] On a phone with a keyboard, open an agent from the list with Enter. → Its back button is focused. Go back. → The agent's row is focused.
+- [ ] On a tablet, press Ctrl+B twice. → The list hides and returns. On a phone in an agent, Ctrl+B shows the list and again returns to the agent.
+- [ ] Press Ctrl+N and Ctrl+Shift+O. → Each opens the new-agent page. Open **Rename…** and press Ctrl+Shift+O. → Nothing happens behind the dialog.
+- [ ] Press Meta+/. → The system's shortcut helper lists Fleet's shortcuts.
+- [ ] On a phone, open an agent's actions and press Escape twice. → The sheet closes, then the agent returns to the list.
+- [ ] On a phone, press Tab repeatedly on the agent list. → Focus cycles through the list's controls only.
+- [ ] While an agent works, right-click send with a mouse, then focus send and press the menu key and Shift+F10. → Each opens the delivery menu. Escape closes it, with focus back in the field.
+- [ ] On a tablet, open the agent actions with Enter and choose **Pin** with Enter. → The menu closes and the actions button is focused.
+- [ ] Open a role low in the role list with Enter, press Escape. → The list is back where it was with that role focused. Same for a provider in Providers.
+- [ ] Focus a running call's **Show call** in Trace, let the call finish, then press Tab. → Focus continues from the next call or the top bar.
+- [ ] Start a resource sign-in on a provider page with Enter. → **Open sign-in page** is focused.
+
+## Writes on a bad network
+
+- [ ] In airplane mode, rename an agent and tap outside the dialog while it says “Saving…”. → It stays open until the save settles.
+- [ ] Start a role save offline, then try to tap and Tab into the fields and settings. → Nothing takes input until it settles.
+
+## Notifications (UnifiedPush)
+
+- [ ] On a fresh install, open Settings. → No permission prompt. Turn on **Notify when agents finish**. → The system asks for notification permission then.
+- [ ] With no distributor installed, turn notifications on. → Settings says a UnifiedPush app is needed.
+- [ ] With two distributors installed (ntfy and Sunup), turn notifications on. → The system asks which to use, and the switch stays on after choosing.
+- [ ] With a distributor, turn notifications on, send a message and put Fleet in the background until the agent finishes. → A notification arrives with the agent's title and reply.
+- [ ] Tap a notification with Fleet closed, and again with it open on another screen. → Each opens the agent, and back returns to the list.
+- [ ] Turn notifications off and let an agent finish in the background. → No notification arrives.
+- [ ] Delete Fleet's VAPID key (the `notifications` directory beside `fleet.db`), restart Fleet, and reopen the app after an hour or more. → Notifications still arrive.
+
+## Provider sign-in (OAuth)
+
+- [ ] Start an OAuth sign-in on a provider page. → The default browser opens at the provider's page; no in-app browser.
+- [ ] Finish a loopback sign-in in the browser, copy the failed page's address and return to Fleet. → The paste field fills, after the system's paste notice. **Finish sign-in** connects the provider.
+- [ ] Start another sign-in, then share the failed page's address from the browser to **Finish sign-in**. → The provider's page opens with the address filled.
