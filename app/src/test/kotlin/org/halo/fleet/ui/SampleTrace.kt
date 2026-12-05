@@ -130,29 +130,28 @@ object SampleTrace {
         position = "$inbox:$since:$id",
     )
 
-    private fun state(events: List<Event>, expanded: Set<String> = emptySet(), restore: ReadingPosition? = null) = TraceState().apply {
+    private fun state(events: List<Event>, selected: String? = null, restore: ReadingPosition? = null) = TraceState().apply {
         showing = true
         rows = traceRows(events, tools, children = children)
         running = backgroundCalls(events, tools, children)
-        this.expanded = expanded
+        this.selected = selected
         this.restore = restore
     }
 
-    /** From its first message, with a toolkit call open on its arguments and structured output. */
-    fun top() = state(history, expanded = setOf("tool:call_issue"), restore = ReadingPosition(end = false, key = "event:1"))
+    /** From its first message. */
+    fun top(selected: String? = null) = state(history, selected, restore = ReadingPosition(end = false, key = "event:1"))
+
+    /** From its first message, with a toolkit call's arguments and structured output open beside it. */
+    fun issue() = top(selected = "tool:call_issue")
 
     /** At its end: markers, the interrupted turn and the calls still running with their agents. */
     fun end() = state(history)
 
-    /** A call's text output and arguments, and an error, open. */
-    fun details() = state(
-        history,
-        expanded = setOf("tool:call_build", "tool:call_search"),
-        restore = ReadingPosition(end = false, key = "tool:call_build"),
-    )
+    /** A call's arguments and text output open. */
+    fun details() = state(history, selected = "tool:call_build", restore = ReadingPosition(end = false, key = "tool:call_build"))
 
     /** The call that created an agent, open on its link. */
-    fun subagents() = state(history, expanded = setOf("tool:call_auth", "tool:call_queries"), restore = ReadingPosition(end = false, key = "tool:call_auth"))
+    fun subagents() = state(history, selected = "tool:call_auth", restore = ReadingPosition(end = false, key = "tool:call_auth"))
 
     /** A response streaming in: reasoning, text and a call whose arguments are still being written. */
     fun streaming() = TraceState().apply {
@@ -170,7 +169,6 @@ object SampleTrace {
         rows = traceRows(events)
         live = traceRows(events, preview = preview).drop(rows.size)
         pending = listOf(org.halo.fleet.ui.trace.PendingLine("message:9", "Skip the generated code under build/."))
-        expanded = setOf("tool:call_live")
     }
 
     /** A subagent's own Trace: what it was asked, and its work so far. */

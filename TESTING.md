@@ -55,13 +55,15 @@ For each, swipe back slowly, cancel, then swipe again and complete. → The pred
 - [ ] Open an image full size. → It shrinks with the gesture and closes.
 - [ ] Open a subagent's subagent from Trace, then go back twice. → Each step returns to the agent below, at its call.
 - [ ] Open Trace from an agent's ⋮ menu (**Show trace**), then go back. → Trace eases away under the gesture and chat returns; the next back leaves the agent.
+- [ ] On a phone, tap a Trace row. → It highlights and its details open in a sheet partway up; drag it to full height and scroll inside. Swipe back slowly and cancel, then complete. → The sheet follows the gesture and closes; Trace remains with nothing selected.
+- [ ] On a tablet in landscape, tap a Trace row, then another. → The details open in a third pane beside Trace and the list; the second row replaces them. Swipe back. → The pane eases away, and the next back returns to chat. In portrait (or a narrower window), the list steps aside while the pane shows, and **Show agent list** closes the details.
 - [ ] Open a notification for an agent, then go back. → It returns to the list.
 
 ## Composer and keyboard (IME)
 
 - [ ] At the end of a long conversation, tap the composer. → The last message stays just above the keyboard as it rises, without a glide.
 - [ ] Type a message with the on-screen keyboard and press send, in an agent and on the new-agent page. → The keyboard stays up and focus stays in the field.
-- [ ] While an agent works, hold send. → A tick is felt and the delivery menu opens. Slide onto **Queue** and release; then hold again, release, and tap **Steer**.
+- [ ] While an agent works, with the keyboard up and down, hold send. → A tick is felt and the delivery menu opens just above send, on its right edge. Sliding onto each option highlights it with a light tick. Slide onto **Queue** and release; then hold again, release, and tap **Steer**.
 - [ ] Open the delivery menu with the keyboard up and tap outside. → The menu closes and the keyboard stays.
 - [ ] Type a long multi-line message. → The composer grows to eight lines, then scrolls, and the send button stays in reach.
 - [ ] In the role editor, the provider form and a new agent's parameters, tap fields near the bottom. → Each field scrolls above the keyboard; the provider form's error bar sits above the keyboard.
@@ -84,7 +86,7 @@ For each, swipe back slowly, cancel, then swipe again and complete. → The pred
 - [ ] Watch a long reply stream in at the end of a chat. → Scrolling stays smooth, the view follows the end, and nothing above it jumps.
 - [ ] Scroll up while a reply streams. → The view stays where you left it, and the jump-to-latest button appears.
 - [ ] Watch a reply arrive at the end of a chat. → It rises a few pixels into place.
-- [ ] Open Trace while a tool's arguments stream, open the row, select part of the text, and let more arrive. → The selection stays.
+- [ ] Open Trace while a tool's arguments stream, tap the row to open its details, select part of the text, and let more arrive. → The selection stays.
 - [ ] Open a large tool result in Trace. → It shows on demand without a hitch.
 - [ ] Drag past the top and bottom of the agent list, a chat and Trace. → Each stretches on its own; nothing refreshes or moves the screen around it.
 

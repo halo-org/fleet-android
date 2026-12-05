@@ -1,13 +1,16 @@
 package org.halo.fleet.ui.trace
 
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import kotlinx.coroutines.Dispatchers
@@ -32,7 +35,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
-/** How Trace opens rows, keeps them open and links to agents. */
+/** How Trace selects rows, shows their details and links to agents. */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w400dp-h700dp")
 class TraceListTest {
@@ -42,36 +45,46 @@ class TraceListTest {
 
     private val images = BlobImages(fetch = { error("No images here") }, decoding = Dispatchers.Unconfined)
     private val opened = mutableListOf<String>()
+    private lateinit var back: OnBackPressedDispatcher
 
     /** How many times each row has composed. */
     private val counts = mutableMapOf<String, Int>()
 
     // Made once, outside composition, so that it is the same lambda however often Trace recomposes.
-    private val countingRow: @Composable (
-        TraceRow, Boolean, BlobImages, Map<String, String>, (String) -> Unit, (String) -> Unit, (String) -> Unit, (TraceRow) -> Unit,
-    ) -> Unit = { row, expanded, images, roleTitles, onToggle, onOpenAgent, onOpenImage, onRawEvents ->
+    private val countingRow: @Composable (TraceRow, Boolean, (String) -> Unit) -> Unit = { row, selected, onSelect ->
         counts.merge(row.key, 1, Int::plus)
-        TraceRowView(row, expanded, images, roleTitles, onToggle, onOpenAgent, onOpenImage, onRawEvents)
+        TraceRowView(row, selected, onSelect)
     }
 
-    private fun show(trace: TraceState, roleTitles: Map<String, String> = emptyMap()) {
+    /** Trace with its details, as the agent's screen shows them, and an [onScreenBack] below them. */
+    private fun show(trace: TraceState, roleTitles: Map<String, String> = emptyMap(), onScreenBack: (() -> Unit)? = null) {
+        trace.showing = true
         compose.setContent {
+            back = LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher
             FleetTheme(lightColorScheme()) {
-                TraceList(
+                BackHandler(enabled = onScreenBack != null) { onScreenBack?.invoke() }
+                WithTraceDetails(
                     trace = trace,
-                    older = OlderHistory.None,
-                    latestRequests = { 0 },
                     images = images,
                     roleTitles = roleTitles,
-                    onToggleRow = { key -> trace.expanded = if (key in trace.expanded) trace.expanded - key else trace.expanded + key },
                     onOpenAgent = { opened += it },
-                    onShowCall = {},
-                    onRevealed = {},
-                    onRetryChildren = {},
-                    onLoadOlder = {},
-                    onLeave = {},
-                    rowContent = countingRow,
-                )
+                    onClose = { trace.selected = null },
+                ) {
+                    TraceList(
+                        trace = trace,
+                        older = OlderHistory.None,
+                        latestRequests = { 0 },
+                        roleTitles = roleTitles,
+                        onSelectRow = { trace.selected = it },
+                        onOpenAgent = { opened += it },
+                        onShowCall = {},
+                        onRevealed = {},
+                        onRetryChildren = {},
+                        onLoadOlder = {},
+                        onLeave = {},
+                        rowContent = countingRow,
+                    )
+                }
             }
         }
         compose.waitForIdle()
@@ -94,7 +107,7 @@ class TraceListTest {
     }
 
     @Test
-    fun `opening a row recomposes that row and nothing else`() {
+    fun `selecting a row recomposes that row and nothing else`() {
         val trace = TraceState()
         trace.rows = traceRows(listOf(input("1", "Read the notes"), response("2", call("a")), result("3", "a")))
         show(trace)
@@ -103,12 +116,13 @@ class TraceListTest {
         compose.onNodeWithContentDescription("Read the notes", substring = true).performClick()
         compose.waitForIdle()
 
+        assertEquals("event:1", trace.selected)
         assertEquals(settled - "event:1", counts - "event:1")
         assertTrue(counts.getValue("event:1") > settled.getValue("event:1"))
     }
 
     @Test
-    fun `an open row stays open while live updates change it and add rows`() {
+    fun `on a phone a row's details open in a sheet and follow live updates`() {
         val trace = TraceState()
         val events = listOf(input("1", "Read the notes"), response("2", call("a", tool = "read")))
         trace.rows = traceRows(events, listOf(pending("a")))
@@ -116,21 +130,78 @@ class TraceListTest {
 
         compose.onNodeWithContentDescription("Tool call · read · Running · public/render.js", substring = true).performClick()
         compose.onNodeWithText("Running…").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Close details").assertDoesNotExist()
 
         trace.rows = traceRows(events + result("3", "a", text = "The notes say hello") + end("4"))
         compose.waitForIdle()
 
         compose.onNodeWithText("The notes say hello").assertIsDisplayed()
         compose.onNodeWithText("Arguments").assertIsDisplayed()
-        assertEquals(setOf("tool:a"), trace.expanded)
+        assertEquals("tool:a", trace.selected)
     }
 
     @Test
-    fun `a call's agents link to them from its open row`() {
+    fun `details go when their row does`() {
+        val trace = TraceState()
+        trace.rows = traceRows(listOf(response("2", call("a", tool = "read"))), listOf(pending("a")))
+        trace.selected = "tool:a"
+        show(trace)
+        compose.onNodeWithText("Arguments").assertIsDisplayed()
+
+        trace.rows = traceRows(listOf(input("1", "Read the notes")))
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Arguments").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "w1000dp-h700dp")
+    fun `on a wide screen details open beside Trace, another row replaces them, and closing returns to Trace alone`() {
+        val trace = TraceState()
+        trace.rows = traceRows(listOf(input("1", "Read the notes"), response("2", call("a", tool = "read")), result("3", "a", text = "The notes say hello")))
+        show(trace)
+
+        compose.onNodeWithContentDescription("Tool call · read", substring = true).performClick()
+        compose.onNodeWithText("The notes say hello").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Close details").assertIsDisplayed()
+
+        compose.onNodeWithContentDescription("Your message · Read the notes").performClick()
+        compose.waitForIdle()
+        assertEquals("event:1", trace.selected)
+        compose.onNodeWithText("The notes say hello").assertDoesNotExist()
+        compose.onNodeWithText("Read the notes").assertIsDisplayed()
+
+        compose.onNodeWithContentDescription("Close details").performClick()
+        compose.waitForIdle()
+        assertNull(trace.selected)
+        compose.onNodeWithContentDescription("Close details").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "w1000dp-h700dp")
+    fun `back closes the details pane before it leaves Trace`() {
+        val trace = TraceState()
+        trace.rows = traceRows(listOf(input("1", "Read the notes")))
+        trace.selected = "event:1"
+        var screenBacks = 0
+        show(trace, onScreenBack = { screenBacks++ })
+
+        compose.runOnIdle { back.onBackPressed() }
+        compose.waitForIdle()
+        assertNull(trace.selected)
+        assertEquals(0, screenBacks)
+
+        compose.runOnIdle { back.onBackPressed() }
+        compose.waitForIdle()
+        assertEquals(1, screenBacks)
+    }
+
+    @Test
+    fun `a call's agents link to them from its details`() {
         val trace = TraceState()
         val child = AgentSummary(id = "20", parent = AgentParent("1", "a"), title = "Check auth", inbox = Inbox.BUSY)
         trace.rows = traceRows(listOf(response("2", call("a"))), listOf(pending("a")), children = listOf(child))
-        trace.expanded = setOf("tool:a")
+        trace.selected = "tool:a"
         show(trace)
 
         compose.onNodeWithContentDescription("Tool call · read · Running · public/render.js · 1 agent").assertIsDisplayed()
@@ -142,7 +213,7 @@ class TraceListTest {
     fun `Raw events shows a row's events as received, as pretty JSON titled by their cursors`() {
         val trace = TraceState()
         trace.rows = traceRows(listOf(response("2", call("a")), result("3", "a", text = "The notes say hello")))
-        trace.expanded = setOf("tool:a")
+        trace.selected = "tool:a"
         show(trace)
 
         compose.onNodeWithText("Raw events").performClick()
@@ -169,12 +240,13 @@ class TraceListTest {
     }
 
     @Test
-    fun `opening a row stops following new activity`() {
+    fun `selecting a row stops following new activity`() {
         val trace = TraceState()
         trace.rows = traceRows((1..40).map { input("$it", "Message $it") })
         show(trace)
 
         compose.onNodeWithContentDescription("Your message · Message 40").performClick()
+        trace.selected = null
         trace.rows = traceRows((1..60).map { input("$it", "Message $it") })
         compose.waitForIdle()
 
@@ -202,10 +274,10 @@ class TraceListTest {
         val tools = listOf(pending("a", async = true))
         trace.rows = traceRows(events, tools, children = listOf(titled, untitled))
         trace.running = backgroundCalls(events, tools, listOf(titled, untitled))
-        trace.expanded = setOf("tool:a")
+        trace.selected = "tool:a"
         show(trace, roleTitles = mapOf("reviewer" to "Code reviewer"))
 
-        // Once in the open row and once in the running list.
+        // Once in the call's details and once in the running list.
         assertEquals(2, compose.onAllNodesWithContentDescription("Check auth · Code reviewer · Working").fetchSemanticsNodes().size)
         assertEquals(2, compose.onAllNodesWithContentDescription("Code reviewer · 100021 · Working").fetchSemanticsNodes().size)
     }

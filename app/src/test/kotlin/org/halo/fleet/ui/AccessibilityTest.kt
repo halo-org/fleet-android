@@ -5,12 +5,12 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
@@ -113,9 +113,8 @@ class AccessibilityTest {
                                     trace = shown,
                                     older = chat.older,
                                     latestRequests = { 0 },
-                                    images = SampleConversation.images,
                                     roleTitles = SampleAgents.roleTitles,
-                                    onToggleRow = {},
+                                    onSelectRow = {},
                                     onOpenAgent = {},
                                     onShowCall = {},
                                     onRevealed = {},
@@ -158,16 +157,17 @@ class AccessibilityTest {
     }
 
     @Test
-    fun `Trace and the list's sections say which is on, and rows say whether they are open`() {
+    fun `Trace and the list's sections say which is on, and rows say they open details and which is selected`() {
         show { Agents(ChatState(load = LoadState.Ready), SampleTrace.details()) }
 
         compose.onNodeWithText("Trace").assertExists()
         // A narrow list pane shows the sections as icons, named by their descriptions.
         compose.onNode(named("Working") and hasText("2") and isToggleable()).assertIsOff()
         compose.onNode(named("Settled") and isToggleable()).assertIsOff()
-        assertTrue(compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Selected, true)).fetchSemanticsNodes().isNotEmpty())
-        assertTrue(compose.onAllNodes(hasStateDescription("Expanded")).fetchSemanticsNodes().isNotEmpty())
-        assertTrue(compose.onAllNodes(hasStateDescription("Collapsed")).fetchSemanticsNodes().isNotEmpty())
+        val selected = SemanticsMatcher.expectValue(SemanticsProperties.Selected, true)
+        val opensDetails = SemanticsMatcher("opens details") { it.config.getOrNull(SemanticsActions.OnClick)?.label == "Show details" }
+        compose.onNode(selected and opensDetails and hasContentDescription("Tool call · bash", substring = true)).assertExists()
+        assertTrue(compose.onAllNodes(opensDetails and SemanticsMatcher.expectValue(SemanticsProperties.Selected, false)).fetchSemanticsNodes().size > 3)
     }
 
     @Test

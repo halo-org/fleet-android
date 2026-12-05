@@ -220,12 +220,6 @@ class ScreenshotTest(private val appearance: Appearance) {
     fun traceEnd() = captureTrace("trace_end", SampleTrace.end())
 
     @Test
-    fun traceDetails() = captureTrace("trace_details", SampleTrace.details())
-
-    @Test
-    fun traceSubagents() = captureTrace("trace_subagents", SampleTrace.subagents())
-
-    @Test
     fun traceStreaming() = captureTrace("trace_streaming", SampleTrace.streaming())
 
     /** A subagent opened from its parent's Trace, with the way back up to it. */
@@ -324,9 +318,8 @@ class ScreenshotTest(private val appearance: Appearance) {
                                         trace = shown,
                                         older = chat.older,
                                         latestRequests = { 0 },
-                                        images = SampleConversation.images,
                                         roleTitles = SampleAgents.roleTitles,
-                                        onToggleRow = {},
+                                        onSelectRow = {},
                                         onOpenAgent = {},
                                         onShowCall = {},
                                         onRevealed = {},

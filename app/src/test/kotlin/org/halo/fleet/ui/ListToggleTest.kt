@@ -8,6 +8,7 @@ import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.material3.adaptive.layout.calculatePaneScaffoldDirective
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSerializable
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -24,6 +25,11 @@ import org.halo.fleet.sync.AgentListState
 import org.halo.fleet.ui.agents.LocalClock
 import org.halo.fleet.ui.agents.Section
 import org.halo.fleet.ui.theme.FleetTheme
+import org.halo.fleet.ui.trace.TraceState
+import org.halo.fleet.ui.trace.WithTraceDetails
+import org.halo.fleet.ui.trace.input
+import org.halo.fleet.ui.trace.traceRows
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -40,6 +46,12 @@ class ListToggleTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val list = AgentListState(AgentList().apply { page(SampleAgents.all) }.snapshot, complete = true, status = SubscriptionStatus.Offline)
+
+    /** The open agent's Trace, whose selected row's details show beside or over it. */
+    private val trace = TraceState().apply {
+        showing = true
+        rows = traceRows(listOf(input("1", "Read the notes")))
+    }
 
     /** Shows the list and [open] as the signed-in app does, on the current activity. */
     private fun show(vararg open: Destination) = compose.runOnUiThread {
@@ -68,16 +80,27 @@ class ListToggleTest {
                     listHidden = twoPane && listToggle.hidden,
                     onToggleList = if (twoPane) listToggle::toggle else null,
                     agentScreen = { agent, chrome ->
-                        DetailScreen(
-                            title = "Agent ${agent.id}",
-                            listShowing = chrome.listShowing,
-                            stalled = chrome.stalled,
-                            connection = chrome.connection,
-                            live = chrome.live,
-                            onBack = chrome.onBack,
-                            onRetryConnection = chrome.onRetryConnection,
-                            onShowList = chrome.onShowList,
-                        )
+                        val beside = remember { BesideDetails { trace.selected = null } }
+                        WithTraceDetails(
+                            trace = trace,
+                            images = SampleConversation.images,
+                            roleTitles = emptyMap(),
+                            onOpenAgent = {},
+                            onClose = { trace.selected = null },
+                            listMakesRoom = chrome.listMakesRoom,
+                            onBeside = { chrome.onDetailsBeside(beside, it) },
+                        ) {
+                            DetailScreen(
+                                title = "Agent ${agent.id}",
+                                listShowing = chrome.listShowing,
+                                stalled = chrome.stalled,
+                                connection = chrome.connection,
+                                live = chrome.live,
+                                onBack = chrome.onBack,
+                                onRetryConnection = chrome.onRetryConnection,
+                                onShowList = chrome.onShowList,
+                            )
+                        }
                     },
                     newAgent = { Text("Choose a role") },
                 )
@@ -140,6 +163,33 @@ class ListToggleTest {
         assertListHidden()
         tap("Show agent list")
         assertListShowing()
+    }
+
+    @Test
+    fun `the list steps aside while Trace details show beside an agent, and showing it closes them`() {
+        show(Destination.Agent(SampleAgents.READY))
+        compose.waitForIdle()
+
+        compose.runOnIdle { trace.selected = "event:1" }
+        compose.waitForIdle()
+        assertListHidden()
+        compose.onNodeWithContentDescription("Close details").assertIsDisplayed()
+
+        tap("Show agent list")
+        assertNull(trace.selected)
+        assertListShowing()
+    }
+
+    @Test
+    @Config(qualifiers = WIDE_TABLET)
+    fun `a wide tablet shows the list, Trace and its details side by side`() {
+        show(Destination.Agent(SampleAgents.READY))
+        compose.waitForIdle()
+
+        compose.runOnIdle { trace.selected = "event:1" }
+        compose.waitForIdle()
+        assertListShowing()
+        compose.onNodeWithContentDescription("Close details").assertIsDisplayed()
     }
 
     private fun rotateTo(qualifiers: String) {

@@ -367,9 +367,9 @@ class ConversationModelTest {
         assertEquals(listOf(FIRST_PAGE, "$FIRST_PAGE&from=201", "$FIRST_PAGE&from=101"), fleet.reads.filter { it.contains("events") })
         assertEquals(LoadState.Ready, model.chat.load)
         assertEquals(OlderHistory.Available, model.chat.older)
-        // It opens in Trace, with the call's row open and in view.
+        // It opens in Trace, with the call's details open and its row in view.
         assertTrue(model.trace.showing)
-        assertEquals(setOf("tool:call-1"), model.trace.expanded)
+        assertEquals("tool:call-1", model.trace.selected)
         assertEquals(ReadingPosition(end = false, key = "tool:call-1", focusRow = true), model.trace.restore)
         assertTrue(model.trace.rows.any { it.key == "tool:call-1" })
     }

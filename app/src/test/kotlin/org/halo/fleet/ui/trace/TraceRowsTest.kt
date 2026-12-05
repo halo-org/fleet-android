@@ -46,6 +46,18 @@ class TraceRowsTest {
     }
 
     @Test
+    fun `a selection lasts until its row has shown and gone`() {
+        val before = traceRows(listOf(input("1", "Hi")))
+        val withCall = traceRows(listOf(input("1", "Hi"), response("2", call("a"))))
+        fun rendered(rows: List<TraceRow>) = RenderedTrace(rows, emptyList(), emptyList(), null, emptyList(), empty = false)
+
+        // A call still being found, as for Show call, is not there yet.
+        assertEquals("tool:a", keepSelected("tool:a", before, emptyList(), rendered(before)))
+        assertEquals("tool:a", keepSelected("tool:a", before, emptyList(), rendered(withCall)))
+        assertNull(keepSelected("tool:a", withCall, emptyList(), rendered(before)))
+    }
+
+    @Test
     fun `results take precedence over stale pending snapshots`() {
         val rows = traceRows(listOf(response("1", call("a")), result("2", "a")), listOf(pending("a")))
         assertEquals(1, rows.size)

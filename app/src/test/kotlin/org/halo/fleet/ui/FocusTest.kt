@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.hasAnyDescendant
@@ -59,6 +60,7 @@ import org.halo.fleet.ui.trace.ExcerptText
 import org.halo.fleet.ui.trace.TraceList
 import org.halo.fleet.ui.trace.TraceState
 import org.halo.fleet.ui.trace.ValueView
+import org.halo.fleet.ui.trace.WithTraceDetails
 import org.halo.fleet.ui.trace.backgroundCalls
 import org.halo.fleet.ui.trace.call
 import org.halo.fleet.ui.trace.pending
@@ -140,7 +142,7 @@ class FocusTest {
     }
 
     @Test
-    fun `a shown call takes focus, and a finished running call passes it to the next`() {
+    fun `a shown call comes into view, and a finished running call passes focus to the next`() {
         val trace = TraceState()
         val events = (1..40).map { org.halo.fleet.ui.trace.input("$it", "Message $it") } +
             response("41", call("a", path("a.txt"), async = true, tool = "fetch"), call("b", path("b.txt"), async = true, tool = "search"))
@@ -151,7 +153,7 @@ class FocusTest {
 
         trace.reveal = "tool:a"
         compose.waitForIdle()
-        compose.onNode(hasContentDescription("Tool call · fetch", substring = true) and hasClickAction()).assertIsFocused()
+        compose.onNode(hasContentDescription("Tool call · fetch", substring = true) and hasClickAction()).assertIsDisplayed()
 
         compose.onNodeWithContentDescription("a.txt · Show call", substring = true).focus()
         val one = listOf(pending("b", async = true))
@@ -165,7 +167,6 @@ class FocusTest {
     fun `Trace opened at a call from its subagent focuses the call's row`() {
         val trace = TraceState()
         trace.rows = traceRows((1..40).map { org.halo.fleet.ui.trace.input("$it", "Message $it") } + response("41", call("a", tool = "fetch")))
-        trace.expanded = setOf("tool:a")
         trace.restore = ReadingPosition(end = false, key = "tool:a", focusRow = true)
         var opened by mutableStateOf(false)
         show { if (opened) Trace(trace) }
@@ -195,12 +196,13 @@ class FocusTest {
     @Test
     fun `leaving Trace remembers the focused agent link, and coming back focuses it again`() {
         val child = AgentSummary(id = "20", parent = AgentParent("1", "a"), title = "Check auth", inbox = Inbox.BUSY)
-        val events = listOf(response("2", call("a")))
+        val events = listOf(response("2", call("a", async = true)))
+        val tools = listOf(pending("a", async = true))
         val left = mutableListOf<ReadingPosition>()
         var showing by mutableStateOf(true)
         var trace by mutableStateOf(TraceState())
-        trace.rows = traceRows(events, listOf(pending("a")), children = listOf(child))
-        trace.expanded = setOf("tool:a")
+        trace.rows = traceRows(events, tools, children = listOf(child))
+        trace.running = backgroundCalls(events, tools, listOf(child))
         show { if (showing) Trace(trace, onLeave = { left += it }) }
         compose.onNodeWithContentDescription("Check auth · Working", substring = true).focus()
 
@@ -209,13 +211,42 @@ class FocusTest {
         assertEquals("20", left.single().focusAgent)
 
         trace = TraceState().apply {
-            rows = traceRows(events, listOf(pending("a")), children = listOf(child))
-            expanded = setOf("tool:a")
+            rows = traceRows(events, tools, children = listOf(child))
+            running = backgroundCalls(events, tools, listOf(child))
             restore = left.single()
         }
         showing = true
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Check auth · Working", substring = true).assertIsFocused()
+    }
+
+    @Test
+    @Config(qualifiers = "w1000dp-h800dp")
+    fun `opening a row's details moves focus into them, and closing them gives it back to the row`() {
+        val trace = TraceState()
+        trace.rows = traceRows(listOf(response("2", call("a", path("a.txt"), tool = "fetch"))), listOf(pending("a")))
+        trace.showing = true
+        show {
+            WithTraceDetails(
+                trace = trace,
+                images = BlobImages(fetch = { error("No images") }, decoding = Dispatchers.Unconfined),
+                roleTitles = emptyMap(),
+                onOpenAgent = {},
+                onClose = { trace.selected = null },
+            ) { Trace(trace) }
+        }
+        val row = compose.onNode(hasContentDescription("Tool call · fetch", substring = true) and hasClickAction())
+        row.focus()
+
+        row.performKeyInput { pressKey(Key.Enter) }
+        compose.waitForIdle()
+        assertEquals("tool:a", trace.selected)
+        compose.onNodeWithContentDescription("Close details").assertIsFocused()
+
+        compose.onNode(isFocused()).performKeyInput { pressKey(Key.Escape) }
+        compose.waitForIdle()
+        assertEquals(null, trace.selected)
+        row.assertIsFocused()
     }
 
     private fun path(path: String) = JsonObject(mapOf("path" to JsonPrimitive(path)))
@@ -226,9 +257,8 @@ class FocusTest {
             trace = trace,
             older = OlderHistory.None,
             latestRequests = { 0 },
-            images = BlobImages(fetch = { error("No images") }, decoding = Dispatchers.Unconfined),
             roleTitles = emptyMap(),
-            onToggleRow = {},
+            onSelectRow = { trace.selected = it },
             onOpenAgent = {},
             onShowCall = {},
             onRevealed = { trace.reveal = null },

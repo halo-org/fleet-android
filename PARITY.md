@@ -298,7 +298,7 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at 922f6bf) that the An
 - [x] A glide eases out (cubic) and reaches its target, even a moving one such as a streaming reply, in 320 ms (tested)
 - [x] Scrolling by the reader, or focus moving the view, ends a glide and leaves the view where they put it — Android: the reader's scrolling and flinging end a glide, and so does keyboard focus bringing an item into view, which chat and Trace hear through their `BringIntoViewSpec` (tested)
 - [x] Scrolling up by more than 1 px stops following. Coming within 2 px of the end resumes it — Android: through nested scrolling (tested)
-- [x] Opening a Trace row stops following and any glide (tested)
+- [x] Opening a Trace row stops following and any glide (tested) — Android: selecting a row, which opens its details, stops following
 - [x] The latest button (“Scroll to latest”) shows when the view is more than 80 px from the end, and glides to the end and resumes following — Android: a small floating button 80 dp from the end (screenshot; tested: it goes to the end and new content follows)
 - [x] Sending a message glides to the end and resumes following — Android: a send that starts asks chat or Trace, whichever shows, to glide to its end and follow (tested)
 - [x] When the keyboard or composer resizes the view, a following view stays pinned to the end without animation — Android: IME insets with `imePadding`; a resized following view jumps to its end (device: at the end of a long conversation, tap the composer; the last message stays just above the keyboard as it rises, without a glide)
@@ -306,7 +306,7 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at 922f6bf) that the An
 
 ### Reading position
 
-- [x] Leaving an agent remembers, for the session, its mode (chat or Trace), its open Trace rows, how much history was loaded, whether it was at the end, its scroll offset, the anchor element at the top, and any focused subagent link (tested)
+- [x] Leaving an agent remembers, for the session, its mode (chat or Trace), its open Trace rows (Android: the selected row, whose details open again), how much history was loaded, whether it was at the end, its scroll offset, the anchor element at the top, and any focused subagent link (tested)
 - [x] Returning to the agent reloads its data, loads history back to the remembered oldest cursor, reopens the same rows and restores the position (tested)
 - [x] A conversation left at its end reopens at its end, including anything new (tested)
 - [x] Focus returns to the subagent link it was on, in history or in the running list (tested)
@@ -340,7 +340,7 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at 922f6bf) that the An
 
 - [x] A message sent while the agent works steers the current turn (`mode: "steer"`). A plain send uses steer (tested, and against the sandbox)
 - [x] While the agent is interruptible and the message can be sent, a clock button beside send (“Queue for the next turn (Alt Enter)”) sends with `mode: "queue"` (screenshot, and queueing against the sandbox) — Android: a tonal icon button labeled “Queue for the next turn”
-- [x] Holding the send button for 400 ms (canceled by moving more than 10 px) opens a delivery menu with **Steer** (“Join the current turn”) and **Queue** (“Send after this turn”). The menu can be chosen by sliding onto an option and releasing, or by releasing and then tapping — Android: long-press on send, with the platform's long-press timeout and touch slop and a long-press haptic, and slide-and-release onto an option (screenshot) (device: while an agent works, hold send; a tick is felt and the menu opens. Slide onto Queue and release, then try again releasing first and tapping Steer)
+- [x] Holding the send button for 400 ms (canceled by moving more than 10 px) opens a delivery menu with **Steer** (“Join the current turn”) and **Queue** (“Send after this turn”). The menu can be chosen by sliding onto an option and releasing, or by releasing and then tapping — Android: long-press on send, with the platform's long-press timeout and touch slop and a long-press haptic, and slide-and-release onto an option, which ticks as the finger reaches each one. The menu opens right above send, on its end edge, even with the keyboard up (tested, screenshot) (device: while an agent works, hold send; a tick is felt and the menu opens. Slide onto Queue and release, then try again releasing first and tapping Steer)
 - [x] Right-clicking send, or pressing the context-menu key, opens the same menu — Android: long-press, and the context-menu key or Shift+F10 on hardware keyboards (device: while an agent works, right-click send with a mouse, then focus send and press the menu key and Shift+F10; each opens the menu)
 - [x] Send describes itself as “Send now. Hold for steer or queue.” while the choice is available — Android: in its content description and with an accessibility custom action for each option (tested)
 - [x] Escape or a tap outside closes the delivery menu, and focus returns to the composer if it had focus — Android: Escape, back and a tap outside close it; a menu opened by touch does not take focus, so the keyboard stays up (device: open the menu with the keyboard up and tap outside; the menu closes and the keyboard stays. With a hardware keyboard, open it with Shift+F10 and press Escape; focus is back in the field)
@@ -383,7 +383,7 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at 922f6bf) that the An
 - [x] A `turn_end` row shows “Turn completed”, or “Interrupted” with a stop symbol (tested, screenshot)
 - [x] A `compaction` row shows “Context compacted” and “Through event <last_event> · N retained inputs”. It does not replay retained inputs or pending calls as new activity (tested)
 - [x] Unknown event types show their type and stay inspectable as JSON (tested)
-- [x] Row keys stay stable: `tool:<call id>`, `provider:<call_id>`, `event:<cursor>:<index>` and `event:<cursor>`. Preview rows are keyed `preview:<input cursor>:<index>`, and the committed row takes over that preview row's open state (tested)
+- [x] Row keys stay stable: `tool:<call id>`, `provider:<call_id>`, `event:<cursor>:<index>` and `event:<cursor>`. Preview rows are keyed `preview:<input cursor>:<index>`, and the committed row takes over that preview row's open state (tested) — Android: its selection, so open details stay open as the response commits
 - [x] Every row has a kind label: “Your message”, “Agent response”, “Reasoning”, “Tool call”, “Provider tool”, “Context compacted”, “Turn ended” or “Event” (tested: in rows' accessible names)
 - [x] A text row's summary is the text on one line, or “Writing…” while streaming, or “Empty response” (tested)
 - [x] A reasoning row uses `content` or `text`, and starts collapsed. Its summary is “Thinking…” while streaming with no text, “Reasoning hidden by provider” when only redacted content exists, or “No reasoning text” (tested)
@@ -410,7 +410,7 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at 922f6bf) that the An
 
 ### Expansion details
 
-- [x] Rows expand inline to show details, which are built only when first opened — Android: built lazily when expanded (tested)
+- [x] Rows expand inline to show details, which are built only when first opened — Android: rows stay dense single lines and never expand. Tapping one selects it, highlights it and opens its details: in a bottom sheet on phones and narrow windows, which starts partway up, drags to full height, scrolls inside and closes with back; or in a pane beside Trace, with **Close details**, wherever the agent's screen is at least 720 dp wide. Where the agent list leaves too little room, it steps aside while the pane shows, and **Show agent list** closes the details. Back closes the pane before it leaves Trace. Details are built only while open, another row replaces them, and they close when their row goes (tested, screenshots of the phone sheet and the tablet's three panes)
 - [x] A tool row's details show Arguments (“Arguments · generating” while streaming), with “Not in the loaded history. Load earlier messages to see them.” when unknown and “Waiting for arguments…” while empty (tested, screenshot)
 - [x] Results show as “Result”, or “Error” for errors, with “No output” when empty. Structured output shows as its own “Structured output” section (tested, screenshot)
 - [x] Without a result, details say “Running…”, “Stopping…” or “Result unavailable” (tested)
@@ -420,7 +420,7 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at 922f6bf) that the An
 - [x] Copy controls are “Copy arguments”, “Copy result”, “Copy structured output” and “Copy content”. Copying always gives the full content, and JSON for structured values (tested: what each section copies, and that the button puts it on the clipboard)
 - [x] A metadata line shows “Call <id>”, “Async”, “Provider call <id>”, the model ID from provenance, and “Events <cursors>”, separated by “ · ” (screenshot)
 - [x] **Raw events** shows the row's event and result exactly as received, as pretty JSON, under the title “Events <cursors>” — Android: a full-screen dialog with selectable monospaced text and **Copy events** (tested)
-- [x] Streamed argument text appends in place, so any selection is kept — Android: the row and its text keep their place in composition as the text grows, so a selection's offsets stay valid (device: open a tool row while its arguments stream, select part of them, and watch the selection stay as text arrives)
+- [x] Streamed argument text appends in place, so any selection is kept — Android: the row and its text keep their place in composition as the text grows, so a selection's offsets stay valid (device: open a tool row's details while its arguments stream, select part of them, and watch the selection stay as text arrives)
 
 ### Argument and structured value views
 
@@ -436,8 +436,8 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at 922f6bf) that the An
 ### Turn markers, open rows and focus
 
 - [x] Turn ends and compactions are small markers in Trace (screenshot)
-- [x] Open rows stay open through live updates, through switching between chat and Trace, and when leaving and returning to the agent (tested)
-- [x] Rows are keyed so focus stays on the same row as updates arrive — Android: the LazyColumn is keyed by row (tested: an open row stays open through updates) (device: with TalkBack, put focus on a running tool row and let it finish; focus stays on that row)
+- [x] Open rows stay open through live updates, through switching between chat and Trace, and when leaving and returning to the agent (tested) — Android: the selected row stays selected, and its details follow live updates, such as a result arriving, without closing. They hide with chat and show again with Trace
+- [x] Rows are keyed so focus stays on the same row as updates arrive — Android: the LazyColumn is keyed by row (tested: the selected row's details follow updates) (device: with TalkBack, put focus on a running tool row and let it finish; focus stays on that row)
 - [x] A row's accessible name joins its kind, name, status, summary, agent count and outcome — Android: merged semantics on the row header (tested)
 
 ### Subagent links
@@ -445,7 +445,7 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at 922f6bf) that the An
 - [x] Opening Trace loads the agent's children with `GET /agents?parent=<id>`, following every page, at most once per collection rebuild (tested)
 - [x] A failed child listing shows “Could not load all subagents.” with **Retry**, without discarding the conversation (tested)
 - [x] A tool row that created agents shows a count, “1 agent” or “N agents” (“Agents created by this call”). Children are matched by their `parent.call` metadata, never by tool names, inputs or outputs (tested, screenshot)
-- [x] An expanded call lists the agents it created under “Agents created”, each with a state dot, title, status and chevron, and links to that agent (tested, screenshot)
+- [x] An expanded call lists the agents it created under “Agents created”, each with a state dot, title, status and chevron, and links to that agent (tested, screenshot) — Android: in the call's details
 - [x] An agent link's status is its stall status, else “Interrupting…”, “Working” or “Idle”, followed by “ · <relative time>” since its inbox state when not stalled. A stall reason is added on its own line (tested, screenshot)
 - [x] An agent link's dot is stalled, busy or pending (tested)
 - [x] An agent link names the agent's role title after its title, except for an untitled agent, which is already named after its role. Either keeps its full width while the other has room to give. The link reads “<title> · <role> · <status> · <reason>”, and is drawn again once role titles load — Android: the role in a smaller muted label on the title's baseline; role titles are state, so links follow them (tested, screenshot)
@@ -459,9 +459,9 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at 922f6bf) that the An
 
 ### Parent link back to the creating call
 
-- [x] Opening an agent with a target call opens it in Trace with that call's row expanded, loading earlier history until the call is found (tested)
+- [x] Opening an agent with a target call opens it in Trace with that call's row expanded, loading earlier history until the call is found (tested) — Android: with that call selected and its details open
 - [x] The view scrolls to the call's row, leaving room for the status pill (44 px), and focuses the row — Android: Trace opens at the row with focus on it (tested); the pill sits above the list, so needs no room
-- [x] Remembered state is restored on the way back: expanded rows, loaded history and the reading position, while the data reloads (tested)
+- [x] Remembered state is restored on the way back: expanded rows, loaded history and the reading position, while the data reloads (tested) — Android: the selected row and its details
 
 ### Chat and Trace position mapping
 
@@ -480,7 +480,7 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at 922f6bf) that the An
 - [x] A call leaves the list as soon as Fleet reports it resolved or its result loads (tested, and against the sandbox)
 - [x] Each entry shows the tool's name and its argument summary, or “No arguments”, or “Earlier call not loaded”. The summary is left out when every created agent's title repeats it (screenshot)
 - [x] Each entry lists the agents the call created, with their links, roles and live status. An untitled agent's link leaves its role out, as in Trace's rows (tested, screenshot)
-- [x] Each entry links to the original call (“Show call”). When the call is loaded, it opens in place and is focused. Otherwise the app navigates and loads history until the call is found — Android: the call opens, comes into view and takes focus, loading earlier history first when it is not loaded, without navigating (tested)
+- [x] Each entry links to the original call (“Show call”). When the call is loaded, it opens in place and is focused. Otherwise the app navigates and loads history until the call is found — Android: the call's row comes into view, selected, with its details open, loading earlier history first when it is not loaded, without navigating (tested)
 - [x] Focus is kept when entries update. If the focused entry leaves, focus moves to the next link or to the header — Android: entries are keyed; a finished entry passes focus to the first one still running, or to the top app bar (tested)
 - [x] **Stop background work** in the status menu sends `POST /agents/{id}/interrupts` with `{"include_async_tool_calls": true}`, which also stops any running turn (tested)
 - [x] **Stop background work** is offered only while async calls run, the activity's interrupt does not already include them, and no stop is pending from this client (tested, screenshot) — Android: not from a long-press in the list, where the agent's calls are not loaded
@@ -873,9 +873,9 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at 922f6bf) that the An
 - [x] Every icon-only control has a label: “New agent”, “Settings”, “Trace” (on Android a labelled menu item, **Show trace**), “Scroll to latest”, “Attach images”, “Send message”, “Interrupt agent”, “Queue for the next turn”, “Close …”, “Remove <name>”, “Copy …” and “Dismiss notification” — Android: content descriptions, with Material's 48 dp touch targets (tested: every control on the list, a conversation, Trace, Settings and sign-in has a label, the collapsed **New agent** button included)
 - [x] Messages announce themselves as “Your message”, “Agent response” and “Agent response in progress” — Android: semantics on each message (tested)
 - [x] Status, stall notices, the working indicator and attachment progress are announced politely, and form errors are announced as alerts — Android: liveRegion semantics: polite for the connection pill, “Reconnected”, stall notices, the working indicator, attachments, “Loading…” and Settings' notification state; assertive for sign-in, dialog, role editor and parameter errors (device: with TalkBack, lose the network, send to a stalled agent, attach an image and submit a bad token, and hear each once)
-- [x] Toggle and pressed states are exposed for Trace and the list sections, and expanded states for menus and rows (tested) — Android: Trace is a menu item named for what it does, **Show trace** or **Show chat**, and the bar's subtitle says “Trace” while it shows; the list's sections are toggle buttons, the open agent's row is selected, and Trace rows, role page rows and the agent actions button say “Expanded” or “Collapsed”
+- [x] Toggle and pressed states are exposed for Trace and the list sections, and expanded states for menus and rows (tested) — Android: Trace is a menu item named for what it does, **Show trace** or **Show chat**, and the bar's subtitle says “Trace” while it shows; the list's sections are toggle buttons, the open agent's row is selected, Trace rows offer **Show details** and the one whose details are open is selected, and role page rows and the agent actions button say “Expanded” or “Collapsed”
 - [x] Focus moves to the page heading when a page opens, unless the user moved it. On returning to a list, focus goes to the item they came from — Android: each page has a pane title, which TalkBack announces as it opens, and its title is a heading; an agent's screen gives the top app bar focus once placed when nothing has it. Coming back to the agent or role list with a keyboard focuses the row left (tested: the titles are headings and pane titles) (device: with TalkBack, open Settings and hear its name; with a keyboard, open an agent from the list on a phone, go back and see its row focused)
-- [x] Focus is never lost when a focused control disappears. It moves to the nearest sensible control — Android: done for the connection's **Retry now**, a list row that moves to another section, the stall notice, a finished running call, **Show all** and **Show more**, the agent menu, the role chooser and the role editor (tested), and the composer's queue button; elsewhere Compose moves focus on (device: with a keyboard, focus a running call's **Show call** in Trace and let the call finish, then press Tab; focus continues from the next call or the top bar)
+- [x] Focus is never lost when a focused control disappears. It moves to the nearest sensible control — Android: done for the connection's **Retry now**, a list row that moves to another section, the stall notice, a finished running call, **Show all** and **Show more**, the agent menu, the role chooser and the role editor (tested), Trace details (opening them moves focus into them and closing gives it back to the row; tested), and the composer's queue button; elsewhere Compose moves focus on (device: with a keyboard, focus a running call's **Show call** in Trace and let the call finish, then press Tab; focus continues from the next call or the top bar)
 - [x] After a tap, click or swipe, the control that receives focus draws no focus ring until a key is pressed — Android: the platform default for touch mode (device: tap a button, see no focus ring; press Tab and see one)
 - [x] Rows and buttons respond visibly when pressed — Android: Material ripples, and the send button squares its corners (device: press and hold an agent row, a Trace row and send; each shows a ripple, and send squares its corners while held)
 - [x] Menus and dialogs open and close in about a tenth of a second (0.12 s), and sheets and the drawer in about a quarter (0.24 s) — Android: Material 3 Expressive motion instead of fixed times (device: open and close the agent actions menu on a tablet, Rename… and the actions sheet on a phone; each moves quickly and smoothly with Material's motion, without stutter)

@@ -142,34 +142,49 @@ class TraceModelTest {
     }
 
     @Test
-    fun `open rows stay open through live updates, switching views and leaving the agent`() = runTest {
+    fun `a selected row keeps its details open through live updates, switching views and leaving the agent`() = runTest {
         agent(listOf(response("2", call("a"))), tools = JsonArray(listOf(buildJsonObject { put("status", "pending"); put("id", "a"); put("tool", "read") })))
         answer("/agents?parent=7&limit=100", children())
         val model = model()
         model.start()
         model.showTrace(true)
         runCurrent()
-        model.toggleRow("tool:a")
+        model.selectRow("tool:a")
 
         update("11", listOf(result("3", "a")))
         runCurrent()
-        assertEquals(setOf("tool:a"), model.trace.expanded)
+        assertEquals("tool:a", model.trace.selected)
         assertEquals(org.halo.fleet.ui.trace.TraceStatus.Complete, model.trace.rows.single { it.key == "tool:a" }.status)
 
         model.showTrace(false)
         model.showTrace(true)
-        assertEquals(setOf("tool:a"), model.trace.expanded)
+        assertEquals("tool:a", model.trace.selected)
 
         model.leaveTrace(ReadingPosition(end = false, key = "tool:a", offset = 12))
         val again = model()
         assertTrue(again.trace.showing)
-        assertEquals(setOf("tool:a"), again.trace.expanded)
+        assertEquals("tool:a", again.trace.selected)
         assertEquals("tool:a", again.trace.restore?.key)
         assertEquals(12, again.trace.restore?.offset)
     }
 
     @Test
-    fun `a committed row takes over its preview row's open state`() = runTest {
+    fun `selecting another row replaces the details, and closing them clears the selection`() = runTest {
+        agent(listOf(input("1", "Hi"), response("2", text("Hello"))))
+        val model = model()
+        model.start()
+        runCurrent()
+
+        model.selectRow("event:1")
+        model.selectRow("event:2:0")
+        assertEquals("event:2:0", model.trace.selected)
+
+        model.closeDetails()
+        assertNull(model.trace.selected)
+    }
+
+    @Test
+    fun `a committed row takes over its preview row's selection`() = runTest {
         agent(listOf(input("1", "Hi")))
         val model = model()
         model.start()
@@ -179,12 +194,31 @@ class TraceModelTest {
         )
         runCurrent()
         assertEquals(listOf("preview:1:0"), model.trace.live.map { it.key })
-        model.toggleRow("preview:1:0")
+        model.selectRow("preview:1:0")
 
         update("11", listOf(response("2", text("Hello"))))
         runCurrent()
         assertEquals(emptyList<Any>(), model.trace.live)
-        assertEquals(setOf("event:2:0"), model.trace.expanded)
+        assertEquals("event:2:0", model.trace.selected)
+    }
+
+    @Test
+    fun `a row that goes closes its details`() = runTest {
+        agent(listOf(input("1", "Hi")))
+        val model = model()
+        model.start()
+        runCurrent()
+        streams.getValue("$BASE/preview/subscription").trySend(
+            ServerSentEvent("preview", """{"status":"streaming","input_cursor":"1","output":[{"index":0,"type":"text","text":"Hel"}]}""", null),
+        )
+        runCurrent()
+        model.selectRow("preview:1:0")
+
+        // Stopping drops the response in progress, and its row with it.
+        model.stop()
+        runCurrent()
+        assertEquals(emptyList<Any>(), model.trace.live)
+        assertNull(model.trace.selected)
     }
 
     @Test
@@ -232,7 +266,7 @@ class TraceModelTest {
         runCurrent()
 
         assertEquals("tool:old", model.trace.reveal)
-        assertTrue("tool:old" in model.trace.expanded)
+        assertEquals("tool:old", model.trace.selected)
         assertTrue(model.trace.rows.any { it.key == "tool:old" })
         model.revealed("tool:old")
         assertNull(model.trace.reveal)
