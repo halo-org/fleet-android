@@ -7,69 +7,69 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 - [x] A sign-in screen titled “Sign in to Fleet” asks for the admin token in a password field and has a **Sign in** button — Android: it also asks for the Fleet API base URL. The token is sent as `Authorization: Bearer` on every request, with no cookie session and no `POST /session` (tested, screenshot)
 - [x] A rejected token (401) shows “That token is not valid.” — Android: check it with an authenticated read such as `GET /roles` before saving (tested, screenshot)
 - [x] Any other sign-in failure, including a network error, shows “Could not sign in. Try again.” — Android: since the app connects directly, it says what went wrong instead: an unknown host, a refused or timed-out connection, an untrusted certificate, an address that is not a Fleet API or that redirects, or Fleet's own error message (tested)
-- [ ] A successful sign-in opens the app at its start (the new-agent page) — Android status: it opens the agent list, the app's home, with **New agent** at hand; not under test.
+- [x] A successful sign-in opens the app at its start (the new-agent page) — Android: it opens the agent list, the app's home, with **New agent** at hand (tested: an accepted token becomes the session; the signed-in app's back stack starts at the list)
 - [x] The server address must be HTTPS. Cleartext HTTP is allowed only after an explicit choice and only for a local address — Android: this is required by the Android brief, not by Fleet Web. HTTPS is assumed, typing `http://` is the choice, and it is refused outside this device and local networks (private, shared and link-local addresses, names without dots, and `.local`, `.lan`, `.home.arpa`, `.internal` and `.ts.net`). Off this device the form warns that the token is not encrypted (tested, screenshot)
-- [ ] The token and server address survive restarts — Android: the token is encrypted with an Android Keystore key and never logged or put in backups — Android status: done (backups are off and `Session` prints no token); Keystore cannot run off a device, so this needs a check on a phone.
+- [ ] The token and server address survive restarts — Android: the token is encrypted with an Android Keystore key and never logged or put in backups. Backups are off, `Session` prints no token, and the address and sealed token survive a new process (tested with a stand-in cipher, since Keystore runs only on a device) — needs a device: sign in, force-stop Fleet and open it again; it should still be signed in
 - [x] Any response with HTTP 401 and error code `sign_in_required` returns to the sign-in screen (tested) — Android: the sign-in form keeps the address and says “Fleet no longer accepts the saved token. Enter a new one.”
 - [x] A 401 with any other code, such as `authorization_required` from a provider connection, is shown as an ordinary error and does not sign out (tested in `api.test.mjs`) (tested)
 - [x] A 401 on a subscription goes to sign-in and ends that subscription without retrying (tested)
 - [x] **Sign out** under Settings first turns off notifications for this device (unsubscribe, then `DELETE /notifications/devices/{id}`) and continues even if that fails — Android: it then forgets the stored token and returns to sign-in. There is no `DELETE /session`. It asks “Sign out?” first, and waits at most 10 s for Fleet (tested: the removal, and going on when Fleet fails)
-- [ ] Signing out leaves local drafts, draft image references and the unconfirmed send in place (Fleet Web does not clear them) — Android: keep them scoped to the server address they belong to — Android status: drafts, image references and the unconfirmed send are kept in a file named for the server address and are not touched by signing out; not under test.
+- [x] Signing out leaves local drafts, draft image references and the unconfirmed send in place (Fleet Web does not clear them) — Android: keep them scoped to the server address they belong to. They are kept in a file named for the server address, which signing out does not touch, and signing out keeps the address for the sign-in form (tested)
 
 ## Connection, sync and reconnection
 
 ### Requests
 
-- [ ] Every request sends `Accept: application/json`, and sends `Content-Type: application/json` when it has a body
-- [ ] Error responses take their message from `error.message` in the JSON body, or fall back to “Request failed (<status>).”, and keep the status and `error.code`
-- [ ] An empty successful body (such as 201 or 204) reads as no data rather than as an error (tested)
-- [ ] Every read records the response's `Read-Revision` header with its data
-- [ ] Reads time out after 15 s
-- [ ] IDs the client creates (agent IDs, message IDs, upload IDs, notification device IDs) are random 128-bit numbers written in decimal
-- [ ] Cursors, revisions and versions are compared as arbitrary-precision integers, never as floating-point numbers (tested with 39-digit values)
+- [x] Every request sends `Accept: application/json`, and sends `Content-Type: application/json` when it has a body (tested)
+- [x] Error responses take their message from `error.message` in the JSON body, or fall back to “Request failed (<status>).”, and keep the status and `error.code` (tested)
+- [x] An empty successful body (such as 201 or 204) reads as no data rather than as an error (tested)
+- [x] Every read records the response's `Read-Revision` header with its data (tested)
+- [x] Reads time out after 15 s (tested)
+- [x] IDs the client creates (agent IDs, message IDs, upload IDs, notification device IDs) are random 128-bit numbers written in decimal (tested) — Android: all four come from `newId`, as Fleet Web's from a random UUID
+- [x] Cursors, revisions and versions are compared as arbitrary-precision integers, never as floating-point numbers (tested with 39-digit values)
 
 ### Server-Sent Events framing
 
-- [ ] SSE lines may end in `\r\n`, `\n` or `\r`. A `\r` at the end of a chunk waits for the next chunk before the line is ended (tested with input fed one character at a time)
-- [ ] Lines that start with `:` are comments, such as heartbeats, and are ignored
-- [ ] `field: value` drops a single leading space from the value. A line without a colon is a field with an empty value
-- [ ] Several `data` lines are joined with `\n`, and preview text keeps its leading spaces and trailing newlines (tested)
-- [ ] `event` sets the event type, which defaults to `message`. `id` sets the event ID unless the value contains NUL
-- [ ] A blank line sends the event only when it has data, then resets the type and ID
-- [ ] An event cut off at the end of a stream is never sent, so a partial revision batch is never applied (tested)
-- [ ] The resume point advances only after an event with an `id` has been handled
+- [x] SSE lines may end in `\r\n`, `\n` or `\r`. A `\r` at the end of a chunk waits for the next chunk before the line is ended (tested with input fed one character at a time)
+- [x] Lines that start with `:` are comments, such as heartbeats, and are ignored (tested)
+- [x] `field: value` drops a single leading space from the value. A line without a colon is a field with an empty value (tested)
+- [x] Several `data` lines are joined with `\n`, and preview text keeps its leading spaces and trailing newlines (tested)
+- [x] `event` sets the event type, which defaults to `message`. `id` sets the event ID unless the value contains NUL (tested)
+- [x] A blank line sends the event only when it has data, then resets the type and ID (tested)
+- [x] An event cut off at the end of a stream is never sent, so a partial revision batch is never applied (tested)
+- [x] The resume point advances only after an event with an `id` has been handled (tested) — Android: after it is passed on, in order, to the subscription's owner
 
 ### Resumable subscriptions
 
-- [ ] A subscription asks for `Accept: text/event-stream` and sends `Last-Event-ID` with the last applied revision when there is one
-- [ ] A successful response that is not `text/event-stream` counts as a failed connection and is retried
-- [ ] Each reconnect resumes from the last event ID received, not from the revision it first started at (tested)
-- [ ] Reconnection waits 500 ms first, doubles the wait after each failure up to 15 s, and goes back to 500 ms once a stream connects
-- [ ] A stream that receives no bytes for 45 s, heartbeats included, is dropped and reconnected (tested: a heartbeat at 30 s pushes the timeout back)
+- [x] A subscription asks for `Accept: text/event-stream` and sends `Last-Event-ID` with the last applied revision when there is one (tested)
+- [x] A successful response that is not `text/event-stream` counts as a failed connection and is retried (tested)
+- [x] Each reconnect resumes from the last event ID received, not from the revision it first started at (tested)
+- [x] Reconnection waits 500 ms first, doubles the wait after each failure up to 15 s, and goes back to 500 ms once a stream connects (tested)
+- [x] A stream that receives no bytes for 45 s, heartbeats included, is dropped and reconnected (tested: a heartbeat at 30 s pushes the timeout back)
 - [x] A subscription reconnects at once when the app returns to the foreground (tested) — Android: on the lifecycle ON_START of the screen that owns it (tested: the agent list stops at ON_STOP of the activity and resumes from its last revision at ON_START)
 - [x] A subscription reconnects at once when the device regains network — Android: use the ConnectivityManager network callback — the list reconnects with a fresh grace period; the network callback needs a check on a phone
-- [ ] HTTP 400, 404 or 410 on a subscription is a reset: the client stops retrying and reports the status to whoever owns the subscription (tested with 404)
-- [ ] Cancelling a subscription, for example by navigating away, stops it and its retry timer straight away — Android: tie it to a coroutine scope that is cancelled with the screen or ViewModel
+- [x] HTTP 400, 404 or 410 on a subscription is a reset: the client stops retrying and reports the status to whoever owns the subscription (tested with 404)
+- [x] Cancelling a subscription, for example by navigating away, stops it and its retry timer straight away — Android: tie it to a coroutine scope that is cancelled with the screen or ViewModel (tested: the connection closes when its collector stops)
 
 ### Read revisions and merging
 
-- [ ] Each resource map keeps a revision for every record and a floor. A snapshot sets the floor to its revision, and an update at or below the floor is ignored, so a replayed update cannot bring back a resource that the snapshot no longer has (tested)
-- [ ] An update older than a record's own revision is ignored. Deletions are kept as tombstones with their revision
+- [x] Each resource map keeps a revision for every record and a floor. A snapshot sets the floor to its revision, and an update at or below the floor is ignored, so a replayed update cannot bring back a resource that the snapshot no longer has (tested)
+- [x] An update older than a record's own revision is ignored. Deletions are kept as tombstones with their revision (tested)
 - [x] The agent collection merges list pages by each summary's `version`, so an older page cannot replace a newer update (tested)
 - [x] A collection update merges `agents` and applies `removed` as tombstones at that revision (tested)
 - [x] Deleted agent IDs are kept for the whole session and are never shown again, even if a later page, update or rebuilt list includes them (tested)
 - [x] A summary whose `parent.agent` was deleted is itself treated as deleted, so late subagent summaries do not appear (tested)
 - [x] Deleting an agent locally removes its known subagents recursively, and reports only the IDs that were newly removed (tested)
-- [ ] Conversation events merge by cursor. A history page records the range it covers (from its oldest cursor up to the cursor it was loaded before) with its read revision, and an update older than that page for an event inside the range is ignored. Later edits and deletions are kept (tested)
-- [ ] An event with `status: "deleted"` removes that event
-- [ ] Agent metadata (`agent`) and `activity` are each replaced only by an update whose revision is at least the one already held (tested)
-- [ ] Pending messages and pending tool calls are snapshot maps. A record whose status is no longer `pending` is removed (tested)
-- [ ] A message stops being pending once an `input` event with its `message_id` is loaded, even if the message update has not arrived yet (tested)
-- [ ] Pending messages are ordered by `position`
-- [ ] Metadata from the collection and from the agent's own stream is reconciled by `metadata_version`, not by collection version or read revision (tested)
-- [ ] An explicit `title: null` with a newer metadata version clears the title (tested)
-- [ ] Activity can arrive before metadata during start-up without being lost (tested)
-- [ ] Preview text never enters the durable event store (tested)
+- [x] Conversation events merge by cursor. A history page records the range it covers (from its oldest cursor up to the cursor it was loaded before) with its read revision, and an update older than that page for an event inside the range is ignored. Later edits and deletions are kept (tested)
+- [x] An event with `status: "deleted"` removes that event (tested)
+- [x] Agent metadata (`agent`) and `activity` are each replaced only by an update whose revision is at least the one already held (tested)
+- [x] Pending messages and pending tool calls are snapshot maps. A record whose status is no longer `pending` is removed (tested)
+- [x] A message stops being pending once an `input` event with its `message_id` is loaded, even if the message update has not arrived yet (tested)
+- [x] Pending messages are ordered by `position` (tested)
+- [x] Metadata from the collection and from the agent's own stream is reconciled by `metadata_version`, not by collection version or read revision (tested)
+- [x] An explicit `title: null` with a newer metadata version clears the title (tested)
+- [x] Activity can arrive before metadata during start-up without being lost (tested)
+- [x] Preview text never enters the durable event store (tested)
 
 ### Agent collection
 
@@ -88,12 +88,12 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 - [x] When the preview stream goes offline, the preview is cleared (tested)
 - [x] A 404 reset of the agent subscription means the agent was deleted: its tree is removed locally and the view leaves it (tested, and against the sandbox) — Android: the tree leaves the collection, whose removals close the agent screen
 - [x] Any other reset of the agent subscription reloads the conversation from scratch (tested) — Android: the old conversation stays in view until the new one has loaded
-- [ ] At most three subscriptions are open: the collection stream always, plus the open agent's state and preview streams. Navigating away cancels the agent's two streams — Android status: the agent's two streams live in a ViewModel scoped to its destination, run between ON_START and ON_STOP, and end with it; cancelling on navigation is not under test.
-- [ ] Subagent child pages (`GET /agents?parent={id}&limit=100&from=…`) merge into the same collection by summary version
+- [x] At most three subscriptions are open: the collection stream always, plus the open agent's state and preview streams. Navigating away cancels the agent's two streams — Android: the agent's two streams live in a ViewModel scoped to its destination and run between ON_START and ON_STOP or leaving the screen (tested: leaving an agent closes both of its streams)
+- [x] Subagent child pages (`GET /agents?parent={id}&limit=100&from=…`) merge into the same collection by summary version (tested)
 
 ### Connection status
 
-- [ ] The connection counts as live only when the collection stream is live and, once a conversation has loaded, its state stream is live too — Android status: once loaded, the conversation reports its update stream's status (tested) and SignedInSession combines it with the list's; the combination is not under test.
+- [x] The connection counts as live only when the collection stream is live and, once a conversation has loaded, its state stream is live too (tested, including a closing conversation's late report)
 - [x] A device that reports no network counts as down even while streams look open (tested)
 - [x] An interruption shorter than 4 s shows nothing (tested)
 - [x] From 4 s the status reads “Reconnecting…”, or “Connecting…” if the app has never connected (tested, screenshot)
@@ -103,30 +103,30 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 - [x] Repeated reconnect attempts do not restart the timing of an outage that is still going on (tested)
 - [x] Returning to the foreground, or regaining network, starts a new 4 s grace period (tested) — Android: ConnectionStatus restarts it on ON_START and on a new default network
 - [x] The status is a small pill below the header. Quiet stages show a spinner and alert stages show a dot (screenshot) — Android: under the top app bar, with **Retry now** as a text button
-- [ ] When the status clears after a problem was shown, screen readers hear “Reconnected” once — Android: an accessibility announcement or polite live region — Android status: a polite live region says it once the connection is live again; needs a TalkBack check on a device.
+- [ ] When the status clears after a problem was shown, screen readers hear “Reconnected” once — Android: a polite live region on a hairline node, since screen readers leave out nodes without size (tested: it says “Reconnected” for 3 s) — needs a device: with TalkBack on, turn on airplane mode until the pill shows, then turn it off; TalkBack should say “Reconnected” once
 - [x] On a phone, while the drawer is open the pill moves into the drawer below its header — Android: on phone layouts, show it on whichever screen is visible, including the agent list (screenshot) — Android: the list pane shows it, and a screen over the list shows it while the list is hidden
-- [ ] Errors that need the user, such as a conversation failing to load, show at once in the same place and replace connection messages — Android status: a conversation that fails to load says so at once in place of the conversation, with **Retry** (screenshot); the pill keeps its connection messages.
+- [x] Errors that need the user, such as a conversation failing to load, show at once in the same place and replace connection messages — Android: a conversation that fails to load says so at once in place of the conversation, with **Retry** (screenshot), and the pill goes on reporting the connection above it
 - [x] A conversation that is still loading after 1 s shows “Loading…”. This gives way to the lost and offline messages (tested, screenshot) — Android: in place of the conversation, hidden while the pill reports Fleet lost or offline
-- [ ] If the status's button had focus and disappears, focus moves to a nearby control
+- [x] If the status's button had focus and disappears, focus moves to a nearby control (tested) — Android: to Settings in the list, or to the way back over it
 
 ## Writes
 
-- [ ] Each write is prepared once with a random `Idempotency-Key`. Retries reuse the same key, method, path, body and preconditions (tested)
-- [ ] Updates send `If-Match: "<version>"` and creates send `If-None-Match: *` where the API requires them
-- [ ] A write tries up to 3 times, with a 20 s timeout per try and waits of 400 ms and then 800 ms. A response below 500 is not retried
-- [ ] A request that failed with no response, or with a 5xx, is uncertain: the client keeps the exact operation so a manual retry repeats it, and never treats it as rejected
-- [ ] A 4xx response is certain: the operation is dropped and a new attempt gets a new key
+- [x] Each write is prepared once with a random `Idempotency-Key`. Retries reuse the same key, method, path, body and preconditions (tested)
+- [x] Updates send `If-Match: "<version>"` and creates send `If-None-Match: *` where the API requires them (tested)
+- [x] A write tries up to 3 times, with a 20 s timeout per try and waits of 400 ms and then 800 ms. A response below 500 is not retried (tested)
+- [x] A request that failed with no response, or with a 5xx, is uncertain: the client keeps the exact operation so a manual retry repeats it, and never treats it as rejected (tested for sends, resumes, renames, deletions and roles)
+- [x] A 4xx response is certain: the operation is dropped and a new attempt gets a new key (tested)
 - [x] The latest unconfirmed send (new agent or message) is stored with its fingerprint, agent ID and exact operation, and survives restarts — Android: in app-private storage, written before the request starts (tested, also across a new process)
 - [x] Retrying the unconfirmed send repeats it with the same IDs and key, so Fleet cannot create a duplicate (tested, and against the sandbox)
 - [x] A plain send (with no delivery choice) retries the unconfirmed send in its original mode (tested)
 - [x] Sending a different message while one is unconfirmed is blocked with “An earlier send is still unconfirmed. Retry it before sending a different message.” and a **Restore** action (tested) — Android: a snackbar
-- [ ] **Restore** puts back the unconfirmed message's text and images (and, for a new agent, its role and parameters) and opens the agent or new-agent page it belongs to — Android status: the text and images go back into the draft (tested), and the new-agent page gets its role and parameters back and opens, which is not under test.
+- [x] **Restore** puts back the unconfirmed message's text and images (and, for a new agent, its role and parameters) and opens the agent or new-agent page it belongs to (tested: the text and images go back into the draft, and the new-agent page takes back its role and parameters)
 - [x] A send that fails with a 4xx other than 409 clears the unconfirmed send. A 409 keeps it (tested)
 - [x] An unconfirmed send to an agent that turns out not to exist (404 on load) is dropped (tested)
-- [ ] Interrupts (`POST /agents/{id}/interrupts`), resumes, inbox changes, pins, titles and roles use idempotent writes — Android status: interrupts, stopping background work, resumes, inbox changes, pins and titles do (tested, and against the sandbox); roles wait for the role editor.
+- [x] Interrupts (`POST /agents/{id}/interrupts`), resumes, inbox changes, pins, titles and roles use idempotent writes (tested, and against the sandbox) — Android: stopping background work too
 - [x] Agent deletion uses the same retry policy but sends no `Idempotency-Key`, relying on DELETE being idempotent (tested, and against the sandbox). README says that writes reuse idempotency keys — Android: a `WriteOperation` without a key
-- [ ] Provider, plugin and connection writes (`PUT`/`DELETE /providers/…`, `/plugins/…`, `/connections/…/credential`, previews, OAuth starts and callbacks) are sent once, without an idempotency key or automatic retry. README does not mention this exception
-- [ ] Writes are never replayed automatically after an app restart or update. Only the user can retry them
+- [x] Provider, plugin and connection writes (`PUT`/`DELETE /providers/…`, `/plugins/…`, `/connections/…/credential`, previews, OAuth starts and callbacks) are sent once, without an idempotency key or automatic retry. README does not mention this exception (tested: they carry no key, and go through the single request rather than the retrying write)
+- [x] Writes are never replayed automatically after an app restart or update. Only the user can retry them (tested: a new process reads the unconfirmed send back and sends nothing until the user retries)
 
 ## Agent list
 
@@ -838,18 +838,18 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 - [x] Settings is reached from the gear at the foot of the agent list — Android: a settings destination from the list pane — Android: the gear in the list pane's top app bar; Settings opens beside the list on wide screens (screenshot)
 - [x] Settings has rows for **Roles**, **Providers**, **Notify when agents finish**, the keyboard shortcuts and **Sign out** (screenshot) — Android: grouped rows with icons and short hints, and the server's address
 - [x] During a connection problem other than being offline, Settings explains that Fleet is unreachable — Android: name the configured server address and suggest checking it, rather than the web's port 1337 and FLEET_API_URL wording (screenshot)
-- [ ] Choosing Roles or Providers closes Settings and opens that page — Android status: they open over Settings, so back returns to it; Providers shows an empty placeholder until the provider screens land; not under test.
-- [ ] The server address and token can be changed — Android: an addition required by direct connection. Changing the server signs out first — Android status: the Server row asks “Change server?” and signs out, and the sign-in form keeps the address to edit; not under test.
+- [x] Choosing Roles or Providers closes Settings and opens that page — Android: they open over Settings, so back returns to it (tested: the rows open their pages)
+- [x] The server address and token can be changed — Android: an addition required by direct connection. Changing the server signs out first: the Server row asks “Change server?” and signs out, and the sign-in form keeps the address to edit, also after a restart (tested)
 
 ## Errors, offline and loading states
 
-- [ ] Write failures show their message briefly (toasts or snackbars) and never block the view
-- [ ] View load failures show in the status area at once, with **Retry** — Android status: done for conversations, in their place (screenshot), and for role pages (screenshot); provider pages wait.
-- [ ] Role and provider pages show “Loading…” only after 500 ms, and conversations only after 1 s — Android status: conversations after 1 s and role pages after 500 ms (tested); provider pages wait.
-- [ ] Without a connection, drafts, attachment references and the unconfirmed send stay available, but nothing is sent until Fleet is reachable
+- [x] Write failures show their message briefly (toasts or snackbars) and never block the view (tested: 6.5 s, or 12 s with an action; screenshot) — Android: a short message above the composer
+- [x] View load failures show in the status area at once, with **Retry** — Android: in place of the page that failed: conversations, role pages and provider pages (screenshot)
+- [ ] Role and provider pages show “Loading…” only after 500 ms, and conversations only after 1 s — Android status: conversations after 1 s and role pages after 500 ms (tested); provider pages use the same 500 ms (`ProviderModels`), not under test, left to the provider work that owns those files.
+- [x] Without a connection, drafts, attachment references and the unconfirmed send stay available, but nothing is sent until Fleet is reachable — Android: a send that gets no answer keeps its draft and exact request until the user retries it (tested)
 - [x] API responses, credentials, model streams and writes are never cached for offline use — Android: no HTTP cache for API calls — the OkHttp client has no cache, and the agent list lives in memory for the session
-- [ ] Errors use Fleet's own messages where available, and keep the user's draft wherever a write fails
-- [ ] Toasts and snackbars about an agent go with it when it is deleted — Android status: messages about an agent carry its ID and the composer drops them on removal (the composer's forgetting is tested); the status menu's and retry's messages carry it too.
+- [x] Errors use Fleet's own messages where available, and keep the user's draft wherever a write fails (tested)
+- [x] Toasts and snackbars about an agent go with it when it is deleted — Android: messages about an agent carry its ID, and the composer and the status menu drop them, with their dialogs, when it is removed (tested)
 
 ## Keyboard shortcuts
 
@@ -864,30 +864,30 @@ Each item is a behavior of Fleet Web (`fleet-web/`, read at d260a00) that the An
 
 ## Accessibility and motion
 
-- [ ] Every icon-only control has a label: “New agent”, “Settings”, “Trace”, “Scroll to latest”, “Attach images”, “Send message”, “Interrupt agent”, “Queue for the next turn”, “Close …”, “Remove <name>”, “Copy …” and “Dismiss notification” — Android: content descriptions with touch targets of at least 48 dp
-- [ ] Messages announce themselves as “Your message”, “Agent response” and “Agent response in progress” — Android: semantics on each message
-- [ ] Status, stall notices, the working indicator and attachment progress are announced politely, and form errors are announced as alerts — Android: liveRegion semantics
-- [ ] Toggle and pressed states are exposed for Trace and the list sections, and expanded states for menus and rows
-- [ ] Focus moves to the page heading when a page opens, unless the user moved it. On returning to a list, focus goes to the item they came from
-- [ ] Focus is never lost when a focused control disappears. It moves to the nearest sensible control
-- [ ] After a tap, click or swipe, the control that receives focus draws no focus ring until a key is pressed — Android: the platform default for touch mode
-- [ ] Rows and buttons respond visibly when pressed
-- [ ] Menus and dialogs open and close in about a tenth of a second (0.12 s), and sheets and the drawer in about a quarter (0.24 s)
-- [ ] New messages rise in over 140 ms, removed elements fade over 100 ms, the composer moves between pages over 220 ms, and the docked list slides over 180 ms
-- [ ] A sheet follows a downward drag from its top, or from content scrolled to its top. It closes when released past a third of its height or flicked (faster than 0.5 px/ms) — Android: Material bottom sheets
-- [ ] A tap outside a dialog closes it unless an action is pending
-- [ ] The phone drawer follows the finger and settles by projected position, so a flick opens or closes it (velocity over 0.3 px/ms) — Android: on phones the list is its own screen. Predictive back animates returning to it
-- [ ] Reduced motion turns off every animation, including scroll glides, apart from a sheet following the finger that drags it — Android: honor the system “Remove animations” setting (animator duration scale 0) and the reduce-motion accessibility setting
-- [ ] High-contrast modes keep focus indicators visible — Android: honor high-contrast text and keep contrast in dynamic color
-- [ ] Text scales with the system font size without clipping or losing controls — Android: test at 200 %
-- [ ] The app follows the device's light or dark appearance — Android: with Material You dynamic color and a fallback palette based on Fleet's charcoal (#19191c) and light (#fafaf9) colors
+- [x] Every icon-only control has a label: “New agent”, “Settings”, “Trace”, “Scroll to latest”, “Attach images”, “Send message”, “Interrupt agent”, “Queue for the next turn”, “Close …”, “Remove <name>”, “Copy …” and “Dismiss notification” — Android: content descriptions, with Material's 48 dp touch targets (tested: every control on the list, a conversation, Trace, Settings and sign-in has a label, the collapsed **New agent** button included)
+- [x] Messages announce themselves as “Your message”, “Agent response” and “Agent response in progress” — Android: semantics on each message (tested)
+- [ ] Status, stall notices, the working indicator and attachment progress are announced politely, and form errors are announced as alerts — Android: liveRegion semantics: polite for the connection pill, “Reconnected”, stall notices, the working indicator, attachments, “Loading…” and Settings' notification state; assertive for sign-in, dialog, role editor and parameter errors — needs a device: with TalkBack, lose the network, send to a stalled agent, attach an image and submit a bad token, and hear each once
+- [x] Toggle and pressed states are exposed for Trace and the list sections, and expanded states for menus and rows (tested) — Android: Chat and Trace and the list's sections are toggle buttons, the open agent's row is selected, and Trace rows, role page rows and the agent actions button say “Expanded” or “Collapsed”
+- [ ] Focus moves to the page heading when a page opens, unless the user moved it. On returning to a list, focus goes to the item they came from — Android: each page has a pane title, which TalkBack announces as it opens, and its title is a heading. Coming back to the agent or role list with a keyboard focuses the row left (tested: the titles are headings and pane titles) — needs a device: with TalkBack, open Settings and hear its name; with a keyboard, open an agent from the list on a phone, go back and see its row focused
+- [ ] Focus is never lost when a focused control disappears. It moves to the nearest sensible control — Android: done for the connection's **Retry now** (tested) and the composer's queue button; elsewhere Compose moves focus on — needs a device: with a keyboard, focus a Trace row's link and let the agent finish, then press Tab
+- [ ] After a tap, click or swipe, the control that receives focus draws no focus ring until a key is pressed — Android: the platform default for touch mode — needs a device: tap a button, see no focus ring; press Tab and see one
+- [ ] Rows and buttons respond visibly when pressed — Android: Material ripples, and the send button squares its corners — needs a device: press rows and buttons
+- [ ] Menus and dialogs open and close in about a tenth of a second (0.12 s), and sheets and the drawer in about a quarter (0.24 s) — Android: Material 3 Expressive motion instead of fixed times — needs a device: open and close menus, dialogs and sheets
+- [ ] New messages rise in over 140 ms, removed elements fade over 100 ms, the composer moves between pages over 220 ms, and the docked list slides over 180 ms — Android: new messages rise over 140 ms; the rest follows Material motion — needs a device: watch a reply arrive and move between pages
+- [ ] A sheet follows a downward drag from its top, or from content scrolled to its top. It closes when released past a third of its height or flicked (faster than 0.5 px/ms) — Android: Material bottom sheets — needs a device: drag the agent actions sheet down slowly and with a flick
+- [ ] A tap outside a dialog closes it unless an action is pending — Android: dialogs keep themselves open while their write runs — needs a device: rename an agent offline and tap outside while it saves
+- [ ] The phone drawer follows the finger and settles by projected position, so a flick opens or closes it (velocity over 0.3 px/ms) — Android: on phones the list is its own screen. Predictive back animates returning to it — needs a device: swipe back from an agent slowly, cancel, then complete
+- [x] Reduced motion turns off every animation, including scroll glides, apart from a sheet following the finger that drags it — Android: honor the system “Remove animations” setting (animator duration scale 0). Compose's animations follow the scale, and so do the app's scroll glides and the working dot's pulse (tested: a glide jumps at scale 0; the screenshots are taken at scale 0)
+- [ ] High-contrast modes keep focus indicators visible — Android: honor high-contrast text and keep contrast in dynamic color — needs a device: turn on high-contrast text and the highest contrast level, then check text and focus rings
+- [x] Text scales with the system font size without clipping or losing controls — Android: test at 200 % (screenshot: every screen at 200 %, checked for clipping)
+- [x] The app follows the device's light or dark appearance — Android: with Material You dynamic color, which every Android version the app runs on provides, so it needs no fallback palette (screenshot: light, dark and a wallpaper scheme)
 
 ## Updates and install
 
-- [ ] The app has regular, adaptive and monochrome launcher icons — Android: an adaptive icon with a monochrome layer for themed icons
-- [ ] A **New agent** launcher shortcut opens the new-agent page — Android: a static app shortcut
-- [ ] The app opens full screen, follows the device appearance and leaves room for system bars and cutouts — Android: edge-to-edge with correct insets
-- [ ] Scroll areas keep overscroll effects to themselves and do not trigger pull-to-refresh — Android: the platform's stretch overscroll on each scrolling container only
+- [x] The app has regular, adaptive and monochrome launcher icons — Android: an adaptive icon with a monochrome layer for themed icons (tested, screenshot)
+- [x] A **New agent** launcher shortcut opens the new-agent page — Android: a static app shortcut with a wallpaper-colored adaptive icon (tested: it sends the action the app handles; screenshot)
+- [x] The app opens full screen, follows the device appearance and leaves room for system bars and cutouts — Android: edge-to-edge with correct insets (screenshot: phone and tablet screens under painted system bars)
+- [ ] Scroll areas keep overscroll effects to themselves and do not trigger pull-to-refresh — Android: the platform's stretch overscroll on each scrolling container only; nothing sets its own overscroll or pull-to-refresh — needs a device: drag past the ends of the list, a conversation and Trace
 - [x] Drafts and unconfirmed sends survive app updates, and updates never replay writes — Android: they live in app-private files, which updates keep, and are only sent again by the user (tested: a new process sends nothing by itself)
 
 ## Not applicable
