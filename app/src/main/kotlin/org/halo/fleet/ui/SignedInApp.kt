@@ -338,6 +338,7 @@ fun AgentNavigation(
                         onOpenSettings = { backStack.show(Destination.Settings) },
                         rowMenu = rowMenu,
                         onHideList = onToggleList?.takeIf { !listHidden },
+                        handlesBack = backStack.size == 1,
                     )
                 }
                 entry<Destination.Agent>(metadata = ListDetailSceneStrategy.detailPane()) { key ->

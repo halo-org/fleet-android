@@ -1,9 +1,7 @@
 package org.halo.fleet.ui.agents
 
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.unit.Density
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -15,36 +13,36 @@ import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.ZeroCornerSize
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.ZeroCornerSize
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FloatingToolbarDefaults
-import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationItemIconPosition
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ShortNavigationBar
+import androidx.compose.material3.ShortNavigationBarArrangement
+import androidx.compose.material3.ShortNavigationBarItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.ToggleButton
-import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -57,9 +55,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
@@ -67,10 +65,12 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -81,10 +81,10 @@ import org.halo.fleet.ui.connection.ConnectionPill
 import org.halo.fleet.ui.connection.ConnectionPillState
 
 /**
- * The agent list: pinned agents, then the ready ones, or one of the sections
- * chosen in the floating toolbar at its foot, beside **New agent**. It is
- * the home screen on phones and the list pane beside the open agent on wide
- * screens.
+ * The agent list: pinned agents, then the ready ones, or the section chosen
+ * in the navigation bar at its foot, with **New agent** above it. It is the
+ * home screen on phones and the list pane beside the open agent on wide
+ * screens. Back from another section returns to Ready while [handlesBack].
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -103,6 +103,7 @@ fun AgentListPane(
     modifier: Modifier = Modifier,
     rowMenu: RowMenu? = null,
     onHideList: (() -> Unit)? = null,
+    handlesBack: Boolean = true,
 ) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -113,6 +114,17 @@ fun AgentListPane(
     // The agent opened last, whose row takes keyboard focus on returning to the list.
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
     val sectionFocus = remember { Section.entries.associateWith { FocusRequester() } }
+    val atTop by remember { derivedStateOf { listState.firstVisibleItemIndex == 0 } }
+    var backProgress by remember { mutableFloatStateOf(0f) }
+    PredictiveBackHandler(enabled = handlesBack && section != Section.Ready) { progress ->
+        try {
+            progress.collect { backProgress = it.progress }
+            listState.scrollToItem(0)
+            onChooseSection(Section.Ready)
+        } finally {
+            backProgress = 0f
+        }
+    }
     Scaffold(
         modifier = modifier
             .fillMaxSize()
@@ -134,53 +146,62 @@ fun AgentListPane(
                 scrollBehavior = scrollBehavior,
             )
         },
+        bottomBar = {
+            SectionBar(
+                section = section,
+                working = content.working,
+                snoozed = content.snoozed,
+                focus = sectionFocus,
+                onChoose = { chosen ->
+                    if (chosen != section) onChooseSection(chosen)
+                    scope.launch { if (chosen == section) listState.animateScrollToItem(0) else listState.scrollToItem(0) }
+                },
+            )
+        },
+        floatingActionButton = {
+            val newAgent = stringResource(R.string.new_agent)
+            ExtendedFloatingActionButton(
+                onClick = onNewAgent,
+                expanded = atTop,
+                icon = { Icon(painterResource(R.drawable.ic_edit), contentDescription = null) },
+                text = { Text(newAgent) },
+                // Named whether or not its label shows, and while it grows or shrinks.
+                modifier = Modifier.semantics { contentDescription = newAgent },
+            )
+        },
     ) { padding ->
         val direction = LocalLayoutDirection.current
-        val bottom = padding.calculateBottomPadding()
-        BoxWithConstraints(
+        Column(
             Modifier
                 .fillMaxSize()
                 .padding(
                     top = padding.calculateTopPadding(),
                     start = padding.calculateStartPadding(direction),
                     end = padding.calculateEndPadding(direction),
-                ),
-        ) {
-            Column {
-                ConnectionPill(connection, live, onRetryConnection, settingsFocus)
-                AgentLazyList(
-                    content = content,
-                    openAgent = openAgent,
-                    returnTo = opened,
-                    listState = listState,
-                    bottom = bottom + TOOLBAR_ROOM,
-                    onOpenAgent = { id ->
-                        opened = id
-                        onOpenAgent(id)
-                    },
-                    onLoadSettled = onLoadSettled,
-                    rowMenu = rowMenu,
-                    // A focused row that moves to a section not showing takes focus to the way there.
-                    onFocusedRowLeft = { moved ->
-                        val way = if (moved == Section.Ready) section else moved
-                        if (way != Section.Ready) runCatching { sectionFocus.getValue(way).requestFocus() }
-                    },
                 )
-            }
-            SectionToolbar(
-                section = section,
-                working = content.working,
-                snoozed = content.snoozed,
-                focus = sectionFocus,
-                onChoose = { chosen ->
-                    onChooseSection(chosen)
-                    scope.launch { listState.scrollToItem(0) }
+                .graphicsLayer {
+                    // Going back to Ready eases the section away under the finger.
+                    val scale = 1f - backProgress * BACK_SCALE
+                    scaleX = scale
+                    scaleY = scale
+                    alpha = 1f - backProgress * BACK_FADE
                 },
-                onNewAgent = onNewAgent,
-                width = maxWidth,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = bottom + FloatingToolbarDefaults.ScreenOffset),
+        ) {
+            ConnectionPill(connection, live, onRetryConnection, settingsFocus)
+            AgentLazyList(
+                content = content,
+                openAgent = openAgent,
+                returnTo = opened,
+                listState = listState,
+                bottom = padding.calculateBottomPadding() + FAB_ROOM,
+                onOpenAgent = { id ->
+                    opened = id
+                    onOpenAgent(id)
+                },
+                onLoadSettled = onLoadSettled,
+                rowMenu = rowMenu,
+                // A focused row that moves to a section not showing takes focus to that section's item.
+                onFocusedRowLeft = { moved -> runCatching { sectionFocus.getValue(moved).requestFocus() } },
             )
         }
     }
@@ -241,7 +262,7 @@ internal fun AgentLazyList(
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-        // Room below the last row for the floating toolbar.
+        // Room below the last row for New agent.
         contentPadding = PaddingValues(top = LIST_TOP, bottom = bottom),
     ) {
         itemsIndexed(content.pinned, key = { _, row -> row.id }, contentType = { _, _ -> AGENT }) { index, row ->
@@ -335,107 +356,57 @@ private fun AgentListContent.itemIndex(id: String): Int? {
 }
 
 /**
- * Working, Snoozed and Settled in a floating toolbar, with **New agent**
- * beside it. Choosing a section lists its agents in place of the ready
- * ones, and choosing it again returns to them. The buttons keep their
- * places and sizes. Where the pane's [width] leaves too little room for
- * their names beside their counts, the names go under icons, as in a
- * navigation bar, and with large text the icons show alone.
+ * The four sections in a navigation bar, with the counts of Working and
+ * Snoozed. Items stack their names under their icons, and sit beside them
+ * where the pane is wide.
  */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun SectionToolbar(
+private fun SectionBar(
     section: Section,
     working: Int,
     snoozed: Int,
     focus: Map<Section, FocusRequester>,
     onChoose: (Section) -> Unit,
-    onNewAgent: () -> Unit,
-    width: Dp,
-    modifier: Modifier = Modifier,
 ) {
-    val room = (width - TOOLBAR_CHROME) / 3
-    val iconsOnly = LocalDensity.current.fontScale > LARGE_TEXT
-    val stacked = !iconsOnly && room < SECTION_WIDTH
-    val itemWidth = when {
-        iconsOnly -> room.coerceIn(48.dp, COMPACT_SECTION_WIDTH)
-        stacked -> room.coerceIn(56.dp, STACKED_SECTION_WIDTH)
-        else -> SECTION_WIDTH
-    }
-    val colors = MaterialTheme.colorScheme
-    val toggleColors = ToggleButtonDefaults.colors(
-        containerColor = Color.Transparent,
-        contentColor = colors.onSurfaceVariant,
-        checkedContainerColor = colors.primary,
-        checkedContentColor = colors.onPrimary,
-    )
-    HorizontalFloatingToolbar(
-        expanded = true,
-        floatingActionButton = {
-            FloatingToolbarDefaults.VibrantFloatingActionButton(
-                onClick = onNewAgent,
-                containerColor = colors.primaryContainer,
-                contentColor = colors.onPrimaryContainer,
-            ) {
-                Icon(painterResource(R.drawable.ic_edit), contentDescription = stringResource(R.string.new_agent))
-            }
-        },
-        modifier = modifier,
-        colors = FloatingToolbarDefaults.standardFloatingToolbarColors(),
-    ) {
-        val sections = listOf(Section.Working to working, Section.Snoozed to snoozed, Section.Settled to null)
-        Row(horizontalArrangement = Arrangement.spacedBy(SECTION_GAP), verticalAlignment = Alignment.CenterVertically) {
-            for ((choice, count) in sections) {
-                val checked = section == choice
-                ToggleButton(
-                    checked = checked,
-                    onCheckedChange = { onChoose(if (it) choice else Section.Ready) },
-                    modifier = Modifier
-                        .width(itemWidth)
-                        .then(if (stacked) Modifier.heightIn(min = STACKED_SECTION_HEIGHT) else Modifier)
-                        .focusRequester(focus.getValue(choice)),
-                    colors = toggleColors,
-                    contentPadding = PaddingValues(horizontal = if (stacked) 4.dp else 8.dp),
-                ) {
-                    val badge = @Composable {
-                        if (count != null && count > 0) {
-                            Badge(
-                                containerColor = if (checked) colors.onPrimary else colors.secondaryContainer,
-                                contentColor = if (checked) colors.primary else colors.onSecondaryContainer,
-                            ) { Text(count.toString()) }
-                        }
-                    }
-                    if (iconsOnly || stacked) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            // A count over a small icon stays small with large text, so that it does not hide the icon.
-                            val density = LocalDensity.current
-                            val badgeDensity = Density(density.density, minOf(density.fontScale, BADGE_TEXT_SCALE))
-                            BadgedBox(badge = { CompositionLocalProvider(LocalDensity provides badgeDensity) { badge() } }) {
-                                Icon(
-                                    painterResource(choice.icon),
-                                    contentDescription = if (iconsOnly) stringResource(choice.label) else null,
-                                    modifier = Modifier.size(24.dp),
-                                )
-                            }
-                            if (stacked) {
-                                Text(
-                                    stringResource(choice.label),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    } else {
-                        Text(stringResource(choice.label), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                        if (count != null && count > 0) {
-                            Spacer(Modifier.width(6.dp))
-                            badge()
-                        }
-                    }
+    BoxWithConstraints {
+        val wide = maxWidth >= WIDE_BAR
+        ShortNavigationBar(arrangement = if (wide) ShortNavigationBarArrangement.Centered else ShortNavigationBarArrangement.EqualWeight) {
+            for (choice in Section.entries) {
+                val count = when (choice) {
+                    Section.Working -> working
+                    Section.Snoozed -> snoozed
+                    else -> 0
                 }
+                ShortNavigationBarItem(
+                    selected = section == choice,
+                    onClick = { onChoose(choice) },
+                    icon = { SectionIcon(choice, count) },
+                    label = { Text(stringResource(choice.label), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    modifier = Modifier.focusRequester(focus.getValue(choice)),
+                    iconPosition = if (wide) NavigationItemIconPosition.Start else NavigationItemIconPosition.Top,
+                )
             }
         }
+    }
+}
+
+@Composable
+private fun SectionIcon(section: Section, count: Int) {
+    // A count over a small icon stays small with large text, so that it does not hide the icon.
+    val density = LocalDensity.current
+    val badgeDensity = Density(density.density, minOf(density.fontScale, BADGE_TEXT_SCALE))
+    BadgedBox(
+        badge = {
+            if (count > 0) {
+                CompositionLocalProvider(LocalDensity provides badgeDensity) { Badge(
+                        // A count, not an alert: red stays for stalled agents.
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    ) { Text(count.toString()) } }
+            }
+        },
+    ) {
+        Icon(painterResource(section.icon), contentDescription = null)
     }
 }
 
@@ -449,7 +420,7 @@ private val Section.label: Int
 
 private val Section.icon: Int
     get() = when (this) {
-        Section.Ready -> R.drawable.ic_move_to_inbox
+        Section.Ready -> R.drawable.ic_inbox
         Section.Working -> R.drawable.ic_autorenew
         Section.Snoozed -> R.drawable.ic_snooze
         Section.Settled -> R.drawable.ic_archive
@@ -478,18 +449,14 @@ private val EmptyText.text: Int
 
 private val LIST_TOP = 4.dp
 private const val EMPTY_HEIGHT = 0.8f
-private const val LARGE_TEXT = 1.3f
-private val SECTION_WIDTH = 96.dp
-private val SECTION_GAP = 4.dp
 
-/** What the floating toolbar takes besides its buttons: margins, its own padding, the gaps and the button. */
-private val TOOLBAR_CHROME = 16.dp * 2 + 8.dp * 2 + SECTION_GAP * 2 + 8.dp + 56.dp
-private val STACKED_SECTION_WIDTH = 72.dp
-private val STACKED_SECTION_HEIGHT = 56.dp
-private val COMPACT_SECTION_WIDTH = 56.dp
+/** The pane width from which the navigation bar's items put their names beside their icons. */
+private val WIDE_BAR = 600.dp
 
-/** The floating toolbar's height, with names under icons, and the space around it. */
-private val TOOLBAR_ROOM = 72.dp + 32.dp
+/** Room below the last row for **New agent** and its margins. */
+private val FAB_ROOM = 56.dp + 16.dp * 2
+private const val BACK_SCALE = 0.06f
+private const val BACK_FADE = 0.3f
 private const val AGENT = "agent"
 private const val PINNED_GAP = "pinned-gap"
 private const val EMPTY = "empty"
