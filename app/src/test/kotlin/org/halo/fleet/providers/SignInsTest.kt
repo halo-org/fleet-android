@@ -16,7 +16,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.util.Collections
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.concurrent.thread
 
 /**
@@ -30,7 +30,7 @@ class SignInsTest {
     private val server = TestServer()
 
     /** Requests as Fleet saw them, with their bodies. */
-    private val seen: MutableList<String> = Collections.synchronizedList(mutableListOf())
+    private val seen: MutableList<String> = CopyOnWriteArrayList()
 
     /** Fleet's answer to each request, by method and path, and how many polls it has answered. */
     @Volatile private var answer: (String, Int) -> Pair<Int, String> = { _, _ -> 200 to "[]" }
