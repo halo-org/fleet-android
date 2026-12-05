@@ -59,6 +59,7 @@ class ProviderRegistry(private val scope: CoroutineScope, val send: Send) {
 
     private var notice: String? = null
     private val failures = HashMap<String, String>()
+    private var shown: ShownPage? = null
 
     /** Reads the lists again. Overlapping refreshes all end with the newest lists. */
     suspend fun refresh(): RegistryLists = latest.run()
@@ -83,6 +84,29 @@ class ProviderRegistry(private val scope: CoroutineScope, val send: Send) {
     fun keepFailure(name: String, message: String?) {
         if (message == null) failures.remove(name) else failures[name] = message
     }
+
+    /**
+     * Notes that the provider [name]'s page is on screen, and that [alert]
+     * shows its errors until [hidden] is called with the same [alert].
+     */
+    fun showing(name: String, alert: (String?) -> Unit) {
+        shown = ShownPage(name, alert)
+    }
+
+    fun hidden(alert: (String?) -> Unit) {
+        if (shown?.alert === alert) shown = null
+    }
+
+    /**
+     * Shows an error of the provider [name] on its page, or keeps it for when
+     * the page next opens. Null clears it.
+     */
+    fun showFailure(name: String, message: String?) {
+        val page = shown
+        if (page?.provider == name) page.alert(message) else keepFailure(name, message)
+    }
+
+    private class ShownPage(val provider: String, val alert: (String?) -> Unit)
 
     /**
      * What an opening page shows first: the notice left for it, or for the

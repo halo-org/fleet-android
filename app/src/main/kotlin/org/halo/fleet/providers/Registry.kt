@@ -48,7 +48,11 @@ data class PluginRecord(
     val failed: Boolean get() = status == FAILED
 }
 
-/** A provider's sign-in connection, as far as the provider list needs it. */
+/**
+ * A provider's sign-in connection, as `GET /connections` lists it. Fleet
+ * asks for [requestedScopes] when a service wants more access than the
+ * current sign-in granted.
+ */
 @Immutable
 @Serializable
 data class Connection(
@@ -59,8 +63,15 @@ data class Connection(
     val email: String? = null,
     @SerialName("requested_scopes") val requestedScopes: List<String>? = null,
     val methods: List<SignInMethod> = emptyList(),
+    val description: String? = null,
+    @SerialName("manage_url") val manageUrl: String? = null,
 )
 
+/**
+ * A way to sign in to a connection: an API key, or OAuth. An OAuth method
+ * names a protected [resource] when Fleet discovers its sign-in server, and
+ * [available] is false when that resource publishes no sign-in.
+ */
 @Immutable
 @Serializable
 data class SignInMethod(
@@ -68,10 +79,15 @@ data class SignInMethod(
     val title: String = "",
     val kind: String,
     val available: Boolean? = null,
-)
+    val resource: String? = null,
+    @SerialName("redirect_uri") val redirectUri: String? = null,
+) {
+    val oauth: Boolean get() = kind == OAUTH
+    val apiKey: Boolean get() = kind == API_KEY
+}
 
 /** Whether a method can be used to sign in now: an API key, or OAuth unless Fleet says it is unavailable. */
-val SignInMethod.offered: Boolean get() = kind == "api_key" || (kind == "oauth" && available != false)
+val SignInMethod.offered: Boolean get() = apiKey || (oauth && available != false)
 
 /**
  * A plugin's providers, with the plugin's entries in [plugins]: a bundled
@@ -127,7 +143,7 @@ fun providerStatus(provider: ProviderRecord, connections: List<Connection>): Pro
         if (connection.connected && !connection.requestedScopes.isNullOrEmpty()) {
             return ProviderStatus(named(connection, "Asks for more access"), Attention.SignIn)
         }
-        if (!connection.connected && connection.methods.any { it.offered }) {
+        if (!connection.connected && signInChoices(connection).methods.isNotEmpty()) {
             return ProviderStatus(named(connection, "Not signed in"), Attention.SignIn)
         }
     }
@@ -169,3 +185,5 @@ private const val FAILED = "failed"
 private const val LOADED = "loaded"
 private const val INSTALLED = "installed"
 private const val BUNDLED = "bundled"
+private const val OAUTH = "oauth"
+private const val API_KEY = "api_key"
