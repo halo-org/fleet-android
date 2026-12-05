@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -178,17 +179,15 @@ private fun ExpandableRow(
     opened: Boolean,
     shapes: ListItemShapes,
     onToggle: (RoleRow) -> Unit,
-    trailing: String?,
     supporting: (@Composable () -> Unit)?,
     details: @Composable () -> Unit,
     headline: @Composable () -> Unit,
 ) {
     val state = stringResource(if (opened) R.string.row_expanded else R.string.row_collapsed)
-    val trailingContent: @Composable () -> Unit = {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            trailing?.let { Text(it, style = MaterialTheme.typography.labelMedium) }
-            if (row.opens) Chevron(opened)
-        }
+    val trailingContent: (@Composable () -> Unit)? = if (row.opens) {
+        { Chevron(opened) }
+    } else {
+        null
     }
     val colors = ListItemDefaults.segmentedColors(containerColor = Color.Transparent)
     Surface(shape = shapes.shape, color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
@@ -237,13 +236,29 @@ private fun SelectionRowView(
         opened,
         shapes,
         onToggle,
-        trailing = count,
         supporting = null,
         details = { SelectionDetails(row, lookup, asked) },
     ) {
-        Text(row.name, fontFamily = FontFamily.Monospace)
+        // The count goes under the name when both do not fit on one line.
+        FlowRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                breakableName(row.name),
+                fontFamily = FontFamily.Monospace,
+                modifier = Modifier
+                    .padding(end = 8.dp)
+                    .semantics { contentDescription = row.name },
+            )
+            count?.let { Text(it, style = MaterialTheme.typography.labelMedium) }
+        }
     }
 }
+
+/** A name such as provider:model that may wrap after its separators rather than within a word. */
+private fun breakableName(name: String) = name.replace(Regex("(?<=[:/])(?=.)"), "\u200B")
 
 /**
  * What a tool's or toolkit's provider says of it, then the names it goes
@@ -316,7 +331,6 @@ private fun ParameterRowView(row: ParameterRow, opened: Boolean, shapes: ListIte
         opened,
         shapes,
         onToggle,
-        trailing = null,
         supporting = {
             Text(
                 buildAnnotatedString {
