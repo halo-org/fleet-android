@@ -9,7 +9,7 @@ import org.halo.fleet.sync.Event
 import org.halo.fleet.sync.EventPayload
 import org.halo.fleet.ui.conversation.imageIds
 
-/** What a section of an open row is about. */
+/** What a section of a row's details is about. */
 enum class SectionKind { Arguments, ArgumentsGenerating, Result, Error, StructuredOutput, Content }
 
 /** Fixed wording in place of content. */
@@ -36,7 +36,7 @@ sealed interface SectionBody {
 }
 
 /**
- * A section of an open row. [copy] is the full content to copy, made only
+ * A section of a row's details. [copy] is the full content to copy, made only
  * when it is copied, or null when there is nothing to copy.
  */
 @Immutable
@@ -49,7 +49,7 @@ class DetailSection(
     val copy: Lazy<String>? = copy?.let(::lazy)
 }
 
-/** The sections of an open row, as Fleet Web's trace-render.js builds them. */
+/** The sections of a row's details, as Fleet Web's trace-render.js builds them. */
 fun detailSections(row: TraceRow): List<DetailSection> {
     val call = row.call
     if (row.kind == TraceKind.Tool && call != null) {

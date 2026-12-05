@@ -59,8 +59,11 @@ class TraceState {
     var empty: Boolean by mutableStateOf(false)
         internal set
 
-    /** Keys of open rows. They stay open through updates, switching views and leaving the agent. */
-    var expanded: Set<String> by mutableStateOf(emptySet())
+    /**
+     * The key of the row whose details are open. It stays selected through
+     * updates, switching views and leaving the agent, and goes when its row does.
+     */
+    var selected: String? by mutableStateOf(null)
         internal set
 
     /** The last read of the agent's children failed. */
@@ -88,6 +91,24 @@ class RenderedTrace(
     val running: List<BackgroundCall>,
     val empty: Boolean,
 )
+
+/**
+ * The row selected once Trace shows [rendered] in place of [rows] and
+ * [live]. A committed row takes over the selection of the preview row it
+ * replaces, and a row that showed and is gone takes the selection with it.
+ * A row that has not shown yet, such as a call still being found, stays
+ * selected.
+ */
+fun keepSelected(selected: String?, rows: List<TraceRow>, live: List<TraceRow>, rendered: RenderedTrace): String? {
+    selected ?: return null
+    rendered.rows.firstOrNull { it.previewKey == selected }?.let { return it.key }
+    val shown = rows.any { it.key == selected } || live.any { it.key == selected }
+    val present = rendered.rows.any { it.key == selected } || rendered.live.any { it.key == selected }
+    return if (shown && !present) null else selected
+}
+
+/** The row with [key] among history and the response in progress. */
+fun TraceState.row(key: String): TraceRow? = rows.find { it.key == key } ?: live.find { it.key == key }
 
 /**
  * Builds Trace from conversation snapshots, rebuilding history rows only when

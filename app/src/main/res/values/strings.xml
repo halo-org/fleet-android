@@ -214,10 +214,8 @@
         <item quantity="other">%1$d agents</item>
     </plurals>
     <string name="trace_agents_created_by_call">Agents created by this call</string>
-    <string name="trace_expand">Show details</string>
-    <string name="trace_collapse">Hide details</string>
-    <string name="trace_expanded">Expanded</string>
-    <string name="trace_collapsed">Collapsed</string>
+    <string name="trace_show_details">Show details</string>
+    <string name="trace_close_details">Close details</string>
     <string name="trace_arguments">Arguments</string>
     <string name="trace_arguments_generating">Arguments · generating</string>
     <string name="trace_arguments_not_loaded">Not in the loaded history. Load earlier messages to see them.</string>

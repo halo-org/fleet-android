@@ -18,6 +18,8 @@ import androidx.compose.runtime.saveable.rememberSerializable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -68,6 +70,7 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import org.halo.fleet.AppContainer
 import org.halo.fleet.ui.settings.SettingsRoute
+import org.halo.fleet.ui.trace.TraceBesideDetails
 import kotlinx.serialization.json.JsonObject
 
 /** The signed-in app. It follows Fleet while it is in the foreground. */
@@ -286,6 +289,14 @@ fun AgentNavigation(
     /** Hides or shows the list beside the open screen, on windows wide enough for both. */
     onToggleList: (() -> Unit)? = null,
 ) {
+    // Where the list leaves too little room beside it for Trace and a row's details, it steps aside while they show.
+    var besideDetails by remember { mutableStateOf<BesideDetails?>(null) }
+    val directive = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo())
+    val windowWidth = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
+    val listMakesRoom = !listHidden && directive.maxHorizontalPartitions > 1 &&
+        windowWidth - directive.defaultPanePreferredWidth - directive.horizontalPartitionSpacerSize < TraceBesideDetails
+    val steppedAside = listMakesRoom && besideDetails != null && backStack.lastOrNull() is Destination.Agent
+    val hidden = listHidden || steppedAside
     val onShowList = onToggleList?.takeIf { listHidden }
     val content = remember(list, section, roleTitles, heldStall) { agentListContent(list, section, roleTitles, heldStall) }
     val pill = connectionPill(connection, listLive = list.status == SubscriptionStatus.Live)
@@ -302,7 +313,7 @@ fun AgentNavigation(
                 .onFocusChanged { appFocused = it.hasFocus },
             onBack = { backStack.removeLastOrNull() },
             entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator(), rememberViewModelStoreNavEntryDecorator()),
-            sceneStrategies = listOf(listDetailStrategy(listHidden)),
+            sceneStrategies = listOf(listDetailStrategy(hidden)),
             entryProvider = entryProvider {
                 entry<Destination.AgentList>(metadata = ListDetailSceneStrategy.listPane()) {
                     AgentListPane(
@@ -322,7 +333,7 @@ fun AgentNavigation(
                     )
                 }
                 entry<Destination.Agent>(metadata = ListDetailSceneStrategy.detailPane()) { key ->
-                    val listShowing = LocalListDetailSceneScope.current != null && !listHidden
+                    val listShowing = LocalListDetailSceneScope.current != null && !hidden
                     val chrome = DetailChrome(
                         listShowing = listShowing,
                         stalled = content.stalled,
@@ -333,9 +344,14 @@ fun AgentNavigation(
                         onRetryConnection = onRetryConnection,
                         onOpenSubagent = { id -> backStack.add(Destination.Agent(id)) },
                         onOpenRole = { backStack.add(Destination.Role(it)) },
-                        onShowList = onShowList,
+                        // Where the list stepped aside for details, bringing it back closes them.
+                        onShowList = onShowList ?: besideDetails?.takeIf { steppedAside }?.close,
+                        listMakesRoom = listMakesRoom && LocalListDetailSceneScope.current != null,
+                        onDetailsBeside = { details, open ->
+                            if (open) besideDetails = details else if (besideDetails === details) besideDetails = null
+                        },
                         onOpenParent = { parent ->
-                            // Back to the parent where it is below, which keeps its open rows and place.
+                            // Back to the parent where it is below, which keeps its selected row and place.
                             val below = backStack.getOrNull(backStack.lastIndex - 1)
                             if (below is Destination.Agent && below.id == parent.id) {
                                 backStack.removeLastOrNull()
@@ -350,7 +366,7 @@ fun AgentNavigation(
                 entry<Destination.NewAgent>(metadata = ListDetailSceneStrategy.detailPane()) {
                     DetailScreen(
                         title = stringResource(R.string.new_agent),
-                        listShowing = LocalListDetailSceneScope.current != null && !listHidden,
+                        listShowing = LocalListDetailSceneScope.current != null && !hidden,
                         stalled = content.stalled,
                         connection = pill,
                         live = live,

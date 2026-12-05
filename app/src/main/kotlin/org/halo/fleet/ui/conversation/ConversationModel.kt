@@ -53,8 +53,8 @@ import org.halo.fleet.ui.actions.AgentRead
 import org.halo.fleet.sync.compareDecimal
 import org.halo.fleet.sync.minimumDecimal
 import org.halo.fleet.ui.trace.TraceRenderer
-import org.halo.fleet.ui.trace.TraceRow
 import org.halo.fleet.ui.trace.TraceState
+import org.halo.fleet.ui.trace.keepSelected
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
@@ -148,12 +148,12 @@ class ConversationModel(
 
     init {
         trace.showing = saved?.trace == true
-        trace.expanded = saved?.expanded.orEmpty()
+        trace.selected = saved?.selected
         if (trace.showing) trace.restore = saved
-        // Opened at a call, Trace shows it open, unless the reader is coming back to it.
-        if (call != null && !(saved?.trace == true && "tool:$call" in saved.expanded)) {
+        // Opened at a call, Trace shows its details, unless the reader is coming back to them.
+        if (call != null && !(saved?.trace == true && saved.selected == "tool:$call")) {
             trace.showing = true
-            trace.expanded += "tool:$call"
+            trace.selected = "tool:$call"
             trace.restore = ReadingPosition(end = false, key = "tool:$call", focusRow = true)
         }
         viewModelScope.launch {
@@ -248,7 +248,7 @@ class ConversationModel(
 
     private fun remember(position: ReadingPosition): ReadingPosition {
         if (revision == null || chat.load == LoadState.Deleted) return position
-        val saved = position.copy(oldest = if (hasOlder) oldest else "0", trace = trace.showing, expanded = trace.expanded)
+        val saved = position.copy(oldest = if (hasOlder) oldest else "0", trace = trace.showing, selected = trace.selected)
         positions[agent] = saved
         // The screen may come back without the model going, as after rotation.
         return saved
@@ -276,15 +276,19 @@ class ConversationModel(
         moved = true
     }
 
-    /** Opens or closes a Trace row. */
-    fun toggleRow(key: String) {
-        trace.expanded = if (key in trace.expanded) trace.expanded - key else trace.expanded + key
+    /** Opens the details of the Trace row [key], in place of any that were open. */
+    fun selectRow(key: String) {
+        trace.selected = key
     }
 
-    /** Opens a call's row and brings it into view, loading earlier history until the call is found. */
+    /** Closes the open row's details. */
+    fun closeDetails() {
+        trace.selected = null
+    }
+
+    /** Opens a call's details and brings its row into view, loading earlier history until the call is found. */
     fun showCall(call: String) {
         val key = "tool:$call"
-        trace.expanded += key
         findingCall?.cancel()
         findingCall = viewModelScope.launch {
             while (!conversation.hasToolCall(call) && hasOlder && revision != null) {
@@ -292,7 +296,10 @@ class ConversationModel(
                 loadingOlder?.join()
                 if (chat.older == OlderHistory.Failed) return@launch
             }
-            if (conversation.hasToolCall(call)) trace.reveal = key
+            if (conversation.hasToolCall(call)) {
+                trace.selected = key
+                trace.reveal = key
+            }
         }
     }
 
@@ -530,13 +537,13 @@ class ConversationModel(
                 .flowOn(decoding)
                 .conflate()
                 .collect { rendered ->
+                    trace.selected = keepSelected(trace.selected, trace.rows, trace.live, rendered)
                     trace.rows = rendered.rows
                     trace.live = rendered.live
                     trace.pending = rendered.pending
                     trace.indicator = rendered.indicator
                     trace.running = rendered.running
                     trace.empty = rendered.empty
-                    trace.expanded = handOver(trace.expanded, rendered.rows)
                 }
         }
     }
@@ -643,15 +650,6 @@ class ConversationModel(
         var found: String? = null
     }
 
-    /** A committed row takes over the open state of the preview row it replaces. */
-    private fun handOver(expanded: Set<String>, rows: List<TraceRow>): Set<String> {
-        var open = expanded
-        for (row in rows) {
-            val preview = row.previewKey ?: continue
-            if (preview in open) open = open - preview + row.key
-        }
-        return open
-    }
 
     /**
      * Keeps this agent's metadata known, and reads its parent once for each

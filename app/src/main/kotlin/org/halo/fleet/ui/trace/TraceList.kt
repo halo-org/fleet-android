@@ -74,10 +74,8 @@ import org.halo.fleet.ui.itemMotion
 import org.halo.fleet.sync.agentTitle
 import org.halo.fleet.sync.compareDecimal
 import org.halo.fleet.sync.roleTitle
-import org.halo.fleet.ui.conversation.BlobImages
 import org.halo.fleet.ui.conversation.ChatScroll
 import org.halo.fleet.ui.conversation.ListInsets
-import org.halo.fleet.ui.conversation.ImageViewer
 import org.halo.fleet.ui.conversation.OlderHistory
 import org.halo.fleet.ui.conversation.OlderHistoryStatus
 import org.halo.fleet.ui.conversation.ReadingPosition
@@ -89,20 +87,19 @@ import org.halo.fleet.ui.LocalHeaderFocus
  * An agent's conversation as Trace: a compact timeline of its events, the
  * response in progress, steering messages not yet taken in, what the agent
  * is doing, and the async calls still running. It follows new content like
- * the chat, and opening a row stops following. Each new count from
- * [latestRequests], such as after sending, glides to the end. Rows are
- * keyed and keep their arguments while unchanged, so a live update
- * recomposes only the rows it changes. [rowContent] draws each row, and is
- * only replaced by tests.
+ * the chat, and selecting a row, which opens its details, stops following.
+ * Each new count from [latestRequests], such as after sending, glides to
+ * the end. Rows are keyed and keep their arguments while unchanged, so a
+ * live update recomposes only the rows it changes. [rowContent] draws each
+ * row, and is only replaced by tests.
  */
 @Composable
 fun TraceList(
     trace: TraceState,
     older: OlderHistory,
     latestRequests: () -> Int,
-    images: BlobImages,
     roleTitles: Map<String, String>,
-    onToggleRow: (String) -> Unit,
+    onSelectRow: (String) -> Unit,
     onOpenAgent: (String) -> Unit,
     onShowCall: (String) -> Unit,
     onRevealed: (String) -> Unit,
@@ -111,17 +108,8 @@ fun TraceList(
     onLeave: (ReadingPosition) -> Unit,
     modifier: Modifier = Modifier,
     // It captures nothing: a composable lambda that did would recompose every row whenever Trace does.
-    rowContent: @Composable (
-        row: TraceRow,
-        expanded: Boolean,
-        images: BlobImages,
-        roleTitles: Map<String, String>,
-        onToggle: (String) -> Unit,
-        onOpenAgent: (String) -> Unit,
-        onOpenImage: (String) -> Unit,
-        onRawEvents: (TraceRow) -> Unit,
-    ) -> Unit = { row, expanded, images, roleTitles, onToggle, onOpenAgent, onOpenImage, onRawEvents ->
-        TraceRowView(row, expanded, images, roleTitles, onToggle, onOpenAgent, onOpenImage, onRawEvents)
+    rowContent: @Composable (row: TraceRow, selected: Boolean, onSelect: (String) -> Unit) -> Unit = { row, selected, onSelect ->
+        TraceRowView(row, selected, onSelect)
     },
 ) {
     val list = rememberLazyListState()
@@ -131,8 +119,6 @@ fun TraceList(
         with(density) { ChatScroll(list, scope, margin = 16.dp.toPx(), latestDistance = 80.dp.toPx()) { null } }
     }
     var positioned by remember { mutableStateOf(false) }
-    var viewing by remember { mutableStateOf<String?>(null) }
-    var raw by remember { mutableStateOf<TraceRow?>(null) }
     val focus = remember { TraceFocus(scope) }
     val header = LocalHeaderFocus.current
     val currentLoadOlder by rememberUpdatedState(onLoadOlder)
@@ -143,12 +129,12 @@ fun TraceList(
     val pending = trace.pending
     val indicator = trace.indicator
     val running = trace.running
-    val expanded = trace.expanded
-    val toggle: (String) -> Unit = remember(scroll, onToggleRow) {
+    val selected = trace.selected
+    val select: (String) -> Unit = remember(scroll, onSelectRow) {
         { key ->
-            // Opening a row is reading, so new activity stops pulling the view to the end.
-            if (key !in trace.expanded) scroll.stopFollowing()
-            onToggleRow(key)
+            // Opening a row's details is reading, so new activity stops pulling the view to the end.
+            scroll.stopFollowing()
+            onSelectRow(key)
         }
     }
 
@@ -189,7 +175,6 @@ fun TraceList(
                 val (key, index) = found ?: return@collect
                 if (index >= 0 && positioned) {
                     scroll.place(index, 0)
-                    focus.target = TraceTarget.Row(key)
                     currentRevealed(key)
                 }
             }
@@ -208,8 +193,15 @@ fun TraceList(
             if (positioned) currentLeave(scroll.readingPosition().copy(focusAgent = link?.agent, focusRunning = link?.running == true))
         }
     }
+    // Closing a row's details gives focus back to the row.
+    var lastSelected by remember { mutableStateOf(selected) }
+    LaunchedEffect(selected) {
+        val closed = lastSelected.takeIf { selected == null }
+        lastSelected = selected
+        if (closed != null) focus.target = TraceTarget.Row(closed)
+    }
     LaunchedEffect(focus.target) {
-        // A target that is not laid out soon, such as a link in a closed row, does not take focus later.
+        // A target that is not laid out soon, such as a row that went, does not take focus later.
         if (focus.target == null) return@LaunchedEffect
         repeat(TARGET_FRAMES) { withFrameNanos {} }
         focus.target = null
@@ -243,13 +235,12 @@ fun TraceList(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 items(rows, key = { it.key }, contentType = { it.kind }) { row ->
-                    rowContent(row, row.key in expanded, images, roleTitles, toggle, onOpenAgent, { viewing = it }, { raw = it })
+                    rowContent(row, row.key == selected, select)
                 }
                 items(live, key = { it.key }, contentType = { it.kind }) { row ->
-                    rowContent(row, row.key in expanded, images, roleTitles, toggle, onOpenAgent, { viewing = it }, { raw = it })
+                    rowContent(row, row.key == selected, select)
                 }
-                // Rows stand in for one another as they stream and commit, and open in place,
-                // so only what is added around them fades.
+                // Rows stand in for one another as they stream and commit, so only what is added around them fades.
                 items(pending, key = { it.key }, contentType = { PENDING }) { line -> PendingLineView(line, Modifier.itemMotion(this, move = false)) }
                 if (indicator != null) {
                     item(key = INDICATOR, contentType = INDICATOR) { IndicatorLine(indicator, Modifier.itemMotion(this, move = false, fadeOut = false)) }
@@ -303,8 +294,6 @@ fun TraceList(
             }
         }
     }
-    viewing?.let { ImageViewer(it, images, onClose = { viewing = null }) }
-    raw?.let { row -> RawEventsDialog(row.rawEvents(), onClose = { raw = null }) }
 }
 
 /** Where the reader was: its own row, or the first row from its event on. */

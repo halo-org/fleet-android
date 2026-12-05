@@ -87,6 +87,7 @@ import org.halo.fleet.ui.conversation.ReadingWidth
 import org.halo.fleet.ui.conversation.reporting
 import org.halo.fleet.ui.trace.TraceList
 import org.halo.fleet.ui.trace.TraceState
+import org.halo.fleet.ui.trace.WithTraceDetails
 
 /** What a screen beside or over the agent list shows around its content, and where it can go. */
 @Stable
@@ -109,7 +110,14 @@ class DetailChrome(
     val onOpenRole: (name: String) -> Unit = {},
     /** Shows the agent list again where it was hidden on a wide window, or null. */
     val onShowList: (() -> Unit)? = null,
+    /** The list shows beside the screen, and steps aside while Trace details show beside it. */
+    val listMakesRoom: Boolean = false,
+    /** Hears when Trace details start or stop showing beside the screen. */
+    val onDetailsBeside: (BesideDetails, open: Boolean) -> Unit = { _, _ -> },
 )
+
+/** Trace details showing beside an agent's screen, which [close] closes. */
+class BesideDetails(val close: () -> Unit)
 
 /**
  * An open agent. Its conversation follows Fleet while the activity is
@@ -177,87 +185,97 @@ fun AgentScreen(
         }
     }
     val clock = LocalClock.current
-    AgentScreenContent(
-        chat = chat,
+    val beside = remember(model) { BesideDetails(model::closeDetails) }
+    WithTraceDetails(
         trace = trace,
-        agentId = agent.id,
-        agents = agents,
+        images = signedIn.images,
         roleTitles = roleTitles,
-        chrome = chrome,
-        onShowTrace = model::showTrace,
-        knownAgents = knownAgents,
-        menu = menu,
-        menuEnabled = !actions.writing,
-        onMenuAction = { action ->
-            actions.perform(action, agent.id, agents[agent.id], chat.metadata, { composer.stopBackground(agent.id) }, clock)
-        },
+        onOpenAgent = chrome.onOpenSubagent,
+        onClose = model::closeDetails,
+        listMakesRoom = chrome.listMakesRoom,
+        onBeside = { chrome.onDetailsBeside(beside, it) },
     ) {
-        ActionDialogs(
-            actions = actions,
+        AgentScreenContent(
+            chat = chat,
+            trace = trace,
+            agentId = agent.id,
             agents = agents,
             roleTitles = roleTitles,
-            agent = agent.id,
-            working = chat.working,
-            onSnooze = { until -> agents[agent.id]?.let { actions.snoozeUntil(it, until, clock.millis()) } },
-        )
-        val stallFocus = rememberStallFocus(chat)
-        val role = newestMetadata(agents[agent.id], chat.metadata)?.role?.ifEmpty { null }
-        val subagent = isSubagent(agents, chat, agent.id)
-        // Subagents take no messages, so their role stands in the composer's place. A deleted agent has neither. Both stay in Trace.
-        WithComposer(
-            showComposer = chat.load != LoadState.Deleted && (!subagent || role != null),
-            notice = chat.stall?.takeIf { it.notice != null }?.let { stall ->
-                { StallNoticeBar(stall, model::retryStall, stallFocus.modifier, stallFocus.retry) }
-            },
-            composer = {
-                if (subagent) {
-                    role?.let { SubagentRole(roleTitles.roleTitle(it)) { chrome.onOpenRole(it) } }
-                } else {
-                    AgentComposer(
-                        composer = signedIn.composer,
-                        agent = agent.id,
-                        chat = chat,
-                        known = chat.metadata != null || agents[agent.id] != null,
-                        role = role?.let(roleTitles::roleTitle),
-                        images = signedIn.images,
-                        onOpenRole = role?.let { { chrome.onOpenRole(it) } },
-                    )
-                }
+            chrome = chrome,
+            onShowTrace = model::showTrace,
+            knownAgents = knownAgents,
+            menu = menu,
+            menuEnabled = !actions.writing,
+            onMenuAction = { action ->
+                actions.perform(action, agent.id, agents[agent.id], chat.metadata, { composer.stopBackground(agent.id) }, clock)
             },
         ) {
-            // Focus that moves the view, as keys do, is the reader moving too.
-            val bringIntoView = LocalBringIntoViewSpec.current
-            val focusScrolling = remember(bringIntoView, model) { bringIntoView.reporting(model::readerMoved) }
-            CompositionLocalProvider(LocalBringIntoViewSpec provides focusScrolling) {
-                ConversationBody(
-                    chat = chat,
-                    images = signedIn.images,
-                    connectionDown = chrome.connectionDown,
-                    onRetry = model::reload,
-                    onLoadOlder = model::loadOlder,
-                    onLeave = model::leave,
-                    modifier = Modifier.nestedScroll(readerScrolling),
-                    trace = if (!trace.showing) {
-                        null
+            ActionDialogs(
+                actions = actions,
+                agents = agents,
+                roleTitles = roleTitles,
+                agent = agent.id,
+                working = chat.working,
+                onSnooze = { until -> agents[agent.id]?.let { actions.snoozeUntil(it, until, clock.millis()) } },
+            )
+            val stallFocus = rememberStallFocus(chat)
+            val role = newestMetadata(agents[agent.id], chat.metadata)?.role?.ifEmpty { null }
+            val subagent = isSubagent(agents, chat, agent.id)
+            // Subagents take no messages, so their role stands in the composer's place. A deleted agent has neither. Both stay in Trace.
+            WithComposer(
+                showComposer = chat.load != LoadState.Deleted && (!subagent || role != null),
+                notice = chat.stall?.takeIf { it.notice != null }?.let { stall ->
+                    { StallNoticeBar(stall, model::retryStall, stallFocus.modifier, stallFocus.retry) }
+                },
+                composer = {
+                    if (subagent) {
+                        role?.let { SubagentRole(roleTitles.roleTitle(it)) { chrome.onOpenRole(it) } }
                     } else {
-                        {
-                            TraceList(
-                                trace = trace,
-                                older = chat.older,
-                                latestRequests = { chat.latestRequests },
-                                images = signedIn.images,
-                                roleTitles = roleTitles,
-                                onToggleRow = model::toggleRow,
-                                onOpenAgent = chrome.onOpenSubagent,
-                                onShowCall = model::showCall,
-                                onRevealed = model::revealed,
-                                onRetryChildren = model::loadChildren,
-                                onLoadOlder = model::loadOlder,
-                                onLeave = model::leaveTrace,
-                            )
-                        }
-                    },
-                )
+                        AgentComposer(
+                            composer = signedIn.composer,
+                            agent = agent.id,
+                            chat = chat,
+                            known = chat.metadata != null || agents[agent.id] != null,
+                            role = role?.let(roleTitles::roleTitle),
+                            images = signedIn.images,
+                            onOpenRole = role?.let { { chrome.onOpenRole(it) } },
+                        )
+                    }
+                },
+            ) {
+                // Focus that moves the view, as keys do, is the reader moving too.
+                val bringIntoView = LocalBringIntoViewSpec.current
+                val focusScrolling = remember(bringIntoView, model) { bringIntoView.reporting(model::readerMoved) }
+                CompositionLocalProvider(LocalBringIntoViewSpec provides focusScrolling) {
+                    ConversationBody(
+                        chat = chat,
+                        images = signedIn.images,
+                        connectionDown = chrome.connectionDown,
+                        onRetry = model::reload,
+                        onLoadOlder = model::loadOlder,
+                        onLeave = model::leave,
+                        modifier = Modifier.nestedScroll(readerScrolling),
+                        trace = if (!trace.showing) {
+                            null
+                        } else {
+                            {
+                                TraceList(
+                                    trace = trace,
+                                    older = chat.older,
+                                    latestRequests = { chat.latestRequests },
+                                    roleTitles = roleTitles,
+                                    onSelectRow = model::selectRow,
+                                    onOpenAgent = chrome.onOpenSubagent,
+                                    onShowCall = model::showCall,
+                                    onRevealed = model::revealed,
+                                    onRetryChildren = model::loadChildren,
+                                    onLoadOlder = model::loadOlder,
+                                    onLeave = model::leaveTrace,
+                                )
+                            }
+                        },
+                    )
+                }
             }
         }
     }
