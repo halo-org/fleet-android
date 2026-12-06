@@ -139,6 +139,10 @@ class ActionsScreenshotTest(private val appearance: Appearance) {
     @Test
     fun menuPinned() = captureMenu("status_menu_pinned", PINNED, only = PINNED_APPEARANCES)
 
+    /** The menu partway through turning to the snooze choices, its groups whole. */
+    @Test
+    fun menuSnoozeTurning() = captureMenu("status_menu_snooze_turning", SampleAgents.READY, snooze = true, only = setOf(Appearance.PhoneLight), turning = true)
+
     /** **Snooze** turns the menu to its choices in place. */
     @Test
     fun menuSnoozeChoices() = captureMenu("status_menu_snooze", SampleAgents.READY, snooze = true)
@@ -213,6 +217,7 @@ class ActionsScreenshotTest(private val appearance: Appearance) {
         background: Boolean = false,
         snooze: Boolean = false,
         only: Set<Appearance> = MENU_APPEARANCES,
+        turning: Boolean = false,
     ) {
         assumeTrue(appearance in only)
         val open = {
@@ -223,7 +228,7 @@ class ActionsScreenshotTest(private val appearance: Appearance) {
                 compose.onNodeWithText("Snooze").performClick()
             }
         }
-        captureScreen(screen, before = open) { Agent(id, background = background) }
+        captureScreen(screen, before = open, turning = turning) { Agent(id, background = background) }
     }
 
     @Composable
@@ -314,7 +319,7 @@ class ActionsScreenshotTest(private val appearance: Appearance) {
      * two seconds on the test's own clock, running [before] once content is
      * set.
      */
-    private fun captureScreen(screen: String, before: () -> Unit = {}, content: @Composable () -> Unit) {
+    private fun captureScreen(screen: String, before: () -> Unit = {}, turning: Boolean = false, content: @Composable () -> Unit) {
         val application = RuntimeEnvironment.getApplication()
         shadowOf(application.packageManager).addActivityIfNotPresent(ComponentName(application, ComponentActivity::class.java))
         compose.mainClock.autoAdvance = false
@@ -323,9 +328,14 @@ class ActionsScreenshotTest(private val appearance: Appearance) {
             compose.mainClock.advanceTimeBy(SETTLE_MILLIS)
             before()
             ShadowLooper.idleMainLooper()
-            compose.mainClock.advanceTimeBy(SETTLE_MILLIS)
-            ShadowLooper.idleMainLooper()
-            compose.mainClock.advanceTimeBy(SETTLE_MILLIS)
+            if (turning) {
+                // Partway through the page turn, where clipping would cut into the groups.
+                compose.mainClock.advanceTimeBy(TURNING_MILLIS)
+            } else {
+                compose.mainClock.advanceTimeBy(SETTLE_MILLIS)
+                ShadowLooper.idleMainLooper()
+                compose.mainClock.advanceTimeBy(SETTLE_MILLIS)
+            }
             captureScreenRoboImage("src/test/screenshots/${screen}_${appearance.fileSuffix}.png")
         }
     }
@@ -350,6 +360,7 @@ class ActionsScreenshotTest(private val appearance: Appearance) {
         private const val MINUTE = 60_000L
         private const val HOUR = 60 * MINUTE
         private const val SETTLE_MILLIS = 2_000L
+        private const val TURNING_MILLIS = 80L
         private val MENU_APPEARANCES = setOf(Appearance.PhoneLight, Appearance.PhoneDark, Appearance.TabletLight)
         private val PINNED_APPEARANCES = setOf(Appearance.PhoneLight, Appearance.PhoneDark, Appearance.PhoneWallpaper, Appearance.PhoneLargeFont)
         private const val PINNED = "100000000000000000000000000000000012"

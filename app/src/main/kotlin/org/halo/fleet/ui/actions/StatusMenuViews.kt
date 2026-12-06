@@ -2,11 +2,10 @@ package org.halo.fleet.ui.actions
 
 import android.text.format.DateFormat
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -257,11 +256,9 @@ internal fun MenuContent(menu: StatusMenu, focusFirst: Boolean, onClose: () -> U
                 true
             },
         transitionSpec = {
-            val sign = if (targetState == MenuPage.Snooze) 1 else -1
-            val ltr = if (forward == Key.DirectionRight) 1 else -1
-            val enter = fadeIn(motion.fastEffectsSpec()) + slideInHorizontally(motion.fastSpatialSpec()) { sign * ltr * it / SLIDE_FRACTION }
-            val exit = fadeOut(motion.fastEffectsSpec()) + slideOutHorizontally(motion.fastSpatialSpec()) { -sign * ltr * it / SLIDE_FRACTION }
-            (enter togetherWith exit).using(SizeTransform { _, _ -> motion.fastSpatialSpec() })
+            // The menu takes the new page's size at once and the page fades in: a slide, or the old page lingering,
+            // would spill past the menu's window while it resizes.
+            (fadeIn(motion.fastEffectsSpec()) togetherWith ExitTransition.None).using(SizeTransform(clip = false) { _, _ -> snap() })
         },
         label = "status menu page",
     ) { shownPage ->
@@ -396,7 +393,6 @@ fun snoozeTime(until: Long): String {
     }
 }
 
-private const val SLIDE_FRACTION = 4
 
 /** Lines the label up with the items' text. */
 private val GROUP_LABEL_PADDING = PaddingValues(horizontal = 16.dp)
