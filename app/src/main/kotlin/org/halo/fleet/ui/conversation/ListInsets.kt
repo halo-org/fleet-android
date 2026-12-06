@@ -41,6 +41,14 @@ class BottomOverlay {
 val LocalBottomOverlay = staticCompositionLocalOf<BottomOverlay?> { null }
 
 /**
+ * The [BottomOverlay] that content floats in, or null outside one. Content
+ * that animates its height moves the overlay's [BottomOverlay.height] by as
+ * much each frame, so lists below follow it in the same frame rather than
+ * after the overlay is measured.
+ */
+val LocalEnclosingOverlay = staticCompositionLocalOf<BottomOverlay?> { null }
+
+/**
  * What covers the bottom of a list that scrolls behind it: the keyboard and
  * navigation bar, less what something around it already keeps clear of,
  * and the [BottomOverlay] over it. Apply [modifier] to the list's container.

@@ -6,13 +6,14 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.content.MediaType
@@ -64,6 +65,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -77,6 +79,7 @@ import org.halo.fleet.R
 import org.halo.fleet.ui.RoleChip
 import org.halo.fleet.api.ImageLimits
 import org.halo.fleet.ui.conversation.BlobImages
+import org.halo.fleet.ui.conversation.LocalEnclosingOverlay
 import org.halo.fleet.ui.conversation.QueuedMessage
 
 /**
@@ -172,17 +175,18 @@ fun ComposerBar(
             border = if (dropping) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
             modifier = Modifier
                 .fillMaxWidth()
-                .contentReceiver(receiver)
-                .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()),
+                .contentReceiver(receiver),
         ) {
             Column {
-                // The row fades as the composer's size follows it, and keeps its last tiles while it goes.
+                // The row keeps its last tiles while it goes.
                 var tiles by remember { mutableStateOf(draft.images) }
                 if (draft.images.isNotEmpty()) tiles = draft.images
                 AnimatedVisibility(
                     visible = draft.images.isNotEmpty(),
-                    enter = fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
-                    exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
+                    enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec(), expandFrom = Alignment.Bottom) +
+                        fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
+                    exit = shrinkVertically(MaterialTheme.motionScheme.defaultSpatialSpec(), shrinkTowards = Alignment.Bottom) +
+                        fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
                 ) {
                     AttachmentTiles(
                         tiles,
@@ -194,12 +198,17 @@ fun ComposerBar(
                     )
                 }
                 // The field alone gives way when room is short, after the images and actions have theirs.
+                // It eases to its new height a line at a time as text comes and goes, and more slowly over larger changes.
                 val lineHeight = MaterialTheme.typography.bodyLarge.lineHeight
+                val motion = MaterialTheme.motionScheme
+                val overlay = LocalEnclosingOverlay.current
+                val step = with(LocalDensity.current) { lineHeight.toPx() } * 1.5f
                 TextField(
                     state = draft.text,
                     modifier = Modifier
                         .weight(1f, fill = false)
                         .yielding(lineHeight)
+                        .easedHeight(near = motion.fastSpatialSpec(), far = motion.defaultSpatialSpec(), step = step, overlay = overlay)
                         .fillMaxWidth()
                         .focusRequester(focusRequester)
                         .onFocusChanged { focused = it.isFocused }

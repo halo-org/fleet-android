@@ -86,6 +86,7 @@ import org.halo.fleet.ui.connection.ConnectionPillState
 import org.halo.fleet.ui.conversation.BottomOverlay
 import org.halo.fleet.ui.conversation.ChatState
 import org.halo.fleet.ui.conversation.LocalBottomOverlay
+import org.halo.fleet.ui.conversation.LocalEnclosingOverlay
 import org.halo.fleet.ui.conversation.ConversationBody
 import org.halo.fleet.ui.conversation.ConversationModel
 import org.halo.fleet.ui.conversation.LoadState
@@ -371,7 +372,7 @@ fun WithComposer(
                         ) {
                             shown?.invoke()
                         }
-                        if (showComposer) composer()
+                        if (showComposer) CompositionLocalProvider(LocalEnclosingOverlay provides overlay, content = composer)
                     }
                 }
             }
