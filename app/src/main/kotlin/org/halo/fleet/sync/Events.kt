@@ -48,6 +48,7 @@ data class Event(
                 EventPayload.INPUT -> EventPayload.Input.serializer()
                 EventPayload.MODEL_RESPONSE -> EventPayload.ModelResponse.serializer()
                 EventPayload.TOOL_RESULT -> EventPayload.ToolResult.serializer()
+                EventPayload.TOOL_CALL_DETACHED -> EventPayload.ToolCallDetached.serializer()
                 EventPayload.COMPACTION -> EventPayload.Compaction.serializer()
                 EventPayload.TURN_END -> EventPayload.TurnEnd.serializer()
                 else -> return EventPayload.Unknown(type)
@@ -94,6 +95,18 @@ sealed interface EventPayload {
         override val type: String get() = TOOL_RESULT
     }
 
+    /**
+     * A blocking call went on in the background, giving the model [output]
+     * for now. Its result arrives later as a `tool_result` with the same [callId].
+     */
+    @Serializable
+    data class ToolCallDetached(
+        @SerialName("call_id") val callId: String = "",
+        val output: ToolOutput = ToolOutput(),
+    ) : EventPayload {
+        override val type: String get() = TOOL_CALL_DETACHED
+    }
+
     /** The model's context was compacted through [lastEvent]. */
     @Serializable
     data class Compaction(
@@ -118,6 +131,7 @@ sealed interface EventPayload {
         const val INPUT = "input"
         const val MODEL_RESPONSE = "model_response"
         const val TOOL_RESULT = "tool_result"
+        const val TOOL_CALL_DETACHED = "tool_call_detached"
         const val COMPACTION = "compaction"
         const val TURN_END = "turn_end"
     }

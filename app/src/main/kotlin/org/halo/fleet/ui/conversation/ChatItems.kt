@@ -193,6 +193,8 @@ fun chatItem(event: Event): ChatItem? {
             agentReply(key, texts, copyText = texts.joinToString("\n\n"))
         }
         is EventPayload.ToolResult -> imageIds(payload.output.content).takeIf { it.isNotEmpty() }?.let { ChatItem.ToolImages(key, it) }
+        // The interim output is for the model. Trace shows it with its call.
+        is EventPayload.ToolCallDetached -> null
         is EventPayload.Compaction -> ChatItem.Marker(key, MarkerKind.Compacted)
         is EventPayload.TurnEnd -> if (payload.reason == INTERRUPTED) ChatItem.Marker(key, MarkerKind.Interrupted) else null
         else -> null

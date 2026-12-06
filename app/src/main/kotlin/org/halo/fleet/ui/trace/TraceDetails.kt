@@ -281,7 +281,8 @@ private fun RowDetails(
                 AgentLinks(row.children, roleTitles, onOpenAgent)
             }
         }
-        for (section in sections) Section(row, section, images, onOpenImage)
+        // Keyed by what they hold, so output arriving before a section keeps that section's state.
+        for (section in sections) key(section.kind.slot) { Section(row, section, images, onOpenImage) }
         Footer(row, onRawEvents)
     }
 }
@@ -291,6 +292,14 @@ private fun Section(row: TraceRow, section: DetailSection, images: BlobImages, o
     val label = when (section.kind) {
         SectionKind.Arguments -> stringResource(R.string.trace_arguments)
         SectionKind.ArgumentsGenerating -> stringResource(R.string.trace_arguments_generating)
+        SectionKind.Detached -> stringResource(R.string.trace_detached)
+        SectionKind.DetachedError -> stringResource(R.string.trace_detached_error)
+        SectionKind.DetachedStructuredOutput ->
+            if ((row.detach?.payload as? EventPayload.ToolCallDetached)?.output?.isError == true) {
+                stringResource(R.string.trace_detached_error_structured_output)
+            } else {
+                stringResource(R.string.trace_detached_structured_output)
+            }
         SectionKind.Result -> stringResource(R.string.trace_result)
         SectionKind.Error -> stringResource(R.string.trace_error)
         SectionKind.StructuredOutput -> stringResource(R.string.trace_structured_output)
@@ -302,6 +311,8 @@ private fun Section(row: TraceRow, section: DetailSection, images: BlobImages, o
             section.copy?.let { text ->
                 val copy = when (section.kind) {
                     SectionKind.Arguments, SectionKind.ArgumentsGenerating -> R.string.trace_copy_arguments
+                    SectionKind.Detached, SectionKind.DetachedError -> R.string.trace_copy_detached
+                    SectionKind.DetachedStructuredOutput -> R.string.trace_copy_detached_structured_output
                     SectionKind.Result, SectionKind.Error -> R.string.trace_copy_result
                     SectionKind.StructuredOutput -> R.string.trace_copy_structured_output
                     SectionKind.Content -> R.string.trace_copy_content
@@ -327,6 +338,14 @@ private fun Section(row: TraceRow, section: DetailSection, images: BlobImages, o
         }
     }
 }
+
+private val SectionKind.slot: SectionKind
+    get() = when (this) {
+        SectionKind.ArgumentsGenerating -> SectionKind.Arguments
+        SectionKind.DetachedError -> SectionKind.Detached
+        SectionKind.Error -> SectionKind.Result
+        else -> this
+    }
 
 @Composable
 private fun SectionLabel(text: String, modifier: Modifier = Modifier) {

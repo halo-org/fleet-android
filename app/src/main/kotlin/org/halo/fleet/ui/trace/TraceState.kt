@@ -142,8 +142,10 @@ class TraceRenderer {
         val tools = state.pendingToolCalls.filter { !it.isAsync }
         val working = activity.turn == Turn.ACTIVE || tools.isNotEmpty() || preview != null || activity.interruptPending
         val visible = (history.rows.asSequence() + live.asSequence()).any { row ->
+            val running = row.status == TraceStatus.Pending || row.status == TraceStatus.Stopping
+            // A detached call was made synchronous, but Fleet now reports it async.
             row.streaming || row.status == TraceStatus.Generating ||
-                ((row.status == TraceStatus.Pending || row.status == TraceStatus.Stopping) && row.call?.isAsync == false)
+                (running && row.call?.isAsync == false && state.pendingToolCalls.none { it.isAsync && it.id == row.call.id })
         }
         val indicator = when {
             !working || activity.isStalled -> null

@@ -129,6 +129,27 @@ class DecodingTest {
     }
 
     @Test
+    fun `reads a detached tool call and its compacted model input`() {
+        val (detach, compaction) = read<List<Event>>("detached-events.json")
+
+        val detached = detach.payload as EventPayload.ToolCallDetached
+        assertEquals("call_1", detached.callId)
+        assertEquals(
+            listOf(ContentBlock.Text("Running in the background as task 786f."), ContentBlock.Image("9")),
+            detached.output.content,
+        )
+        assertEquals("786f", (detached.output.structuredContent as kotlinx.serialization.json.JsonObject).string("task"))
+        assertFalse(detached.output.isError)
+
+        val compacted = compaction.payload as EventPayload.Compaction
+        assertEquals(EventPayload.TOOL_CALL_DETACHED, compacted.input[0].string("type"))
+        assertEquals(2, compacted.input.size)
+        val pending = compacted.pendingToolCalls.single()
+        assertEquals("call_1", pending.id)
+        assertTrue(pending.isAsync)
+    }
+
+    @Test
     fun `keeps what a newer server sends that this app does not know`() {
         val events: List<Event> = read("unknown-events.json")
         val (response, handoff, input, malformed, deleted) = events

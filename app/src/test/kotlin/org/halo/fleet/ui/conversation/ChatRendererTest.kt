@@ -109,6 +109,16 @@ class ChatRendererTest {
     }
 
     @Test
+    fun `a detached call shows nothing, not even its images`() {
+        val detach = payload("4") {
+            put("type", "tool_call_detached")
+            put("call_id", "c1")
+            putJsonObject("output") { putJsonArray("content") { add(text("Running in the background.")); add(image("7")) } }
+        }
+        assertNull(chatItem(detach))
+    }
+
+    @Test
     fun `compactions and interruptions are markers, and other turn ends show nothing`() {
         assertEquals(ChatItem.Marker("event:5", MarkerKind.Compacted), chatItem(event("5", "compaction")))
         val interrupted = payload("6") {

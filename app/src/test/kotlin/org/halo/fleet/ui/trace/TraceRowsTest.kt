@@ -185,6 +185,49 @@ class TraceRowsTest {
     }
 
     @Test
+    fun `detached calls run in the background with their interim output until their result`() {
+        val detach = detached("2", "a")
+        val events = listOf(response("1", call("a")), detach, response("3", text("Waiting")), end("4"))
+        val running = traceRows(events, listOf(pending("a", async = true)), activity = Activity(interruptPending = true))
+
+        assertEquals(listOf(TraceKind.Tool, TraceKind.Text, TraceKind.TurnEnd), running.map { it.kind })
+        assertEquals(TraceStatus.Pending, running[0].status)
+        assertSame(detach, running[0].detach)
+        assertNull(running[0].result)
+        assertEquals("a", backgroundCalls(events, listOf(pending("a", async = true))).single().id)
+
+        val done = result("5", "a")
+        val finished = traceRows(events + done)
+        assertEquals(running[0].key, finished[0].key)
+        assertEquals(TraceStatus.Complete, finished[0].status)
+        assertSame(detach, finished[0].detach)
+        assertSame(done, finished[0].result)
+        assertEquals(listOf("1", "2", "5"), finished[0].rawEvents().map { it.cursor })
+        assertEquals(running.size, finished.size)
+        assertTrue(backgroundCalls(events + done, listOf(pending("a", async = true))).isEmpty())
+    }
+
+    @Test
+    fun `a detach and result outside the loaded call share one row`() {
+        val detach = detached("2", "a")
+        val running = traceRows(listOf(detach), listOf(pending("a", async = true)))
+        val finished = traceRows(listOf(detach, result("3", "a")))
+
+        assertEquals(listOf("tool:a" to TraceStatus.Pending), running.map { it.key to it.status })
+        assertEquals(listOf("tool:a" to TraceStatus.Complete), finished.map { it.key to it.status })
+        assertEquals("2", finished.single().cursor)
+        // Fleet's record may still say synchronous; the row is not shown twice.
+        assertEquals(listOf("tool:a"), traceRows(listOf(detach), listOf(pending("a"))).map { it.key })
+    }
+
+    @Test
+    fun `only a call's first detach counts`() {
+        val first = detached("2", "a", text = "First")
+        val rows = traceRows(listOf(detached("3", "a", text = "Second"), response("1", call("a")), first), listOf(pending("a", async = true)))
+        assertSame(first, rows.single().detach)
+    }
+
+    @Test
     fun `background calls list running async calls oldest first, including unloaded ones`() {
         val events = listOf(
             response("5", call("b", obj("title" to "Review auth"), async = true), call("c", JsonObject(emptyMap()), async = true)),
@@ -520,6 +563,15 @@ fun result(cursor: String, callId: String, isError: Boolean = false, text: Strin
                 put("structured_content", JsonNull)
             },
         )
+    },
+)
+
+fun detached(cursor: String, callId: String, isError: Boolean = false, text: String = "Running in the background."): Event = event(
+    cursor,
+    buildJsonObject {
+        put("type", "tool_call_detached")
+        put("call_id", callId)
+        put("output", buildJsonObject { put("is_error", isError); put("content", JsonArray(listOf(text(text)))) })
     },
 )
 
