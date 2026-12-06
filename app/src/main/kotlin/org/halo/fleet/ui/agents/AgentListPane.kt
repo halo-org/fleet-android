@@ -1,12 +1,10 @@
 package org.halo.fleet.ui.agents
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,14 +15,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.ZeroCornerSize
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -54,8 +51,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -265,15 +260,20 @@ internal fun AgentLazyList(
         // Room below the last row for New agent.
         contentPadding = PaddingValues(top = LIST_TOP, bottom = bottom),
     ) {
-        itemsIndexed(content.pinned, key = { _, row -> row.id }, contentType = { _, _ -> AGENT }) { index, row ->
+        items(content.pinned, key = { it.id }, contentType = { AGENT }) { row ->
             val tracking = remember(row.id, returnTo) { rowModifier(row.id) }
-            val group = Modifier.background(MaterialTheme.colorScheme.surfaceContainer, pinnedShape(index, content.pinned.size))
-            RowWithMenu(row.id, rowMenu, menuState, Modifier.itemMotion(this).then(tracking).padding(horizontal = 8.dp).then(group)) { onLongClick ->
+            RowWithMenu(row.id, rowMenu, menuState, Modifier.itemMotion(this).then(tracking).padding(horizontal = 8.dp)) { onLongClick ->
                 rowContent(row, row.id == openAgent, { onOpenAgent(row.id) }, Modifier, onLongClick)
             }
         }
         if (content.pinned.isNotEmpty()) {
-            item(key = PINNED_GAP, contentType = PINNED_GAP) { Spacer(Modifier.itemMotion(this).height(12.dp)) }
+            // A quiet line under the pins, whose own mark is the pin beside their time; a tint would read as selected.
+            item(key = PINNED_GAP, contentType = PINNED_GAP) {
+                HorizontalDivider(
+                    Modifier.itemMotion(this).padding(horizontal = 24.dp, vertical = 8.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                )
+            }
         }
         items(content.agents, key = { it.id }, contentType = { AGENT }) { row ->
             val tracking = remember(row.id, returnTo) { rowModifier(row.id) }
@@ -316,23 +316,6 @@ internal fun AgentLazyList(
                 }
             }
         }
-    }
-}
-
-/**
- * The pinned row at [index] of [count] as a piece of one tonal group, each row
- * its own item so that rows still move in and out of it.
- */
-@Composable
-private fun pinnedShape(index: Int, count: Int): Shape {
-    val outer = MaterialTheme.shapes.extraLarge
-    val first = index == 0
-    val last = index == count - 1
-    return when {
-        first && last -> outer
-        first -> outer.copy(bottomStart = ZeroCornerSize, bottomEnd = ZeroCornerSize)
-        last -> outer.copy(topStart = ZeroCornerSize, topEnd = ZeroCornerSize)
-        else -> RectangleShape
     }
 }
 

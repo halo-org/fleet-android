@@ -131,7 +131,7 @@ Each item is a behavior of Fleet Web (`fleet-web/`) that the Android app must ha
 ## Agent list
 
 - [x] The agent list shows root agents only. Subagents never appear in any section or among the pins, including when they arrive through live updates (tested) — Android: the list pane of a list-detail layout. It sits beside the conversation on wide screens and is a separate screen on phones (screenshot of the two-pane layout)
-- [x] Pinned agents are shown first, then a divider, then the Ready agents (screenshot) — Android: together in one rounded tonal group at the top, each with a small pin before its time and “pinned” in its state for TalkBack, with a gap in place of the divider and no heading (tested, screenshot)
+- [x] Pinned agents are shown first, then a divider, then the Ready agents (screenshot) — Android: at the top on the plain background, each with a small pin before its time and “pinned” in its state for TalkBack, then a thin inset divider and no heading; no tint, which would read as selected (tested, screenshot)
 - [x] An agent is pinned when `pinned` is not null and its inbox is `pending` or `busy`. Pins are ordered by their `pinned` value, then by ID (tested)
 - [x] A snoozed or settled pin leaves the pins, and a snoozed pin returns to the top when it wakes (tested)
 - [x] Pins are hidden while another section is being shown (tested, screenshot)
