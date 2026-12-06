@@ -16,6 +16,8 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.navigation3.runtime.NavBackStack
 import androidx.test.core.app.ActivityScenario
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
@@ -124,6 +126,19 @@ class ActionsScreenshotTest(private val appearance: Appearance) {
     @Test
     fun menuSnoozed() = captureMenu("status_menu_snoozed", SNOOZED)
 
+    /** A long-press on a reply opens **Copy** and **Select text** at the finger. */
+    @Test
+    fun replyMenu() {
+        assumeTrue(appearance == Appearance.PhoneLight || appearance == Appearance.PhoneDark)
+        captureScreen("reply_menu", before = {
+            compose.onNodeWithText("Shall I draft a summary?", substring = true).performTouchInput { longClick(center) }
+        }) { Agent(SampleAgents.READY) }
+    }
+
+    /** **Pin** checked, in each color scheme and with large text. */
+    @Test
+    fun menuPinned() = captureMenu("status_menu_pinned", PINNED, only = PINNED_APPEARANCES)
+
     /** **Snooze** turns the menu to its choices in place. */
     @Test
     fun menuSnoozeChoices() = captureMenu("status_menu_snooze", SampleAgents.READY, snooze = true)
@@ -192,8 +207,14 @@ class ActionsScreenshotTest(private val appearance: Appearance) {
     private fun details(id: String) = summary(id).let { AgentDetails(id = it.id, role = it.role, title = it.title, pinned = it.pinned, metadataVersion = it.metadataVersion) }
 
     /** The agent [id] with its menu open from the top app bar, turned to the snooze choices when [snooze]. */
-    private fun captureMenu(screen: String, id: String, background: Boolean = false, snooze: Boolean = false) {
-        assumeTrue(appearance in MENU_APPEARANCES)
+    private fun captureMenu(
+        screen: String,
+        id: String,
+        background: Boolean = false,
+        snooze: Boolean = false,
+        only: Set<Appearance> = MENU_APPEARANCES,
+    ) {
+        assumeTrue(appearance in only)
         val open = {
             compose.onNodeWithContentDescription("Agent actions").performClick()
             if (snooze) {
@@ -330,6 +351,8 @@ class ActionsScreenshotTest(private val appearance: Appearance) {
         private const val HOUR = 60 * MINUTE
         private const val SETTLE_MILLIS = 2_000L
         private val MENU_APPEARANCES = setOf(Appearance.PhoneLight, Appearance.PhoneDark, Appearance.TabletLight)
+        private val PINNED_APPEARANCES = setOf(Appearance.PhoneLight, Appearance.PhoneDark, Appearance.PhoneWallpaper, Appearance.PhoneLargeFont)
+        private const val PINNED = "100000000000000000000000000000000012"
         private const val WORKING = "100000000000000000000000000000000021"
         private const val SETTLED = "100000000000000000000000000000000041"
         private const val SNOOZED = "100000000000000000000000000000000031"

@@ -17,6 +17,7 @@ import com.github.takahirom.roborazzi.captureScreenRoboImage
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
@@ -172,6 +173,23 @@ class RoleScreenshotTest(private val appearance: Appearance) {
         val editing = remember { editing().apply { edit.fields = edit.fields.copy(settings = settings.show(false, edit.fields.settings)) } }
         RoleEditorScreen(isNew = false, state = PageLoad.Loaded(editing), actions = actions)
     }
+
+    /** The editor's overflow menu, a single rounded group. */
+    @Test
+    fun roleEditorMenu() {
+        assumeTrue(appearance == Appearance.PhoneLight || appearance == Appearance.PhoneDark)
+        captureScreen("role_editor_menu", before = {
+            compose.onNodeWithContentDescription("More options").performClick()
+            compose.waitForIdle()
+        }) {
+            val editing = remember { editing() }
+            RoleEditorScreen(isNew = false, state = PageLoad.Loaded(editing), actions = actions)
+        }
+    }
+
+    /** A choice within a page opens a menu with the chosen option filled and checked. */
+    @Test
+    fun roleEditorChoice() = captureEditor("role_editor_choice", "Parameters", "effort", "The model’s configuration")
 
     /** Each setting opens its editor: a dialog for one value, pages for lists, entries and long text. */
     @Test
