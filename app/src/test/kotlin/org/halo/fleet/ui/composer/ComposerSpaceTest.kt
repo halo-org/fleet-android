@@ -43,7 +43,7 @@ class ComposerSpaceTest {
 
     private val field = SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText)
 
-    private fun show() {
+    private fun show(queuedCount: Int = 4, draftLines: Int = 12) {
         val photo = Attachment(
             "photo.png",
             size = 2048,
@@ -51,9 +51,9 @@ class ComposerSpaceTest {
             upload = ImageUpload(ImageFile("photo.png", "image/png", 2048) { error("Not read here") }, "1"),
             status = AttachmentStatus.Ready("1"),
         )
-        val text = (1..12).joinToString("\n") { "Line $it of a long message" }
+        val text = (1..draftLines).joinToString("\n") { "Line $it of a long message" }
         val draft = Draft("7", TextFieldState(text), mutableStateListOf(photo))
-        val queued = (1..4).map { QueuedMessage("$it", "Queued message $it", images = 0, others = 0) }
+        val queued = (1..queuedCount).map { QueuedMessage("$it", "Queued message $it", images = 0, others = 0) }
         compose.setContent {
             FleetTheme(lightColorScheme()) {
                 WithComposer(
@@ -107,6 +107,18 @@ class ComposerSpaceTest {
         compose.onNodeWithContentDescription("photo.png", useUnmergedTree = true).assertHeightIsEqualTo(72.dp)
         compose.onNode(field).assertHeightIsAtLeast(TWO_LINES)
         compose.onNodeWithContentDescription("Queued messages").assertTopIsAtLeast(0.dp)
+    }
+
+    @Test
+    @Config(qualifiers = "w412dp-h915dp")
+    fun `many queued messages show three and a half lines, the newest by the composer`() {
+        show(queuedCount = 9, draftLines = 1)
+        compose.waitForIdle()
+        val line = compose.onNodeWithContentDescription("Queued: Queued message 9").getBoundsInRoot()
+        val stack = compose.onNodeWithContentDescription("Queued messages").getBoundsInRoot()
+        val lines = (stack.bottom - stack.top) / (line.bottom - line.top)
+        assertTrue("The stack is $lines lines high", lines in 3.4f..3.7f)
+        assertTrue("The newest ends at ${line.bottom}, the stack at ${stack.bottom}", line.bottom <= stack.bottom + 1.dp && line.top >= stack.top)
     }
 
     private fun androidx.compose.ui.test.SemanticsNodeInteraction.assertTopIsAtLeast(top: Dp) {

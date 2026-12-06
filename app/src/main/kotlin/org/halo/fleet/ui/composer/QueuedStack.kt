@@ -17,9 +17,24 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.foundation.ScrollState
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -36,30 +51,59 @@ import org.halo.fleet.ui.conversation.QueuedMessage
 
 /**
  * Messages waiting for the next turn, one line each with a clock, until
- * their turn starts. Given less room than they need, they scroll, the next
- * to go first.
+ * their turn starts. Beyond [VISIBLE_LINES] lines, or with less room than
+ * that, they scroll, showing the newest by the composer, with half a line
+ * above to show there is more.
  */
 @Composable
 fun QueuedStack(queued: List<QueuedMessage>, modifier: Modifier = Modifier) {
     if (queued.isEmpty()) return
     val label = stringResource(R.string.queued_messages)
+    val density = LocalDensity.current
+    val scroll = rememberScrollState()
+    var lineHeight by remember { mutableIntStateOf(0) }
+    val newest = queued.last().id
+    // A message just queued comes into view by the composer.
+    LaunchedEffect(newest) {
+        withFrameNanos {}
+        scroll.animateScrollTo(scroll.maxValue)
+    }
     Column(
         modifier
             .fillMaxWidth()
             .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())
+            .then(
+                if (lineHeight == 0) {
+                    Modifier
+                } else {
+                    with(density) { Modifier.heightIn(max = (lineHeight * VISIBLE_LINES).toDp() + LINE_GAP * VISIBLE_LINES.toInt()) }
+                },
+            )
             .clip(RoundedCornerShape(topStart = OUTER_CORNER, topEnd = OUTER_CORNER))
-            .verticalScroll(rememberScrollState())
+            .topFade(scroll, (lineHeight / 2).toFloat())
+            .verticalScroll(scroll)
             .semantics { contentDescription = label },
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        verticalArrangement = Arrangement.spacedBy(LINE_GAP),
     ) {
         queued.forEachIndexed { index, message ->
-            key(message.id) { QueuedLine(message, first = index == 0) }
+            key(message.id) {
+                QueuedLine(message, first = index == 0, Modifier.onSizeChanged { if (index == 0) lineHeight = it.height })
+            }
         }
     }
 }
 
+/** Fades the lines scrolled under the top of the stack over [height] pixels, rather than cutting them off. */
+private fun Modifier.topFade(scroll: ScrollState, height: Float): Modifier =
+    graphicsLayer { compositingStrategy = if (scroll.canScrollBackward) CompositingStrategy.Offscreen else CompositingStrategy.Auto }.drawWithContent {
+        drawContent()
+        if (scroll.canScrollBackward && height > 0f) {
+            drawRect(Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Black, endY = height), blendMode = BlendMode.DstIn)
+        }
+    }
+
 @Composable
-private fun QueuedLine(message: QueuedMessage, first: Boolean) {
+private fun QueuedLine(message: QueuedMessage, first: Boolean, modifier: Modifier) {
     val extras = listOfNotNull(
         message.images.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.images_count, it, it) },
         message.others.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.attachments_count, it, it) },
@@ -77,7 +121,7 @@ private fun QueuedLine(message: QueuedMessage, first: Boolean) {
             bottomEnd = inner,
         ),
         color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = description },
+        modifier = modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = description },
     ) {
         Row(
             Modifier.heightIn(min = 36.dp).padding(horizontal = 14.dp, vertical = 6.dp),
@@ -106,3 +150,7 @@ private fun QueuedLine(message: QueuedMessage, first: Boolean) {
 }
 
 private val OUTER_CORNER = 16.dp
+private val LINE_GAP = 2.dp
+
+/** How many lines show before the stack scrolls; the half shows there are more. */
+private const val VISIBLE_LINES = 3.5f

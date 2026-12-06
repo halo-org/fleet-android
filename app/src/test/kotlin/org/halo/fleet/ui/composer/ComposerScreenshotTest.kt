@@ -127,6 +127,17 @@ class ComposerScreenshotTest(private val appearance: Appearance) {
         )
     }
 
+    /** Many queued messages scroll after three and a half lines, the newest by the composer. */
+    @Test
+    fun manyQueued() = capture("composer_queued_many", only = Appearance.PhoneLight) {
+        AgentWithComposer(
+            quiet(),
+            draft(""),
+            ComposerAction.Interrupt(pending = false, enabled = true),
+            queued = (1..9).map { QueuedMessage("$it", "Queued message $it", images = 0, others = 0) },
+        )
+    }
+
     /** Uploading, failed and ready images, which keep send disabled until all are ready. */
     @Test
     fun attachments() = capture("composer_attachments", only = Appearance.PhoneLight) {
