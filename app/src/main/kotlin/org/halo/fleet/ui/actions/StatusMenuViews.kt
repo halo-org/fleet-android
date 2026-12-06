@@ -11,14 +11,12 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.CheckableDropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -31,6 +29,7 @@ import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -68,6 +67,9 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import org.halo.fleet.R
 import org.halo.fleet.sync.Inbox
+import org.halo.fleet.ui.GroupedMenu
+import org.halo.fleet.ui.MenuGroup
+import org.halo.fleet.ui.MenuItem
 import org.halo.fleet.ui.agents.LocalClock
 import java.time.Instant
 import java.time.format.DateTimeFormatter
@@ -175,7 +177,7 @@ fun StatusMenuButton(menu: StatusMenu, enabled: Boolean, onAction: (MenuAction) 
  */
 @Composable
 fun StatusMenuPopup(menu: StatusMenu, expanded: Boolean, focusFirst: Boolean, onDismiss: () -> Unit, onAction: (MenuAction) -> Unit) {
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+    GroupedMenu(expanded = expanded, onDismissRequest = onDismiss) {
         MenuContent(menu, focusFirst = focusFirst, onClose = onDismiss) { action ->
             onDismiss()
             onAction(action)
@@ -192,11 +194,12 @@ private object OpenSnooze
 private object CloseSnooze
 
 /**
- * The menu's items in groups: renaming and pinning, what the agent does
- * next (the inbox moves, **Snooze** and stopping background work),
- * switching between chat and Trace, and deleting. Groups that have nothing to show are left out, so no
- * divider stands alone. **Snooze** turns the menu in place to its choices,
- * with a way back at the top.
+ * The menu's items in rounded groups: renaming and pinning, what the agent
+ * does next (the inbox moves, **Snooze** and stopping background work),
+ * switching between chat and Trace, and deleting. Groups that have nothing
+ * to show are left out. A snoozed agent's wake time heads the group that
+ * wakes it. **Snooze** turns the menu in place to its choices, with a way
+ * back at the top.
  *
  * Opened from a keyboard, [focusFirst] gives the first item focus. Arrow keys
  * move between items, Right and Left go into and back out of the snooze
@@ -222,8 +225,12 @@ internal fun MenuContent(menu: StatusMenu, focusFirst: Boolean, onClose: () -> U
         withFrameNanos {}
         keys.firstOrNull()?.let(::focus)
     }
-    LaunchedEffect(keys) {
-        if (focused != null && focused !in keys) onClose()
+    // Before focus moves on to another item.
+    if (focused?.let { it !in keys } == true) {
+        SideEffect {
+            focused = null
+            onClose()
+        }
     }
     focusAfterTurn?.let { target ->
         LaunchedEffect(target) {
@@ -269,36 +276,38 @@ internal fun MenuContent(menu: StatusMenu, focusFirst: Boolean, onClose: () -> U
         },
         label = "status menu page",
     ) { shownPage ->
+        val groups = pages.getValue(shownPage)
+        val until = menu.until?.takeIf { shownPage == MenuPage.Main }
+        val labelled = groups.indexOfFirst { group -> group.any { it.key == MenuAction.Restore } }.coerceAtLeast(0)
         Column {
-            if (shownPage == MenuPage.Main) {
-                menu.until?.let { until ->
-                    Text(
-                        stringResource(R.string.inbox_until, snoozeTime(until)),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    )
-                }
-            }
-            pages.getValue(shownPage).forEachIndexed { index, items ->
-                if (index > 0) HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                items.forEach { item ->
-                    MenuItem(
-                        item,
-                        modifier = Modifier
-                            .focusRequester(focus.getValue(item.key))
-                            .onFocusChanged {
-                                if (it.isFocused) {
-                                    focused = item.key
-                                } else if (focused == item.key && item.key in shown) {
-                                    focused = null
-                                }
-                            },
-                    ) {
-                        when (val key = item.key) {
-                            OpenSnooze -> turn(MenuPage.Snooze)
-                            CloseSnooze -> turn(MenuPage.Main)
-                            is MenuAction -> onChoose(key)
+            groups.forEachIndexed { index, items ->
+                MenuGroup(index, groups.size) {
+                    if (until != null && index == labelled) {
+                        MenuDefaults.DropdownMenuGroupLabel(padding = GROUP_LABEL_PADDING) {
+                            Text(stringResource(R.string.inbox_until, snoozeTime(until)), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    items.forEachIndexed { position, item ->
+                        MenuItem(
+                            item,
+                            position,
+                            items.size,
+                            pinned = menu.pinned,
+                            modifier = Modifier
+                                .focusRequester(focus.getValue(item.key))
+                                .onFocusChanged {
+                                    if (it.isFocused) {
+                                        focused = item.key
+                                    } else if (focused == item.key && item.key in shown) {
+                                        focused = null
+                                    }
+                                },
+                        ) {
+                            when (val key = item.key) {
+                                OpenSnooze -> turn(MenuPage.Snooze)
+                                CloseSnooze -> turn(MenuPage.Main)
+                                is MenuAction -> onChoose(key)
+                            }
                         }
                     }
                 }
@@ -307,26 +316,34 @@ internal fun MenuContent(menu: StatusMenu, focusFirst: Boolean, onClose: () -> U
     }
 }
 
+/** [item], at [index] of the [count] in its group. **Pin** is checked while the agent is [pinned]. */
 @Composable
-private fun MenuItem(item: Item, modifier: Modifier, onClick: () -> Unit) {
-    val color = when {
-        item.danger -> MaterialTheme.colorScheme.error
-        item.quiet -> MaterialTheme.colorScheme.onSurfaceVariant
-        else -> Color.Unspecified
+private fun MenuItem(item: Item, index: Int, count: Int, pinned: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    if (item.key == MenuAction.Pin) {
+        CheckableDropdownMenuItem(
+            checked = pinned,
+            onCheckedChange = { onClick() },
+            text = { Text(stringResource(item.label)) },
+            shapes = MenuDefaults.itemShape(index, count),
+            leadingIcon = { Icon(painterResource(item.icon), contentDescription = null) },
+            checkedLeadingIcon = { Icon(painterResource(R.drawable.ic_push_pin_filled), contentDescription = null) },
+            modifier = modifier,
+        )
+        return
     }
-    DropdownMenuItem(
+    MenuItem(
+        text = stringResource(item.label),
         onClick = onClick,
-        text = { Text(stringResource(item.label)) },
-        leadingIcon = {
-            val description = if (item.key == CloseSnooze) stringResource(R.string.navigate_back) else null
-            Icon(painterResource(item.icon), contentDescription = description)
+        index = index,
+        count = count,
+        icon = item.icon,
+        iconDescription = if (item.key == CloseSnooze) stringResource(R.string.navigate_back) else null,
+        trailingIcon = if (item.key == OpenSnooze) R.drawable.ic_chevron_right else null,
+        color = when {
+            item.danger -> MaterialTheme.colorScheme.error
+            item.quiet -> MaterialTheme.colorScheme.onSurfaceVariant
+            else -> Color.Unspecified
         },
-        trailingIcon = if (item.key == OpenSnooze) {
-            { Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null) }
-        } else {
-            null
-        },
-        colors = MenuDefaults.itemColors(textColor = color, leadingIconColor = color),
         modifier = modifier,
     )
 }
@@ -334,8 +351,7 @@ private fun MenuItem(item: Item, modifier: Modifier, onClick: () -> Unit) {
 private fun mainGroups(menu: StatusMenu): List<List<Item>> = listOf(
     listOfNotNull(
         Item(MenuAction.Rename, R.string.action_rename, R.drawable.ic_edit).takeIf { menu.rename },
-        (if (menu.pinned) Item(MenuAction.Pin, R.string.action_unpin, R.drawable.ic_keep_off) else Item(MenuAction.Pin, R.string.action_pin, R.drawable.ic_push_pin))
-            .takeIf { menu.pin },
+        Item(MenuAction.Pin, R.string.action_pin, R.drawable.ic_push_pin).takeIf { menu.pin },
     ),
     listOfNotNull(
         Item(
@@ -389,3 +405,6 @@ fun snoozeTime(until: Long): String {
 }
 
 private const val SLIDE_FRACTION = 4
+
+/** Lines the label up with the items' text. */
+private val GROUP_LABEL_PADDING = PaddingValues(horizontal = 16.dp)

@@ -19,8 +19,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -53,6 +51,9 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import org.halo.fleet.R
+import org.halo.fleet.ui.MenuItem
+import org.halo.fleet.ui.MenuGroup
+import org.halo.fleet.ui.GroupedMenu
 import org.halo.fleet.form.ChoiceControl
 import org.halo.fleet.form.EntriesControl
 import org.halo.fleet.form.Entry
@@ -530,14 +531,19 @@ private fun ResetMenu(field: Field) {
         IconButton(onClick = { expanded = true }) {
             Icon(painterResource(R.drawable.ic_more_vert), contentDescription = stringResource(R.string.more_options))
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.field_reset_named, field.title)) },
-                onClick = {
-                    expanded = false
-                    field.reset()
-                },
-            )
+        GroupedMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            MenuGroup(0, 1) {
+                MenuItem(
+                    text = stringResource(R.string.field_reset_named, field.title),
+                    icon = R.drawable.ic_refresh,
+                    index = 0,
+                    count = 1,
+                    onClick = {
+                        expanded = false
+                        field.reset()
+                    },
+                )
+            }
         }
     }
 }

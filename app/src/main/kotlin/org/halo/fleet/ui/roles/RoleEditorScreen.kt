@@ -18,8 +18,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.IconButton
@@ -58,6 +56,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.flow.drop
 import org.halo.fleet.R
+import org.halo.fleet.ui.MenuItem
+import org.halo.fleet.ui.MenuGroup
+import org.halo.fleet.ui.GroupedMenu
 import org.halo.fleet.roles.RoleEdit
 import org.halo.fleet.roles.RoleFields
 import org.halo.fleet.roles.RoleSettings
@@ -444,18 +445,23 @@ private fun SettingsMenu(settings: RoleSettings, enabled: Boolean, actions: Role
         IconButton(onClick = { expanded = true }) {
             Icon(painterResource(R.drawable.ic_more_vert), contentDescription = stringResource(R.string.more_options))
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        GroupedMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             val fields = settings.form != null
-            DropdownMenuItem(
-                text = { Text(stringResource(if (fields) R.string.edit_as_json else R.string.edit_as_fields)) },
-                enabled = enabled,
-                onClick = {
-                    expanded = false
-                    actions.onShowFields(!fields)
-                    // The JSON opens at once. When the fields cannot be left, the problem shows instead.
-                    if (fields && settings.form == null) onOpenJson()
-                },
-            )
+            MenuGroup(0, 1) {
+                MenuItem(
+                    text = stringResource(if (fields) R.string.edit_as_json else R.string.edit_as_fields),
+                    icon = if (fields) R.drawable.ic_code else R.drawable.ic_tune,
+                    index = 0,
+                    count = 1,
+                    enabled = enabled,
+                    onClick = {
+                        expanded = false
+                        actions.onShowFields(!fields)
+                        // The JSON opens at once. When the fields cannot be left, the problem shows instead.
+                        if (fields && settings.form == null) onOpenJson()
+                    },
+                )
+            }
         }
     }
 }

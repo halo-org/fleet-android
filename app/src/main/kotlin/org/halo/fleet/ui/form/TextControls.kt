@@ -5,7 +5,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.MenuDefaults
+import androidx.compose.material3.SelectableDropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenu
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
@@ -79,13 +80,19 @@ internal fun ChoiceField(field: Field, control: ChoiceControl, modifier: Modifie
                     if (problem != null) error(problem)
                 },
         )
-        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            ChoiceItem(control.defaultLabel, control.selected == -1) {
+        val count = control.labels.size + 1
+        ExposedDropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            shape = MenuDefaults.standaloneGroupShape,
+            containerColor = MenuDefaults.groupStandardContainerColor,
+        ) {
+            ChoiceItem(control.defaultLabel, control.selected == -1, 0, count) {
                 control.select(-1)
                 expanded = false
             }
             control.labels.forEachIndexed { index, label ->
-                ChoiceItem(label, control.selected == index) {
+                ChoiceItem(label, control.selected == index, index + 1, count) {
                     control.select(index)
                     expanded = false
                 }
@@ -94,17 +101,15 @@ internal fun ChoiceField(field: Field, control: ChoiceControl, modifier: Modifie
     }
 }
 
+/** A choice, at [index] of the [count] in the menu, filled and checked while [chosen]. */
 @Composable
-private fun ChoiceItem(label: String, chosen: Boolean, onClick: () -> Unit) {
-    DropdownMenuItem(
-        text = { Text(label) },
+private fun ChoiceItem(label: String, chosen: Boolean, index: Int, count: Int, onClick: () -> Unit) {
+    SelectableDropdownMenuItem(
+        selected = chosen,
         onClick = onClick,
-        trailingIcon = if (chosen) {
-            { Icon(painterResource(R.drawable.ic_check), null) }
-        } else {
-            null
-        },
-        contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding,
+        text = { Text(label) },
+        shapes = MenuDefaults.itemShape(index, count),
+        selectedLeadingIcon = { Icon(painterResource(R.drawable.ic_check), contentDescription = null) },
     )
 }
 

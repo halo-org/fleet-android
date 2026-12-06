@@ -14,8 +14,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -40,6 +38,9 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import org.halo.fleet.R
+import org.halo.fleet.ui.MenuItem
+import org.halo.fleet.ui.MenuGroup
+import org.halo.fleet.ui.GroupedMenu
 import org.halo.fleet.providers.AccessReview
 import org.halo.fleet.providers.ChoiceFields
 import org.halo.fleet.providers.ConfigForm
@@ -326,14 +327,19 @@ fun JsonMenu(onOpen: () -> Unit) {
         IconButton(onClick = { expanded = true }) {
             Icon(painterResource(R.drawable.ic_more_vert), contentDescription = stringResource(R.string.more_options))
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.edit_as_json)) },
-                onClick = {
-                    expanded = false
-                    onOpen()
-                },
-            )
+        GroupedMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            MenuGroup(0, 1) {
+                MenuItem(
+                    text = stringResource(R.string.edit_as_json),
+                    icon = R.drawable.ic_code,
+                    index = 0,
+                    count = 1,
+                    onClick = {
+                        expanded = false
+                        onOpen()
+                    },
+                )
+            }
         }
     }
 }

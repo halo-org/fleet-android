@@ -14,8 +14,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -51,6 +49,9 @@ import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.halo.fleet.R
+import org.halo.fleet.ui.GroupedMenu
+import org.halo.fleet.ui.MenuGroup
+import org.halo.fleet.ui.MenuItem
 
 /**
  * A finished reply's [content], which a long-press opens a small menu on,
@@ -99,26 +100,34 @@ internal fun ReplyActions(reply: ChatItem.AgentReply, modifier: Modifier = Modif
             },
     ) {
         content()
-        DropdownMenu(
+        GroupedMenu(
             expanded = menuAt != null,
             onDismissRequest = { menuAt = null },
             // The menu opens where the finger is, rather than below a reply that may be taller than the screen.
             offset = menuAt?.let { with(density) { DpOffset(it.x.toDp(), (it.y - height).toDp()) } } ?: DpOffset.Zero,
         ) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.copy)) },
-                onClick = {
-                    menuAt = null
-                    copy()
-                },
-            )
-            DropdownMenuItem(
-                text = { Text(selectLabel) },
-                onClick = {
-                    menuAt = null
-                    selecting = true
-                },
-            )
+            MenuGroup(0, 1) {
+                MenuItem(
+                    text = stringResource(R.string.copy),
+                    icon = R.drawable.ic_content_copy,
+                    index = 0,
+                    count = 2,
+                    onClick = {
+                        menuAt = null
+                        copy()
+                    },
+                )
+                MenuItem(
+                    text = selectLabel,
+                    icon = R.drawable.ic_select_all,
+                    index = 1,
+                    count = 2,
+                    onClick = {
+                        menuAt = null
+                        selecting = true
+                    },
+                )
+            }
         }
     }
     if (selecting) SelectTextDialog(reply.blocks, onClose = { selecting = false })
