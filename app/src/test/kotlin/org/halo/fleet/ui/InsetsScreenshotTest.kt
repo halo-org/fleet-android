@@ -52,6 +52,7 @@ import org.halo.fleet.ui.signin.SignInStatus
 import org.halo.fleet.ui.theme.FleetTheme
 import org.halo.fleet.ui.trace.TraceList
 import org.halo.fleet.ui.trace.TraceState
+import org.halo.fleet.ui.newagent.SampleNewAgent
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -121,6 +122,7 @@ class InsetsScreenshotTest(private val device: Device) {
             onChooseSection = {},
             onLoadSettled = {},
             onRetryConnection = {},
+            newAgent = { SampleNewAgent() },
             agentScreen = { agent, chrome ->
                 AgentScreenContent(chat, trace ?: remember { TraceState() }, agent.id, list.agents, SampleAgents.roleTitles, chrome, onShowTrace = {}, menu = statusMenu(list.agents[agent.id], null)) {
                     WithComposer(showComposer = true, composer = { Composer() }) {

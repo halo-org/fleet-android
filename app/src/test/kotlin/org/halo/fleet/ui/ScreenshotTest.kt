@@ -39,6 +39,7 @@ import org.halo.fleet.ui.conversation.LoadState
 import org.halo.fleet.ui.conversation.OlderHistory
 import org.halo.fleet.ui.trace.TraceList
 import org.halo.fleet.ui.trace.TraceState
+import org.halo.fleet.ui.newagent.SampleNewAgent
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
@@ -296,6 +297,7 @@ class ScreenshotTest(private val appearance: Appearance) {
             onChooseSection = {},
             onLoadSettled = {},
             onRetryConnection = {},
+            newAgent = { SampleNewAgent() },
             // As in the app, the list hides only where it shows beside the open screen.
             listHidden = listHidden,
             onToggleList = if (appearance.wide) ({}) else null,

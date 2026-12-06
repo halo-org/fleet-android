@@ -95,6 +95,7 @@ fun NewAgentComposer(
     images: BlobImages,
     modifier: Modifier = Modifier,
     chips: @Composable RowScope.() -> Unit = {},
+    focusRequester: FocusRequester = remember { FocusRequester() },
 ) {
     val draft = remember(composer) { composer.draft(NEW_AGENT) }
     val hasRole = page is NewAgentPage.Ready
@@ -131,6 +132,7 @@ fun NewAgentComposer(
         onRemove = { composer.attachments.remove(NEW_AGENT, it) },
         modifier = modifier,
         chips = chips,
+        focusRequester = focusRequester,
     )
 }
 

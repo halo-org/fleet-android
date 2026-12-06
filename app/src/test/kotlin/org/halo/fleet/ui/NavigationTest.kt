@@ -72,17 +72,40 @@ class NavigationTest {
     @Test
     fun `a created agent opens in place of the new-agent page`() {
         val backStack = stack(Destination.NewAgent)
-        backStack.openCreated("7")
+        backStack.openCreated("7", twoPane = false)
         assertEquals(listOf(Destination.AgentList, Destination.Agent("7")), backStack.toList())
+
+        // Beside the list on a wide window, the page is not on the back stack.
+        val beside = stack()
+        beside.openCreated("9", twoPane = true)
+        assertEquals(listOf(Destination.AgentList, Destination.Agent("9")), beside.toList())
 
         // Someone who moved on meanwhile stays where they went.
         val moved = stack(Destination.Settings)
-        moved.openCreated("8")
+        moved.openCreated("8", twoPane = true)
         assertEquals(listOf(Destination.AgentList, Destination.Settings), moved.toList())
+        val backToList = stack()
+        backToList.openCreated("8", twoPane = false)
+        assertEquals(listOf(Destination.AgentList), backToList.toList())
     }
 
     @Test
-    fun `settling the open agent opens the next ready one, pins first, or else the list or a new agent`() {
+    fun `a new agent opens over the list, except beside it on a wide window with nothing open`() {
+        val phone = stack()
+        phone.showNewAgent(twoPane = false)
+        assertEquals(listOf(Destination.AgentList, Destination.NewAgent), phone.toList())
+
+        val tablet = stack()
+        tablet.showNewAgent(twoPane = true)
+        assertEquals(listOf(Destination.AgentList), tablet.toList())
+
+        val open = stack(Destination.Agent("1"))
+        open.showNewAgent(twoPane = true)
+        assertEquals(listOf(Destination.AgentList, Destination.NewAgent), open.toList())
+    }
+
+    @Test
+    fun `settling the open agent opens the next ready one, pins first, or else the list`() {
         val agents = Agents(
             listOf(
                 AgentSummary(id = "1", inbox = Inbox.PENDING, position = "pending:1:1"),
@@ -100,9 +123,9 @@ class NavigationTest {
         val phone = stack(Destination.Agent("2"))
         phone.leftInbox("2", none, listShowing = false)
         assertEquals(listOf(Destination.AgentList), phone.toList())
-        val tablet = stack(Destination.Agent("2"))
+        val tablet = stack(Destination.Agent("1"), Destination.Agent("2"))
         tablet.leftInbox("2", none, listShowing = true)
-        assertEquals(listOf(Destination.AgentList, Destination.NewAgent), tablet.toList())
+        assertEquals(listOf(Destination.AgentList), tablet.toList())
 
         // An agent no longer on screen moves nothing.
         val elsewhere = stack(Destination.Agent("1"))

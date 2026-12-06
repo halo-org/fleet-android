@@ -14,6 +14,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSerializable
 import androidx.compose.runtime.setValue
@@ -99,11 +100,14 @@ fun SignedInApp(signedIn: SignedInSession, container: AppContainer) {
             backStack.show(Destination.Agent(agent))
         }
     }
+    val twoPane = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo()).maxHorizontalPartitions > 1
+    val currentTwoPane by rememberUpdatedState(twoPane)
+    val newAgentFocus = remember { FocusRequester() }
     LaunchedEffect(signedIn) {
         // The launcher's New agent shortcut.
         container.openNewAgent.filter { it }.collect {
             container.openNewAgent.value = false
-            backStack.show(Destination.NewAgent)
+            backStack.showNewAgent(currentTwoPane)
         }
     }
     // No notification shows for the agent on screen, and opening it closes its notification.
@@ -113,13 +117,16 @@ fun SignedInApp(signedIn: SignedInSession, container: AppContainer) {
         onStopOrDispose { signedIn.notifications.showing(null) }
     }
     val listToggle = rememberListToggle(backStack)
-    val twoPane = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo()).maxHorizontalPartitions > 1
     // What Ctrl+B left to show the list on a phone, to return to with it again.
     val hiddenScreens = remember { mutableStateListOf<Destination>() }
     LaunchedEffect(signedIn, twoPane) {
         container.shortcuts.collect { shortcut ->
             when (shortcut) {
-                Shortcut.NewAgent -> backStack.show(Destination.NewAgent)
+                Shortcut.NewAgent -> if (backStack.newAgentBesideList(twoPane)) {
+                    runCatching { newAgentFocus.requestFocus() }
+                } else {
+                    backStack.show(Destination.NewAgent)
+                }
                 Shortcut.ToggleList -> if (twoPane) {
                     listToggle.toggle()
                 } else if (backStack.size > 1) {
@@ -155,7 +162,7 @@ fun SignedInApp(signedIn: SignedInSession, container: AppContainer) {
             when (event) {
                 is ComposerEvent.Created -> {
                     newAgent.created(event.role)
-                    backStack.openCreated(event.agent)
+                    backStack.openCreated(event.agent, currentTwoPane)
                 }
                 is ComposerEvent.Restored -> {
                     val fingerprint = event.fingerprint
@@ -163,7 +170,7 @@ fun SignedInApp(signedIn: SignedInSession, container: AppContainer) {
                         backStack.show(Destination.Agent(fingerprint.agent))
                     } else {
                         fingerprint.role?.let { newAgent.restore(it, fingerprint.parameters ?: JsonObject(emptyMap())) }
-                        backStack.show(Destination.NewAgent)
+                        backStack.showNewAgent(currentTwoPane)
                     }
                 }
             }
@@ -174,7 +181,7 @@ fun SignedInApp(signedIn: SignedInSession, container: AppContainer) {
         sharedImages.collect { uris ->
             if (uris.isEmpty()) return@collect
             sharedImages.value = emptyList()
-            backStack.show(Destination.NewAgent)
+            backStack.showNewAgent(currentTwoPane)
             signedIn.composer.attach(NEW_AGENT, imageFiles(context.contentResolver, uris))
         }
     }
@@ -207,6 +214,7 @@ fun SignedInApp(signedIn: SignedInSession, container: AppContainer) {
         listHidden = twoPane && listToggle.hidden,
         onToggleList = if (twoPane) listToggle::toggle else null,
         rowMenu = rowMenu,
+        onFocusNewAgent = { runCatching { newAgentFocus.requestFocus() } },
         agentScreen = { agent, chrome ->
             AgentScreen(signedIn, agent, list.agents, roleTitles, chrome)
         },
@@ -228,7 +236,7 @@ fun SignedInApp(signedIn: SignedInSession, container: AppContainer) {
         newAgent = {
             NewAgentPane(newAgent, roleFocus) { chips ->
                 val list by newAgent.roleList.collectAsStateWithLifecycle()
-                NewAgentComposer(signedIn.composer, newAgent, newAgent.page(list), roleFocus, signedIn.images, chips = chips)
+                NewAgentComposer(signedIn.composer, newAgent, newAgent.page(list), roleFocus, signedIn.images, chips = chips, focusRequester = newAgentFocus)
             }
         },
     )
@@ -273,7 +281,8 @@ private const val AGENT_DELETED = "This agent was deleted."
 
 /**
  * The agent list and the screen it opens: side by side on wide windows, and
- * one over the other on phones, where back returns to the list.
+ * one over the other on phones, where back returns to the list. With nothing
+ * open on a wide window, the new-agent page shows beside the list.
  */
 @OptIn(ExperimentalMaterial3AdaptiveApi::class)
 @Composable
@@ -288,6 +297,8 @@ fun AgentNavigation(
     onRetryConnection: () -> Unit,
     agentScreen: @Composable (agent: Destination.Agent, chrome: DetailChrome) -> Unit,
     newAgent: @Composable () -> Unit = {},
+    /** Focuses the composer of the new-agent page beside the list. */
+    onFocusNewAgent: () -> Unit = {},
     heldStall: String? = null,
     rowMenu: RowMenu? = null,
     roleScreen: @Composable (Destination) -> Unit = {},
@@ -313,6 +324,20 @@ fun AgentNavigation(
     val connectionDown = connection.stage == Connectivity.Stage.Lost || connection.stage == Connectivity.Stage.Offline
     // Subagents open over their parents, so the list marks the agent at the bottom of that stack.
     val openAgent = (backStack.lastOrNull() as? Destination.Agent)?.let { backStack.firstNotNullOfOrNull { it as? Destination.Agent }?.id }
+    val twoPane = directive.maxHorizontalPartitions > 1
+    val newAgentScreen: @Composable () -> Unit = {
+        DetailScreen(
+            title = stringResource(R.string.new_agent),
+            listShowing = LocalListDetailSceneScope.current != null && !hidden,
+            stalled = content.stalled,
+            connection = pill,
+            live = live,
+            onBack = { backStack.removeLastOrNull() },
+            onRetryConnection = onRetryConnection,
+            onShowList = onShowList,
+            content = newAgent,
+        )
+    }
     var appFocused by remember { mutableStateOf(false) }
     CompositionLocalProvider(LocalAppFocused provides { appFocused }) {
         NavDisplay(
@@ -322,9 +347,9 @@ fun AgentNavigation(
                 .onFocusChanged { appFocused = it.hasFocus },
             onBack = { backStack.removeLastOrNull() },
             entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator(), rememberViewModelStoreNavEntryDecorator()),
-            sceneStrategies = listOf(listDetailStrategy(hidden, nested = backStack.size > 2)),
+            sceneStrategies = listOf(listDetailStrategy(hidden)),
             entryProvider = entryProvider {
-                entry<Destination.AgentList>(metadata = ListDetailSceneStrategy.listPane()) {
+                entry<Destination.AgentList>(metadata = ListDetailSceneStrategy.listPane(detailPlaceholder = { newAgentScreen() })) {
                     AgentListPane(
                         content = content,
                         section = section,
@@ -333,7 +358,9 @@ fun AgentNavigation(
                         live = live,
                         onChooseSection = onChooseSection,
                         onOpenAgent = { backStack.show(Destination.Agent(it)) },
-                        onNewAgent = { backStack.show(Destination.NewAgent) },
+                        onNewAgent = {
+                            if (backStack.newAgentBesideList(twoPane)) onFocusNewAgent() else backStack.show(Destination.NewAgent)
+                        },
                         onLoadSettled = onLoadSettled,
                         onRetryConnection = onRetryConnection,
                         onOpenSettings = { backStack.show(Destination.Settings) },
@@ -374,19 +401,7 @@ fun AgentNavigation(
                     )
                     agentScreen(key, chrome)
                 }
-                entry<Destination.NewAgent>(metadata = ListDetailSceneStrategy.detailPane()) {
-                    DetailScreen(
-                        title = stringResource(R.string.new_agent),
-                        listShowing = LocalListDetailSceneScope.current != null && !hidden,
-                        stalled = content.stalled,
-                        connection = pill,
-                        live = live,
-                        onBack = { backStack.removeLastOrNull() },
-                        onRetryConnection = onRetryConnection,
-                        onShowList = onShowList,
-                        content = newAgent,
-                    )
-                }
+                entry<Destination.NewAgent>(metadata = ListDetailSceneStrategy.detailPane()) { newAgentScreen() }
                 // Role pages open over the page they were opened from, beside the list where it shows.
                 entry<Destination.Roles>(metadata = ListDetailSceneStrategy.detailPane()) { roleScreen(it) }
                 entry<Destination.Role>(metadata = ListDetailSceneStrategy.detailPane()) { roleScreen(it) }
@@ -419,18 +434,16 @@ fun AgentNavigation(
  * another scene. Moving a screen out of the scaffold's lookahead scope while
  * its top bar gains a badged button crashes Compose.
  *
- * Back from a screen [nested] over another, such as a subagent over its
- * parent or a role page over an agent, returns to that one. Otherwise the
- * scaffold pops until its panes change, which skips every screen beside
- * the list.
+ * Back returns to the screen below, such as a subagent's parent, or from a
+ * screen beside the list to the new-agent page there.
  */
 @OptIn(ExperimentalMaterial3AdaptiveApi::class)
 @Composable
-private fun listDetailStrategy(listHidden: Boolean, nested: Boolean): ListDetailSceneStrategy<Destination> {
+private fun listDetailStrategy(listHidden: Boolean): ListDetailSceneStrategy<Destination> {
     val directive = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo())
     return rememberListDetailSceneStrategy(
         shouldHandleSinglePaneLayout = directive.maxHorizontalPartitions > 1,
-        backNavigationBehavior = if (nested) BackNavigationBehavior.PopLatest else BackNavigationBehavior.PopUntilScaffoldValueChange,
+        backNavigationBehavior = BackNavigationBehavior.PopLatest,
         directive = if (listHidden) directive.copy(maxHorizontalPartitions = 1) else directive,
     )
 }
@@ -483,22 +496,36 @@ internal fun NavBackStack<Destination>.closeRemoved(removed: Collection<String>,
     return shown != null && shown in removed && !requestedDeletion(shown)
 }
 
+/**
+ * Whether the new-agent page shows beside the list on a [twoPane] window,
+ * where nothing else is open, without being on the back stack.
+ */
+internal fun NavBackStack<Destination>.newAgentBesideList(twoPane: Boolean): Boolean = twoPane && size == 1
+
+/** Shows the new-agent page, which needs no screen on the back stack where it shows [newAgentBesideList]. */
+internal fun NavBackStack<Destination>.showNewAgent(twoPane: Boolean) {
+    if (!newAgentBesideList(twoPane)) show(Destination.NewAgent)
+}
+
 /** Opens a just-created agent in place of the new-agent page it was written on. */
-internal fun NavBackStack<Destination>.openCreated(agent: String) {
-    if (lastOrNull() == Destination.NewAgent) this[lastIndex] = Destination.Agent(agent)
+internal fun NavBackStack<Destination>.openCreated(agent: String, twoPane: Boolean) {
+    when {
+        lastOrNull() == Destination.NewAgent -> this[lastIndex] = Destination.Agent(agent)
+        newAgentBesideList(twoPane) -> add(Destination.Agent(agent))
+    }
 }
 
 /**
  * Moves on from agent [id], settled or snoozed while it shows: to the next
- * ready agent, pins first, or with none, to the list on a phone and a new
- * agent beside the list.
+ * ready agent, pins first, or with none, to the list, beside which a wide
+ * window shows a new agent.
  */
 internal fun NavBackStack<Destination>.leftInbox(id: String, agents: Agents, listShowing: Boolean) {
     if ((lastOrNull() as? Destination.Agent)?.id != id) return
     val next = (agents.pinned() + agents.section(Inbox.PENDING)).firstOrNull { it.inbox == Inbox.PENDING && it.id != id }
     when {
         next != null -> show(Destination.Agent(next.id))
-        listShowing -> show(Destination.NewAgent)
+        listShowing -> while (size > 1) removeAt(lastIndex)
         else -> removeLastOrNull()
     }
 }
