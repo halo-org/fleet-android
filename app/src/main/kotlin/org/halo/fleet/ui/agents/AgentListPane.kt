@@ -1,6 +1,5 @@
 package org.halo.fleet.ui.agents
 
-import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -43,7 +42,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -58,7 +56,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -74,6 +71,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import org.halo.fleet.R
+import org.halo.fleet.ui.back.BackPreviewHandler
+import org.halo.fleet.ui.back.backPreview
+import org.halo.fleet.ui.back.rememberBackPreviewState
 import org.halo.fleet.ui.itemMotion
 import org.halo.fleet.ui.EmptyState
 import org.halo.fleet.ui.connection.ConnectionPill
@@ -120,14 +120,11 @@ fun AgentListPane(
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
     val sectionFocus = remember { Section.entries.associateWith { FocusRequester() } }
     val atTop by remember { derivedStateOf { listState.firstVisibleItemIndex == 0 } }
-    var backProgress by remember { mutableFloatStateOf(0f) }
-    PredictiveBackHandler(enabled = handlesBack && section != Section.Ready) { progress ->
-        try {
-            progress.collect { backProgress = it.progress }
+    val backToReady = rememberBackPreviewState(replaces = true)
+    BackPreviewHandler(backToReady, enabled = handlesBack && section != Section.Ready) {
+        scope.launch {
             listState.scrollToItem(0)
             onChooseSection(Section.Ready)
-        } finally {
-            backProgress = 0f
         }
     }
     Scaffold(
@@ -187,13 +184,8 @@ fun AgentListPane(
                     start = padding.calculateStartPadding(direction),
                     end = padding.calculateEndPadding(direction),
                 )
-                .graphicsLayer {
-                    // Going back to Ready eases the section away under the finger.
-                    val scale = 1f - backProgress * BACK_SCALE
-                    scaleX = scale
-                    scaleY = scale
-                    alpha = 1f - backProgress * BACK_FADE
-                },
+                // Going back to Ready lifts the section away under the finger, and Ready fades in.
+                .backPreview(scrim = true, color = MaterialTheme.colorScheme.background) { backToReady.preview },
         ) {
             ConnectionPill(connection, live, onRetryConnection, settingsFocus)
             AgentLazyList(
@@ -466,8 +458,6 @@ private val WIDE_BAR = 600.dp
 
 /** Room below the last row for **New agent** and its margins. */
 private val FAB_ROOM = 56.dp + 16.dp * 2
-private const val BACK_SCALE = 0.06f
-private const val BACK_FADE = 0.3f
 private const val AGENT = "agent"
 private const val PINNED_GAP = "pinned-gap"
 private const val EMPTY = "empty"

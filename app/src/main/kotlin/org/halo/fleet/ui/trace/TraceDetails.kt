@@ -1,6 +1,5 @@
 package org.halo.fleet.ui.trace
 
-import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
@@ -44,7 +43,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -53,8 +51,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -71,6 +67,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.halo.fleet.R
+import org.halo.fleet.ui.back.BackPreviewHandler
+import org.halo.fleet.ui.back.backPreview
+import org.halo.fleet.ui.back.rememberBackPreviewState
 import org.halo.fleet.sync.EventPayload
 import org.halo.fleet.ui.conversation.BlobImage
 import org.halo.fleet.ui.conversation.BlobImages
@@ -112,7 +111,6 @@ fun WithTraceDetails(
         // The pane keeps its row while it leaves.
         var paneRow by remember { mutableStateOf<String?>(null) }
         if (inPane) paneRow = trace.selected
-        var backProgress by remember { mutableFloatStateOf(0f) }
         val motion = MaterialTheme.motionScheme
         Row(Modifier.fillMaxSize()) {
             Box(
@@ -126,6 +124,9 @@ fun WithTraceDetails(
                 exit = shrinkHorizontally(motion.fastSpatialSpec(), shrinkTowards = Alignment.Start) + fadeOut(motion.fastEffectsSpec()),
             ) {
                 paneRow?.let { key ->
+                    // Each time the pane shows it is closed afresh. Opened after the screen's own handlers, back closes it first.
+                    val back = rememberBackPreviewState(replaces = false)
+                    BackPreviewHandler(back, enabled = inPane, onBack = onClose)
                     DetailsPane(
                         trace,
                         key,
@@ -133,31 +134,16 @@ fun WithTraceDetails(
                         roleTitles,
                         onOpenAgent,
                         onClose,
+                        // The pane's surface rounds its own corners.
                         Modifier
                             .width(paneWidth)
-                            .graphicsLayer {
-                                // Going back eases the pane away toward its edge.
-                                val scale = 1f - backProgress * BACK_SCALE
-                                scaleX = scale
-                                scaleY = scale
-                                alpha = 1f - backProgress * BACK_FADE
-                                transformOrigin = TransformOrigin(1f, 0.5f)
-                            },
+                            .backPreview(cornerRadius = 0.dp) { back.preview },
                     )
                 }
             }
         }
         if (open && !beside && onTop) {
             trace.selected?.let { key -> DetailsSheet(trace, key, images, roleTitles, onOpenAgent, onClose) }
-        }
-        // After the screen's own handlers, so that back closes the pane first.
-        PredictiveBackHandler(enabled = inPane) { progress ->
-            try {
-                progress.collect { backProgress = it.progress }
-                onClose()
-            } finally {
-                backProgress = 0f
-            }
         }
         if (inPane) {
             val currentBeside by rememberUpdatedState(onBeside)
@@ -384,5 +370,3 @@ internal val TraceBesideDetails: Dp = 720.dp
 private const val PANE_SHARE = 0.42f
 private val MIN_PANE: Dp = 320.dp
 private val MAX_PANE: Dp = 440.dp
-private const val BACK_SCALE = 0.06f
-private const val BACK_FADE = 0.3f

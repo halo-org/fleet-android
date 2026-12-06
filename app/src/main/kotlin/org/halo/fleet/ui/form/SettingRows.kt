@@ -1,6 +1,5 @@
 package org.halo.fleet.ui.form
 
-import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
@@ -21,13 +20,11 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -45,8 +42,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import kotlinx.coroutines.CancellationException
 import org.halo.fleet.R
+import org.halo.fleet.ui.back.BackPreviewHandler
+import org.halo.fleet.ui.back.backPreview
+import org.halo.fleet.ui.back.rememberBackPreviewState
 import org.halo.fleet.ui.toggled
 
 /**
@@ -223,25 +222,12 @@ fun FocusedPage(
     content: @Composable (PaddingValues) -> Unit,
 ) {
     Dialog(onDismissRequest = onBack, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        var back by remember { mutableFloatStateOf(0f) }
-        PredictiveBackHandler { progress ->
-            try {
-                progress.collect { back = it.progress }
-                onBack()
-            } catch (e: CancellationException) {
-                back = 0f
-                throw e
-            }
-        }
+        val back = rememberBackPreviewState(replaces = false)
+        BackPreviewHandler(back, onBack = onBack)
         Scaffold(
             modifier = modifier
                 .fillMaxSize()
-                .graphicsLayer {
-                    val scale = 1f - back * 0.1f
-                    scaleX = scale
-                    scaleY = scale
-                    alpha = 1f - back * 0.3f
-                }
+                .backPreview { back.preview }
                 .semantics { paneTitle = title },
             containerColor = containerColor,
             topBar = {

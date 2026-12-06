@@ -1,6 +1,5 @@
 package org.halo.fleet.ui.conversation
 
-import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -50,6 +49,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.CancellationException
 import org.halo.fleet.R
+import org.halo.fleet.ui.back.BackPreviewHandler
+import org.halo.fleet.ui.back.backPreview
+import org.halo.fleet.ui.back.rememberBackPreviewState
 
 /** An image in a message, loaded when it is first shown. Tapping it opens [onOpen]. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -117,25 +119,12 @@ fun ImageViewer(id: String, images: BlobImages, onClose: () -> Unit) {
         onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
-        var back by remember { mutableFloatStateOf(0f) }
-        PredictiveBackHandler { progress ->
-            try {
-                progress.collect { back = it.progress }
-                onClose()
-            } catch (e: CancellationException) {
-                back = 0f
-                throw e
-            }
-        }
+        val back = rememberBackPreviewState(replaces = false)
+        BackPreviewHandler(back, onBack = onClose)
         BoxWithConstraints(
             Modifier
                 .fillMaxSize()
-                .graphicsLayer {
-                    val scale = 1f - back * 0.1f
-                    scaleX = scale
-                    scaleY = scale
-                    alpha = 1f - back * 0.4f
-                }
+                .backPreview { back.preview }
                 .background(Color.Black),
             contentAlignment = Alignment.Center,
         ) {

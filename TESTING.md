@@ -46,19 +46,22 @@ behavior they belong to.
 
 For each, swipe back slowly, cancel, then swipe again and complete. → The predictive animation previews the screen below, cancelling restores the screen, and completing goes back.
 
-- [ ] On a phone: an agent back to the list. → The agent shrinks to show the list behind it.
+- [ ] On a phone: an agent back to the list, from the left edge and then the right. → The agent shrinks with rounded corners and moves toward the side away from your finger's edge, following the finger a little up and down; the list behind stays still and dimmed slightly. Completing lets the agent carry on and fade; cancelling settles it back square.
+- [ ] Compare with a system app: in Settings, open a page and swipe back slowly from each edge, then do the same from an agent in Fleet. → The shrink, the rounded corners, the shift away from the edge, the vertical follow and the commit and cancel feel the same.
+- [ ] On a tablet with the list showing, swipe back from an agent and from a subagent. → Only the agent's pane lifts; the list stays put. Completing shows the new-agent page (or the parent) fading in.
+- [ ] Turn on **Remove animations**, then swipe back from an agent. → Nothing moves during the gesture, and back takes effect on release.
 - [ ] Settings, Roles, a role page, Providers, a provider page, its Access page, Plugins and a plugin page.
 - [ ] The new-agent page, its Options sheet and an option's page (such as a list), and a role page's Tools page, a tool's sheet and the system prompt reader. → Each closes back to what opened it.
 - [ ] Open a page inside the role editor (Tools, then a tool). → Back returns step by step to the editor, and the editor's own “Discard changes?” only asks when leaving it.
 - [ ] Edit a role and change something, then swipe back. → The animation starts and “Discard changes?” asks before leaving. Unchanged, it leaves at once.
 - [ ] Edit a provider and change a field, then swipe back. → The animation shows the provider page and “Discard changes?” asks first. Same for **Add provider**, **Add plugin** and **Upgrade**. On **Review access** (and a plugin's review), back returns to the form with nothing lost, and the form's action reopens the review.
 - [ ] Open the agent actions menu, turn it to **Snooze**, then open the role chooser and the snooze date and time pickers. → Back closes each (the menu at once, from either page), with the chooser sheet following the gesture.
-- [ ] Open an image full size. → It shrinks with the gesture and closes.
+- [ ] Open an image full size. → It shrinks with rounded corners away from your finger's edge, and fades as it closes.
 - [ ] Open a subagent's subagent from Trace, then go back twice. → Each step returns to the agent below, at its call.
 - [ ] On a phone, tap a Trace row of a call that created an agent, then its link in the details sheet. Swipe back slowly and cancel, then complete. → The subagent shows with no sheet over it; the gesture previews the parent and back returns to it, with the row selected and its sheet open again. Do the same on a tablet with the details pane, and from a running call's link.
-- [ ] Open Trace from an agent's ⋮ menu (**Show trace**), then go back. → Trace eases away under the gesture and chat returns; the next back leaves the agent.
+- [ ] Open Trace from an agent's ⋮ menu (**Show trace**), then go back. → Trace lifts away under the gesture like a screen and chat fades in; the next back leaves the agent.
 - [ ] On a phone, tap a Trace row. → It highlights and its details open in a sheet partway up; drag it to full height and scroll inside. Swipe back slowly and cancel, then complete. → The sheet follows the gesture and closes; Trace remains with nothing selected.
-- [ ] On a tablet in landscape, tap a Trace row, then another. → The details open in a third pane beside Trace and the list; the second row replaces them. Swipe back. → The pane eases away, and the next back returns to chat. In portrait (or a narrower window), the list steps aside while the pane shows, and **Show agent list** closes the details.
+- [ ] On a tablet in landscape, tap a Trace row, then another. → The details open in a third pane beside Trace and the list; the second row replaces them. Swipe back. → The pane shrinks and moves away from your finger's edge, and the next back returns to chat. In portrait (or a narrower window), the list steps aside while the pane shows, and **Show agent list** closes the details.
 - [ ] Open a notification for an agent, then go back. → It returns to the list.
 
 ## Composer and keyboard (IME)

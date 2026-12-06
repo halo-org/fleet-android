@@ -7,7 +7,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
-import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,7 +26,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
@@ -41,7 +39,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -79,6 +76,9 @@ import org.halo.fleet.ui.actions.StatusMenuButton
 import org.halo.fleet.ui.actions.perform
 import org.halo.fleet.ui.actions.statusMenu
 import org.halo.fleet.ui.agents.LocalClock
+import org.halo.fleet.ui.back.BackPreviewHandler
+import org.halo.fleet.ui.back.backPreview
+import org.halo.fleet.ui.back.rememberBackPreviewState
 import org.halo.fleet.ui.conversation.StallNoticeBar
 import org.halo.fleet.ui.composer.AgentComposer
 import org.halo.fleet.ui.connection.ConnectionPillState
@@ -446,16 +446,9 @@ fun AgentScreenContent(
         parent != null -> StatusMenu.viewOnly(trace.showing)
         else -> null
     }
-    var backProgress by remember { mutableFloatStateOf(0f) }
+    val backToChat = rememberBackPreviewState(replaces = true)
     val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
-    PredictiveBackHandler(enabled = inTrace) { progress ->
-        try {
-            progress.collect { backProgress = it.progress }
-            onShowTrace(false)
-        } finally {
-            backProgress = 0f
-        }
-    }
+    BackPreviewHandler(backToChat, enabled = inTrace) { onShowTrace(false) }
     DetailScreen(
         title = title,
         listShowing = chrome.listShowing,
@@ -495,15 +488,8 @@ fun AgentScreenContent(
             }
         },
     ) {
-        Box(
-            Modifier.graphicsLayer {
-                // Going back from Trace previews chat by easing Trace away under the finger.
-                val scale = 1f - backProgress * BACK_SCALE
-                scaleX = scale
-                scaleY = scale
-                alpha = 1f - backProgress * BACK_FADE
-            },
-        ) {
+        // Going back from Trace lifts it away under the finger, and chat fades in.
+        Box(Modifier.backPreview(scrim = true, color = MaterialTheme.colorScheme.background) { backToChat.preview }) {
             content()
             if (metadata != null) ViewAnnouncement(trace.showing)
         }
@@ -536,8 +522,6 @@ private fun ViewAnnouncement(trace: Boolean) {
     )
 }
 
-private const val BACK_SCALE = 0.06f
-private const val BACK_FADE = 0.3f
 private const val ANNOUNCEMENT_MILLIS = 3_000L
 
 /** Whether the agent was created by another agent's tool call, and so takes no messages from people. */
