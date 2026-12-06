@@ -108,18 +108,19 @@ class MessageTextTest {
     private fun clip() = RuntimeEnvironment.getApplication().getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.text
 
     @Test
-    fun `only the latest reply shows its copy button`() {
+    fun `every finished reply shows its copy button`() {
         show {
             Column {
                 ChatItemView(finished("event:1", "Earlier notes"), images, onOpenImage = {})
-                ChatItemView(finished("event:2", "Latest notes"), images, onOpenImage = {}, latest = true)
+                ChatItemView(finished("event:2", "Latest notes"), images, onOpenImage = {})
             }
         }
 
-        assertEquals(1, compose.onAllNodesWithContentDescription("Copy response").fetchSemanticsNodes().size)
-        compose.onNodeWithContentDescription("Copy response").performClick()
+        val buttons = compose.onAllNodesWithContentDescription("Copy response")
+        assertEquals(2, buttons.fetchSemanticsNodes().size)
+        buttons[0].performClick()
         compose.waitForIdle()
-        assertEquals("Latest notes", clip())
+        assertEquals("Earlier notes", clip())
     }
 
     @Test

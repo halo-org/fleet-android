@@ -146,8 +146,8 @@ internal fun ChatList(
     onLeave: (ReadingPosition) -> Unit,
     modifier: Modifier = Modifier,
     // It captures nothing: a composable lambda that did would recompose every item whenever the chat does.
-    itemContent: @Composable LazyItemScope.(item: ChatItem, images: BlobImages, rise: Boolean, latest: Boolean, onOpenImage: (String) -> Unit) -> Unit =
-        { item, images, rise, latest, onOpenImage -> ChatItemView(item, images, onOpenImage, Modifier.riseIn(rise), latest) },
+    itemContent: @Composable LazyItemScope.(item: ChatItem, images: BlobImages, rise: Boolean, onOpenImage: (String) -> Unit) -> Unit =
+        { item, images, rise, onOpenImage -> ChatItemView(item, images, onOpenImage, Modifier.riseIn(rise)) },
 ) {
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -170,7 +170,6 @@ internal fun ChatList(
     val status = chat.status
     val rising = chat.rising
     // Only the newest finished reply shows its actions; the others keep them behind a long-press.
-    val latestReply = remember(history) { history.lastOrNull { it is ChatItem.AgentReply }?.key }
 
     // The first layout already shows where the reader left off, or the end.
     val restore = remember { chat.restore?.takeUnless { it.end } }
@@ -236,15 +235,15 @@ internal fun ChatList(
                 // Messages swap in for the reply in progress and the steering they were, so
                 // they neither fade nor move; those that arrive live rise into place instead.
                 items(history, key = { it.key }, contentType = { it.contentType }) { item ->
-                    itemContent(item, images, item.key in rising, item.key == latestReply) { viewing = it }
+                    itemContent(item, images, item.key in rising) { viewing = it }
                 }
                 if (showPreview) {
                     item(key = ChatItem.PREVIEW, contentType = REPLY) {
-                        chat.preview?.let { ChatItemView(it, images, onOpenImage = {}, Modifier.itemMotion(this, move = false, fadeOut = false), latest = true) }
+                        chat.preview?.let { ChatItemView(it, images, onOpenImage = {}, Modifier.itemMotion(this, move = false, fadeOut = false)) }
                     }
                 }
                 items(pending, key = { it.key }, contentType = { it.contentType }) { item ->
-                    itemContent(item, images, item.key in rising, false) { viewing = it }
+                    itemContent(item, images, item.key in rising) { viewing = it }
                 }
                 status.indicator?.let { indicator ->
                     item(key = INDICATOR, contentType = INDICATOR) { WorkingIndicator(indicator, Modifier.itemMotion(this, move = false, fadeOut = false)) }
@@ -287,12 +286,12 @@ private fun List<ChatItem>.indexOfPosition(position: ReadingPosition): Int? {
         .takeIf { it >= 0 }
 }
 
-/** One message or marker. The [latest] reply shows its actions. */
+/** One message or marker. */
 @Composable
-internal fun ChatItemView(item: ChatItem, images: BlobImages, onOpenImage: (String) -> Unit, modifier: Modifier = Modifier, latest: Boolean = false) {
+internal fun ChatItemView(item: ChatItem, images: BlobImages, onOpenImage: (String) -> Unit, modifier: Modifier = Modifier) {
     when (item) {
         is ChatItem.UserMessage -> UserMessage(item, images, onOpenImage, modifier)
-        is ChatItem.AgentReply -> AgentReply(item, latest, modifier)
+        is ChatItem.AgentReply -> AgentReply(item, modifier)
         is ChatItem.ToolImages -> ToolImages(item, images, onOpenImage, modifier)
         is ChatItem.Marker -> Marker(item.kind, modifier)
     }
@@ -333,16 +332,16 @@ private fun UserMessage(message: ChatItem.UserMessage, images: BlobImages, onOpe
 }
 
 @Composable
-private fun AgentReply(reply: ChatItem.AgentReply, latest: Boolean, modifier: Modifier) {
+private fun AgentReply(reply: ChatItem.AgentReply, modifier: Modifier) {
     val label = stringResource(if (reply.streaming) R.string.agent_response_in_progress else R.string.agent_response)
     Column(modifier.fillMaxWidth().semantics { contentDescription = label }) {
         ReplyActions(reply) { MarkdownBlocks(reply.blocks) }
-        // The latest reply has a quiet row of actions under it, its first glyph in line with the text.
-        // A reply in progress keeps that room, so the finished reply that replaces it does not jump.
+        // Every reply has a quiet row of actions under it, its first glyph in line with the text, so nothing
+        // moves when a newer reply arrives. A reply in progress keeps that room for the finished reply.
         val text = reply.copyText
         if (text == null) {
             Spacer(Modifier.height(ACTIONS_HEIGHT))
-        } else if (latest) {
+        } else {
             Row(Modifier.height(ACTIONS_HEIGHT).offset(x = -CopyGlyphInset), verticalAlignment = Alignment.CenterVertically) {
                 CopyButton({ text }, stringResource(R.string.copy_response))
             }
