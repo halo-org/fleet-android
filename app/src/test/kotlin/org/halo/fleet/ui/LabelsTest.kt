@@ -4,14 +4,18 @@ import android.text.format.DateUtils
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import org.halo.fleet.sync.AgentSummary
 import org.halo.fleet.sync.Agents
 import org.halo.fleet.sync.Inbox
-import org.halo.fleet.ui.actions.StatusLine
-import org.halo.fleet.ui.actions.StatusMenu
+import org.halo.fleet.ui.actions.statusMenu
 import org.halo.fleet.ui.agents.AgentRow
 import org.halo.fleet.ui.agents.AgentRowModel
 import org.halo.fleet.ui.agents.LocalClock
@@ -50,17 +54,35 @@ class LabelsTest {
         compose.onNode(hasContentDescription(full, substring = true)).assertExists()
     }
 
-    @Test
-    fun `the state under an agent's title says until when it sleeps and that it is pinned`() {
-        val until = SampleAgents.clock.millis() + 24 * 60 * 60_000L
-        val menu = StatusMenu(
-            inbox = Inbox.SNOOZED, until = until, pinned = true, rename = true, pin = true,
-            restore = true, settle = true, snooze = true, stopBackground = false, delete = true,
-        )
-        show { StatusLine(menu) }
+    private fun showAgent(inbox: String, until: Long? = null) = show {
+        val summary = AgentSummary(id = "7", role = "assistant", title = "Draft the notes", inbox = inbox, until = until, pinned = 1, metadataVersion = "5")
+        AgentScreenContent(
+            chat = ChatState(),
+            trace = TraceState(),
+            agentId = "7",
+            agents = Agents(listOf(summary), emptySet()),
+            roleTitles = emptyMap(),
+            chrome = DetailChrome(listShowing = true, stalled = 0, connection = null, live = true, connectionDown = false, onBack = {}, onRetryConnection = {}),
+            onShowTrace = {},
+            menu = statusMenu(summary, null),
+        ) {}
+    }
 
-        compose.onNode(hasContentDescription("Snoozed until ", substring = true) and hasContentDescription(", pinned", substring = true))
-            .assertExists()
+    @Test
+    fun `a snoozed agent's title has when it wakes under it, and no pin`() {
+        showAgent(Inbox.SNOOZED, until = SampleAgents.clock.millis() + 24 * 60 * 60_000L)
+
+        compose.onNodeWithText("Snoozed until ", substring = true).assertExists()
+        compose.onNode(hasText("Draft the notes") and SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription)).assertExists()
+        compose.onNode(hasText("pinned", substring = true, ignoreCase = true)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a working agent's state is heard with its title rather than shown`() {
+        showAgent(Inbox.BUSY)
+
+        compose.onNodeWithText("Working").assertDoesNotExist()
+        compose.onNodeWithText("Draft the notes").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Working"))
     }
 
     @Test

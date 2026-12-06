@@ -11,6 +11,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSerializable
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -29,6 +30,7 @@ import org.halo.fleet.ui.trace.TraceState
 import org.halo.fleet.ui.trace.WithTraceDetails
 import org.halo.fleet.ui.trace.input
 import org.halo.fleet.ui.trace.traceRows
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
@@ -152,6 +154,18 @@ class ListToggleTest {
     @Test
     @Config(qualifiers = WIDE_TABLET)
     fun `the list hides and shows beside an open agent on a wide tablet`() = hideAndShowTwice(Destination.Agent(SampleAgents.READY))
+
+    @Test
+    @Config(qualifiers = WIDE_TABLET)
+    fun `the list is hidden and shown again from the same place`() {
+        show(Destination.Agent(SampleAgents.READY))
+        compose.waitForIdle()
+        val hide = compose.onNodeWithContentDescription("Hide agent list").getBoundsInRoot()
+
+        tap("Hide agent list")
+        val showList = compose.onNodeWithContentDescription("Show agent list", substring = true).getBoundsInRoot()
+        assertEquals(hide, showList)
+    }
 
     @Test
     fun `a hidden list stays hidden through rotation, and a narrow window shows the screen alone`() {

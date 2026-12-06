@@ -136,7 +136,8 @@ class AccessibilityTest {
         assertControlsLabelled()
         assertTrue(compose.onAllNodesWithContentDescription("Your message").fetchSemanticsNodes().isNotEmpty())
         assertEquals(1, compose.onAllNodesWithContentDescription("Agent response in progress").fetchSemanticsNodes().size)
-        assertTrue(headings().contains("Agents"))
+        // The navigation bar names the list's section, so only its pane title says “Agents”.
+        assertEquals(listOf("Summarize customer feedback from the last three sprint reviews"), headings())
         assertTrue(paneTitles().containsAll(listOf("Agents", "Summarize customer feedback from the last three sprint reviews")))
     }
 
