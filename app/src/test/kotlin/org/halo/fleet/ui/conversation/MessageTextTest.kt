@@ -135,6 +135,21 @@ class MessageTextTest {
         compose.onNodeWithText("Copy").assertDoesNotExist()
     }
 
+    @Test
+    fun `a reply's menu fades out where it opened`() {
+        show { ChatItemView(finished("event:1", "Earlier notes"), images, onOpenImage = {}) }
+        compose.onNodeWithText("Earlier notes").performTouchInput { longClick(center) }
+        compose.waitForIdle()
+        val opened = compose.onNodeWithText("Copy").fetchSemanticsNode().positionOnScreen
+
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithText("Copy").performClick()
+        compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.advanceTimeByFrame()
+        assertEquals(opened, compose.onNodeWithText("Copy").fetchSemanticsNode().positionOnScreen)
+        compose.mainClock.autoAdvance = true
+    }
+
     @OptIn(ExperimentalTestApi::class)
     @Test
     fun `a right click opens a reply's menu at the pointer, without a tick`() {

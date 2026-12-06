@@ -71,7 +71,9 @@ internal fun ReplyActions(reply: ChatItem.AgentReply, modifier: Modifier = Modif
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
-    var menuAt by remember { mutableStateOf<Offset?>(null) }
+    // Where the menu opened, kept after it closes so that it fades out in place.
+    var menuAt by remember { mutableStateOf(Offset.Zero) }
+    var menuOpen by remember { mutableStateOf(false) }
     var height by remember { mutableStateOf(0) }
     var selecting by remember { mutableStateOf(false) }
     val copyLabel = stringResource(R.string.copy_response)
@@ -80,12 +82,16 @@ internal fun ReplyActions(reply: ChatItem.AgentReply, modifier: Modifier = Modif
     Box(
         modifier
             .onSizeChanged { height = it.height }
-            .onSecondaryClick { at -> menuAt = at }
+            .onSecondaryClick { at ->
+                menuAt = at
+                menuOpen = true
+            }
             .pointerInput(Unit) {
                 detectTapGestures(
                     onLongPress = { at ->
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         menuAt = at
+                        menuOpen = true
                     },
                 )
             }
@@ -104,10 +110,10 @@ internal fun ReplyActions(reply: ChatItem.AgentReply, modifier: Modifier = Modif
     ) {
         content()
         GroupedMenu(
-            expanded = menuAt != null,
-            onDismissRequest = { menuAt = null },
+            expanded = menuOpen,
+            onDismissRequest = { menuOpen = false },
             // The menu opens where the finger is, rather than below a reply that may be taller than the screen.
-            offset = menuAt?.let { with(density) { DpOffset(it.x.toDp(), (it.y - height).toDp()) } } ?: DpOffset.Zero,
+            offset = with(density) { DpOffset(menuAt.x.toDp(), (menuAt.y - height).toDp()) },
         ) {
             MenuGroup(0, 1) {
                 MenuItem(
@@ -116,7 +122,7 @@ internal fun ReplyActions(reply: ChatItem.AgentReply, modifier: Modifier = Modif
                     index = 0,
                     count = 2,
                     onClick = {
-                        menuAt = null
+                        menuOpen = false
                         copy()
                     },
                 )
@@ -126,7 +132,7 @@ internal fun ReplyActions(reply: ChatItem.AgentReply, modifier: Modifier = Modif
                     index = 1,
                     count = 2,
                     onClick = {
-                        menuAt = null
+                        menuOpen = false
                         selecting = true
                     },
                 )
