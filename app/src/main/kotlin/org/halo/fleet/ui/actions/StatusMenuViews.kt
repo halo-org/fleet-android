@@ -1,16 +1,13 @@
 package org.halo.fleet.ui.actions
 
 import android.text.format.DateFormat
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.CheckableDropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -27,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,6 +33,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -45,21 +44,35 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.IntrinsicMeasurable
+import androidx.compose.ui.layout.IntrinsicMeasureScope
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasurePolicy
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.round
 import org.halo.fleet.R
 import org.halo.fleet.sync.Inbox
+import org.halo.fleet.ui.AnchoredMenuPosition
 import org.halo.fleet.ui.GroupedMenu
+import org.halo.fleet.ui.LocalMenuPosition
 import org.halo.fleet.ui.MenuGroup
 import org.halo.fleet.ui.MenuItem
 import org.halo.fleet.ui.MenuItemPadding
@@ -227,22 +240,79 @@ internal fun MenuContent(menu: StatusMenu, focusFirst: Boolean, onClose: () -> U
             focusAfterTurn = null
         }
     }
+    var turns by remember { mutableIntStateOf(0) }
     fun turn(to: MenuPage) {
         if (focused != null) focusAfterTurn = if (to == MenuPage.Snooze) MenuAction.SnoozeHour else OpenSnooze
         focused = null
         chosenPage = to
+        turns++
     }
     val forward = if (LocalLayoutDirection.current == LayoutDirection.Ltr) Key.DirectionRight else Key.DirectionLeft
     val backward = if (forward == Key.DirectionRight) Key.DirectionLeft else Key.DirectionRight
-    val motion = MaterialTheme.motionScheme
-    val density = LocalDensity.current
-    // The menu keeps its widest width, so that turning pages does not narrow it under the finger.
-    var widest by remember { mutableIntStateOf(0) }
-    AnimatedContent(
-        targetState = page,
+    // Each turn fades the new page in, and the menu takes its size at once.
+    val fadeSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    val fade = remember(turns) { Animatable(if (turns == 0) 1f else 0f) }
+    LaunchedEffect(fade) {
+        if (coroutineContext[MotionDurationScale]?.scaleFactor == 0f) fade.snapTo(1f) else fade.animateTo(1f, fadeSpec)
+    }
+    val menuPosition = LocalMenuPosition.current
+    val placement = remember(page, fade, menuPosition) { PagePlacement(page, fade, menuPosition) }
+    Layout(
+        content = {
+            pages.keys.filter { it == MenuPage.Main || menu.snooze }.forEach { eachPage ->
+                key(eachPage) {
+                    val groups = pages.getValue(eachPage)
+                    val until = menu.until?.takeIf { eachPage == MenuPage.Main }
+                    val labelled = groups.indexOfFirst { group -> group.any { it.key == MenuAction.Restore } }.coerceAtLeast(0)
+                    // The page not shown is measured but not placed: it takes no touches or focus, and it is hidden from accessibility.
+                    Column(Modifier.layoutId(eachPage).then(if (eachPage == page) Modifier else Modifier.clearAndSetSemantics {})) {
+                        groups.forEachIndexed { index, items ->
+                            MenuGroup(index, groups.size) {
+                                if (until != null && index == labelled) {
+                                    MenuDefaults.DropdownMenuGroupLabel(padding = GROUP_LABEL_PADDING) {
+                                        Text(stringResource(R.string.inbox_until, snoozeTime(until)), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                                items.forEachIndexed { position, item ->
+                                    MenuItem(
+                                        item,
+                                        position,
+                                        items.size,
+                                        pinned = menu.pinned,
+                                        modifier = Modifier
+                                            .focusRequester(focus.getValue(item.key))
+                                            .onFocusChanged {
+                                                if (it.isFocused) {
+                                                    focused = item.key
+                                                } else if (focused == item.key && item.key in shown) {
+                                                    focused = null
+                                                }
+                                            },
+                                    ) {
+                                        when (val key = item.key) {
+                                            OpenSnooze -> turn(MenuPage.Snooze)
+                                            CloseSnooze -> turn(MenuPage.Main)
+                                            is MenuAction -> onChoose(key)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
         modifier = Modifier
-            .widthIn(min = with(density) { widest.toDp() })
-            .onSizeChanged { widest = maxOf(widest, it.width) }
+            .pointerInput(placement) {
+                // A touch beside a shorter page is outside the menu, as it looks.
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    if (!placement.bounds.contains(down.position.round())) {
+                        down.consume()
+                        onClose()
+                    }
+                }
+            }
             .onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when {
@@ -255,51 +325,53 @@ internal fun MenuContent(menu: StatusMenu, focusFirst: Boolean, onClose: () -> U
                 }
                 true
             },
-        transitionSpec = {
-            // The menu takes the new page's size at once and the page fades in: a slide, or the old page lingering,
-            // would spill past the menu's window while it resizes.
-            (fadeIn(motion.fastEffectsSpec()) togetherWith ExitTransition.None).using(SizeTransform(clip = false) { _, _ -> snap() })
-        },
-        label = "status menu page",
-    ) { shownPage ->
-        val groups = pages.getValue(shownPage)
-        val until = menu.until?.takeIf { shownPage == MenuPage.Main }
-        val labelled = groups.indexOfFirst { group -> group.any { it.key == MenuAction.Restore } }.coerceAtLeast(0)
-        Column {
-            groups.forEachIndexed { index, items ->
-                MenuGroup(index, groups.size) {
-                    if (until != null && index == labelled) {
-                        MenuDefaults.DropdownMenuGroupLabel(padding = GROUP_LABEL_PADDING) {
-                            Text(stringResource(R.string.inbox_until, snoozeTime(until)), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                    items.forEachIndexed { position, item ->
-                        MenuItem(
-                            item,
-                            position,
-                            items.size,
-                            pinned = menu.pinned,
-                            modifier = Modifier
-                                .focusRequester(focus.getValue(item.key))
-                                .onFocusChanged {
-                                    if (it.isFocused) {
-                                        focused = item.key
-                                    } else if (focused == item.key && item.key in shown) {
-                                        focused = null
-                                    }
-                                },
-                        ) {
-                            when (val key = item.key) {
-                                OpenSnooze -> turn(MenuPage.Snooze)
-                                CloseSnooze -> turn(MenuPage.Main)
-                                is MenuAction -> onChoose(key)
-                            }
-                        }
-                    }
-                }
-            }
+        measurePolicy = placement,
+    )
+}
+
+/**
+ * Lays out the menu's pages as large as the largest, so that turning a page
+ * changes neither the size nor the place of the menu's window, and shows
+ * only [page], faded by [fade], against the edge [position] keeps: its top,
+ * or its bottom when the menu opened above its anchor.
+ */
+private class PagePlacement(
+    private val page: MenuPage,
+    private val fade: Animatable<Float, AnimationVector1D>,
+    private val position: AnchoredMenuPosition?,
+) : MeasurePolicy {
+
+    /** Where the shown page is, as last placed. */
+    var bounds = IntRect.Zero
+        private set
+
+    override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints): MeasureResult {
+        val width = if (constraints.hasFixedWidth) {
+            constraints.maxWidth
+        } else {
+            measurables.maxOf { it.maxIntrinsicWidth(constraints.maxHeight) }.coerceIn(constraints.minWidth, constraints.maxWidth)
+        }
+        val placeables = measurables.map { it.measure(constraints.copy(minWidth = width, maxWidth = width, minHeight = 0)) }
+        val height = placeables.maxOf { it.height }.coerceIn(constraints.minHeight, constraints.maxHeight)
+        return layout(width, height) {
+            val shown = placeables[measurables.indexOfFirst { it.layoutId == page }.coerceAtLeast(0)]
+            val y = if (position?.opensAbove == true) height - shown.height else 0
+            bounds = IntRect(0, y, width, y + shown.height)
+            shown.placeWithLayer(0, y) { alpha = fade.value }
         }
     }
+
+    override fun IntrinsicMeasureScope.minIntrinsicWidth(measurables: List<IntrinsicMeasurable>, height: Int) =
+        measurables.maxOf { it.minIntrinsicWidth(height) }
+
+    override fun IntrinsicMeasureScope.maxIntrinsicWidth(measurables: List<IntrinsicMeasurable>, height: Int) =
+        measurables.maxOf { it.maxIntrinsicWidth(height) }
+
+    override fun IntrinsicMeasureScope.minIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int) =
+        measurables.maxOf { it.minIntrinsicHeight(width) }
+
+    override fun IntrinsicMeasureScope.maxIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int) =
+        measurables.maxOf { it.maxIntrinsicHeight(width) }
 }
 
 /** [item], at [index] of the [count] in its group. **Pin** is checked while the agent is [pinned]. */

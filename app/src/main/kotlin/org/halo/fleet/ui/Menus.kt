@@ -13,6 +13,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenuGroup
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenuPopup
+import androidx.compose.material3.DropdownMenuPopupPositionProvider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
@@ -22,13 +23,23 @@ import androidx.compose.material3.MenuItemShapes
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
 import androidx.compose.ui.window.PopupProperties
@@ -37,7 +48,9 @@ import androidx.compose.ui.window.PopupProperties
  * A menu anchored below the layout around it, or above it where there is
  * no room, offset by [offset]. Its [content] is [MenuGroup]s: rounded
  * sections with small gaps between them, as Material 3 Expressive menus
- * have in place of dividers. A menu taller than the window scrolls.
+ * have in place of dividers. A menu taller than the window scrolls. While
+ * open, the menu keeps the side and the edges it opened with, as
+ * [AnchoredMenuPosition] does.
  */
 @Composable
 fun GroupedMenu(
@@ -47,15 +60,82 @@ fun GroupedMenu(
     properties: PopupProperties = MenuDefaults.DefaultMenuProperties,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val opening = MenuDefaults.rememberDropdownMenuPopupPositionProvider(MenuAnchorPosition.Below, offset)
+    val position = remember(opening) { AnchoredMenuPosition(opening) }
     DropdownMenuPopup(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
         modifier = Modifier.verticalScroll(rememberScrollState()).padding(MenuShadowRoom),
-        popupPositionProvider = MenuDefaults.rememberDropdownMenuPopupPositionProvider(MenuAnchorPosition.Below, offset),
+        popupPositionProvider = position,
         properties = properties,
-        content = content,
-    )
+    ) {
+        // Each time the menu opens, it chooses its side afresh.
+        DisposableEffect(position) { onDispose { position.forget() } }
+        CompositionLocalProvider(LocalMenuPosition provides position) { content() }
+    }
 }
+
+/**
+ * Places a menu as [opening] does when it opens, then keeps it there as its
+ * size changes: the edge nearest its anchor stays where it was, above or
+ * below the anchor and at its start or end, and the menu stays inside the
+ * window. A menu that opened above its anchor, where there was no room
+ * below, grows and shrinks upward.
+ */
+class AnchoredMenuPosition(private val opening: DropdownMenuPopupPositionProvider) : DropdownMenuPopupPositionProvider {
+
+    /** Whether the menu opened above its anchor, so that its bottom edge is the one that stays. */
+    var opensAbove: Boolean by mutableStateOf(false)
+        private set
+
+    private var pin: Pin? = null
+
+    override val transformOrigin: TransformOrigin
+        get() = opening.transformOrigin
+
+    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
+        val pin = pin ?: Pin.of(IntRect(opening.calculatePosition(anchorBounds, windowSize, layoutDirection, popupContentSize), popupContentSize), anchorBounds).also {
+            pin = it
+            opensAbove = it.above
+        }
+        val at = pin.place(anchorBounds, popupContentSize)
+        return IntOffset(
+            at.x.coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0)),
+            at.y.coerceIn(0, (windowSize.height - popupContentSize.height).coerceAtLeast(0)),
+        )
+    }
+
+    /** Forgets where the menu opened, once it has closed. */
+    fun forget() {
+        pin = null
+        opensAbove = false
+    }
+
+    /** The menu's edges nearest its anchor, [above] or below it and at its [right] or left, and their distances from it. */
+    private class Pin(val above: Boolean, val right: Boolean, val dx: Int, val dy: Int) {
+
+        fun place(anchor: IntRect, size: IntSize) = IntOffset(
+            x = if (right) anchor.right + dx - size.width else anchor.left + dx,
+            y = if (above) anchor.top + dy - size.height else anchor.bottom + dy,
+        )
+
+        companion object {
+            fun of(menu: IntRect, anchor: IntRect): Pin {
+                val above = menu.center.y < anchor.center.y
+                val right = menu.center.x < anchor.center.x
+                return Pin(
+                    above = above,
+                    right = right,
+                    dx = if (right) menu.right - anchor.right else menu.left - anchor.left,
+                    dy = if (above) menu.bottom - anchor.top else menu.top - anchor.bottom,
+                )
+            }
+        }
+    }
+}
+
+/** The position of the [GroupedMenu] around this content, if any. */
+val LocalMenuPosition = staticCompositionLocalOf<AnchoredMenuPosition?> { null }
 
 /**
  * Group [index] of the [count] in a menu, shaped for its place, after a gap
