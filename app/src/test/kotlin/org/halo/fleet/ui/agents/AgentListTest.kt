@@ -8,6 +8,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.test.rightClick
+import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
@@ -148,5 +161,65 @@ class AgentListTest {
         compose.onNodeWithText("Menu of 2").performClick()
         compose.onNodeWithText("Menu of 2").assertDoesNotExist()
         compose.onNodeWithText("Agent 2").assertIsDisplayed()
+    }
+
+    private lateinit var inputMode: InputModeManager
+
+    private fun showMenuList(opened: MutableList<String>) {
+        val menu = RowMenu(available = { true }) { agent, expanded, _, onClose ->
+            if (expanded) Text("Menu of $agent", Modifier.clickable(onClick = onClose))
+        }
+        compose.setContent {
+            FleetTheme(lightColorScheme()) {
+                inputMode = LocalInputModeManager.current
+                AgentLazyList(
+                    content = listing(listOf(row("1"), row("2"))),
+                    openAgent = null,
+                    returnTo = null,
+                    listState = rememberLazyListState(),
+                    bottom = 0.dp,
+                    onOpenAgent = { opened += it },
+                    onLoadSettled = {},
+                    rowMenu = menu,
+                    onFocusedRowLeft = {},
+                )
+            }
+        }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun `a right click opens the row's menu at the pointer rather than the agent`() {
+        val opened = mutableListOf<String>()
+        showMenuList(opened)
+        val row = compose.onNodeWithText("Agent 2")
+        val bounds = row.getUnclippedBoundsInRoot()
+        val at = with(compose.density) { Offset(120.dp.toPx(), 20.dp.toPx()) }
+
+        row.performMouseInput { rightClick(at) }
+
+        val menu = compose.onNodeWithText("Menu of 2").getUnclippedBoundsInRoot()
+        assertEquals(bounds.left + 120.dp, menu.left)
+        assertEquals(bounds.top + 20.dp, menu.top)
+        assertEquals(emptyList<String>(), opened)
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun `the context-menu key and Shift+F10 open a focused row's menu`() {
+        val opened = mutableListOf<String>()
+        showMenuList(opened)
+        val row = compose.onNodeWithText("Agent 2")
+        compose.runOnIdle { inputMode.requestInputMode(InputMode.Keyboard) }
+
+        row.requestFocus()
+        row.performKeyInput { pressKey(Key.Menu) }
+        compose.onNodeWithText("Menu of 2").performClick()
+        compose.onNodeWithText("Menu of 2").assertDoesNotExist()
+
+        row.requestFocus()
+        row.performKeyInput { withKeyDown(Key.ShiftLeft) { pressKey(Key.F10) } }
+        compose.onNodeWithText("Menu of 2").assertIsDisplayed()
+        assertEquals(emptyList<String>(), opened)
     }
 }

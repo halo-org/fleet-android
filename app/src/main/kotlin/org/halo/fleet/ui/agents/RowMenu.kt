@@ -21,10 +21,13 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.unit.round
+import org.halo.fleet.ui.onSecondaryClick
+import org.halo.fleet.ui.opensContextMenu
 
 /**
  * The menu a long-press opens on an agent's row. [available] says whether
@@ -84,8 +87,9 @@ internal class RowMenuState {
 
 /**
  * An agent's [row] with the anchor of its long-press [menu]: where a finger
- * pressed the row, or the row's bottom end when a keyboard or a screen
- * reader opened it. Closing the menu returns focus to the row.
+ * or a right click pressed the row, or the row's bottom end when a keyboard
+ * or a screen reader opened it. The context-menu key and Shift+F10 open it
+ * too. Closing the menu returns focus to the row.
  */
 @Composable
 internal fun RowWithMenu(
@@ -106,13 +110,20 @@ internal fun RowWithMenu(
     val hosting = menu != null && state.agent == agent
     val rowFocus = remember { FocusRequester() }
     val pressing = if (menu == null) {
-        Modifier
+        Modifier.onSecondaryClick {}
     } else {
-        Modifier.pointerInput(agent, state) {
-            awaitEachGesture {
-                state.press(agent, awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial).position)
+        Modifier
+            .pointerInput(agent, state) {
+                awaitEachGesture {
+                    state.press(agent, awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial).position)
+                }
             }
-        }
+            .onSecondaryClick { if (menu.available()) state.open(agent, byKeyboard = false) }
+            .onKeyEvent { event ->
+                val opens = opensContextMenu(event)
+                if (opens && menu.available()) state.open(agent, byKeyboard = true)
+                opens
+            }
     }
     Box(modifier.then(pressing).then(if (hosting) Modifier.focusRequester(rowFocus) else Modifier)) {
         row(onLongClick)

@@ -127,6 +127,8 @@ For each, swipe back slowly, cancel, then swipe again and complete. → The pred
 - [ ] While an agent works, right-click send with a mouse, then focus send and press the menu key and Shift+F10. → Each opens the delivery menu. Escape closes it, with focus back in the field.
 - [ ] On a tablet, open the agent actions with Enter and choose **Pin** with Enter. → The menu closes and the actions button is focused. Open it again, move to **Snooze** and press Right. → **For an hour** is focused; Left returns to **Snooze**.
 - [ ] Focus an agent row and hold Enter. → The actions menu opens at the row's end on its first item; Escape closes it with focus back on the row.
+- [ ] With a mouse or trackpad, right-click an agent row, a finished reply, and send while an agent works and while it is idle. → The row's actions open at the pointer without opening the agent, the reply's **Copy** and **Select text** open at the pointer, and send's delivery menu opens; idle send neither sends nor interrupts. No tick is felt. Right-click selected text in the composer and in your own message. → The system's text menu still opens.
+- [ ] Focus an agent row and press the menu key, then Shift+F10. → Each opens the actions menu at the row's end.
 - [ ] Open a role low in the role list with Enter, press Escape. → The list is back where it was with that role focused. Same for a provider in Providers, the Plugins row and a plugin in Plugins.
 - [ ] On the new-agent page with a keyboard, send with a required option missing. → The Options sheet opens with the row at fault focused; Enter opens its editor with the field focused.
 - [ ] Focus a running call's **Show call** in Trace, let the call finish, then press Tab. → Focus continues from the next call or the top bar.

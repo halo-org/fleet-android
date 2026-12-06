@@ -52,11 +52,13 @@ import org.halo.fleet.R
 import org.halo.fleet.ui.GroupedMenu
 import org.halo.fleet.ui.MenuGroup
 import org.halo.fleet.ui.MenuItem
+import org.halo.fleet.ui.onSecondaryClick
 
 /**
- * A finished reply's [content], which a long-press opens a small menu on,
- * at the finger: **Copy**, and **Select text**, which shows the reply on
- * its own to select from. Screen readers find both as actions on the reply.
+ * A finished reply's [content], which a long-press or a right click opens a
+ * small menu on, at the pointer: **Copy**, and **Select text**, which shows
+ * the reply on its own to select from. Screen readers find both as actions
+ * on the reply.
  */
 @Composable
 internal fun ReplyActions(reply: ChatItem.AgentReply, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
@@ -78,6 +80,7 @@ internal fun ReplyActions(reply: ChatItem.AgentReply, modifier: Modifier = Modif
     Box(
         modifier
             .onSizeChanged { height = it.height }
+            .onSecondaryClick { at -> menuAt = at }
             .pointerInput(Unit) {
                 detectTapGestures(
                     onLongPress = { at ->

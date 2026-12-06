@@ -42,15 +42,9 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isShiftPressed
-import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
-import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -71,6 +65,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.window.PopupProperties
 import org.halo.fleet.R
+import org.halo.fleet.ui.onSecondaryClick
+import org.halo.fleet.ui.opensContextMenu
 
 /**
  * The delivery menu of the send button. Holding send opens it, and the
@@ -168,16 +164,12 @@ fun SendButton(
             Modifier
                 .size(48.dp)
                 .onGloballyPositioned { coordinates = it }
+                .onSecondaryClick { if (choose) menu.open() }
                 .pointerInput(choose) {
                     if (!choose) return@pointerInput
                     awaitPointerEventScope {
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Initial)
-                            if (event.type == PointerEventType.Press && event.buttons.isSecondaryPressed) {
-                                event.changes.forEach { it.consume() }
-                                menu.open()
-                                continue
-                            }
                             if (!menu.held) continue
                             val change = event.changes.firstOrNull() ?: continue
                             val screen = coordinates?.localToScreen(change.position) ?: continue
@@ -231,10 +223,9 @@ fun SendButton(
                     },
                 )
                 .onKeyEvent { event ->
-                    val opens = event.type == KeyEventType.KeyDown &&
-                        (event.key == Key.Menu || (event.key == Key.F10 && event.isShiftPressed))
-                    if (opens && choose) menu.open(byKeyboard = true)
-                    opens && choose
+                    val opens = choose && opensContextMenu(event)
+                    if (opens) menu.open(byKeyboard = true)
+                    opens
                 }
                 .semantics {
                     contentDescription = label

@@ -8,6 +8,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -125,6 +132,31 @@ class MessageTextTest {
 
         assertEquals("Earlier **notes**", clip())
         compose.onNodeWithText("Copy").assertDoesNotExist()
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun `a right click opens a reply's menu at the pointer, without a tick`() {
+        val haptics = mutableListOf<HapticFeedbackType>()
+        show {
+            CompositionLocalProvider(
+                LocalHapticFeedback provides object : HapticFeedback {
+                    override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) {
+                        haptics += hapticFeedbackType
+                    }
+                },
+            ) {
+                ChatItemView(finished("event:1", "Earlier notes"), images, onOpenImage = {})
+            }
+        }
+
+        compose.onNodeWithText("Earlier notes").performMouseInput { rightClick(Offset(40f, 10f)) }
+        compose.onNodeWithText("Select text").assertExists()
+        compose.onNodeWithText("Copy").performClick()
+        compose.waitForIdle()
+
+        assertEquals("Earlier notes", clip())
+        assertEquals(emptyList<HapticFeedbackType>(), haptics)
     }
 
     @OptIn(ExperimentalTestApi::class)
