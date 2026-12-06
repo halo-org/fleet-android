@@ -9,6 +9,7 @@ import org.halo.fleet.sync.AgentSummary
 import org.halo.fleet.sync.ConversationState
 import org.halo.fleet.sync.Preview
 import org.halo.fleet.sync.Turn
+import org.halo.fleet.sync.compareDecimal
 import org.halo.fleet.sync.isStalled
 import org.halo.fleet.ui.conversation.ReadingPosition
 
@@ -66,6 +67,12 @@ class TraceState {
     var selected: String? by mutableStateOf(null)
         internal set
 
+    /** The selected preview row, kept for its details while the response it streamed in commits. */
+    internal var held: HeldRow? by mutableStateOf(null)
+
+    /** The cursor the response in [live] answers. */
+    internal var liveCursor: String? = null
+
     /** The last read of the agent's children failed. */
     var childrenFailed: Boolean by mutableStateOf(false)
         internal set
@@ -90,25 +97,56 @@ class RenderedTrace(
     val indicator: TraceIndicator?,
     val running: List<BackgroundCall>,
     val empty: Boolean,
+    /** The cursor the response in [live] answers. */
+    val liveCursor: String? = null,
+    /** The newest loaded event's cursor. */
+    val latest: String? = null,
+    /** Whether a response in progress may still commit: the turn runs, without its own stall, an interrupt or a compaction. */
+    val responding: Boolean = false,
 )
 
+/** A preview row whose preview has gone, and the cursor its response answers. */
+@Immutable
+data class HeldRow(val row: TraceRow, val cursor: String)
+
 /**
- * The row selected once Trace shows [rendered] in place of [rows] and
- * [live]. A committed row takes over the selection of the preview row it
- * replaces, and a row that showed and is gone takes the selection with it.
- * A row that has not shown yet, such as a call still being found, stays
- * selected.
+ * Shows [rendered], and keeps the open details on their row. A committed
+ * row takes over the selection of the preview row it replaces, and a row
+ * that showed and is gone takes the selection with it. A row that has not
+ * shown yet, such as a call still being found, stays selected.
+ *
+ * Fleet's preview and update streams race, so a preview can go before the
+ * event that commits it arrives. Its selected row is held for its details
+ * until that event replaces it, or until nothing after the preview's input
+ * can commit it.
  */
-fun keepSelected(selected: String?, rows: List<TraceRow>, live: List<TraceRow>, rendered: RenderedTrace): String? {
-    selected ?: return null
-    rendered.rows.firstOrNull { it.previewKey == selected }?.let { return it.key }
-    val shown = rows.any { it.key == selected } || live.any { it.key == selected }
-    val present = rendered.rows.any { it.key == selected } || rendered.live.any { it.key == selected }
-    return if (shown && !present) null else selected
+fun TraceState.update(rendered: RenderedTrace) {
+    val key = selected
+    val committed = key?.let { selected -> rendered.rows.firstOrNull { it.previewKey == selected } }
+    val present = key != null && (rendered.rows.any { it.key == key } || rendered.live.any { it.key == key })
+    val streamed = key?.let { selected -> live.find { it.key == selected } }
+    val gone = streamed?.let { row -> liveCursor?.let { HeldRow(row, it) } } ?: held?.takeIf { it.row.key == key }
+    val awaited = gone?.takeIf { rendered.responding && rendered.latest.let { it == null || compareDecimal(it, gone.cursor) <= 0 } }
+    selected = when {
+        key == null -> null
+        committed != null -> committed.key
+        present || awaited != null -> key
+        gone != null || streamed != null || rows.any { it.key == key } -> null
+        else -> key
+    }
+    held = awaited.takeIf { committed == null && !present }
+    rows = rendered.rows
+    live = rendered.live
+    liveCursor = rendered.liveCursor
+    pending = rendered.pending
+    indicator = rendered.indicator
+    running = rendered.running
+    empty = rendered.empty
 }
 
-/** The row with [key] among history and the response in progress. */
-fun TraceState.row(key: String): TraceRow? = rows.find { it.key == key } ?: live.find { it.key == key }
+/** The row with [key] among history, the response in progress and a held preview row. */
+fun TraceState.row(key: String): TraceRow? =
+    rows.find { it.key == key } ?: live.find { it.key == key } ?: held?.row?.takeIf { it.key == key }
 
 /**
  * Builds Trace from conversation snapshots, rebuilding history rows only when
@@ -155,7 +193,18 @@ class TraceRenderer {
             else -> TraceIndicator.Working
         }
         val empty = state.events.isEmpty() && state.pendingMessages.isEmpty() && !working && running.isEmpty() && !activity.isStalled
-        return RenderedTrace(history.rows, live, pending, indicator, running, empty)
+        val responding = activity.turn == Turn.ACTIVE && activity.stalled == null && !activity.interruptPending && !compacting
+        return RenderedTrace(
+            history.rows,
+            live,
+            pending,
+            indicator,
+            running,
+            empty,
+            liveCursor = preview?.inputCursor?.takeIf { live.isNotEmpty() },
+            latest = state.events.lastOrNull()?.cursor,
+            responding = responding,
+        )
     }
 
     private companion object {

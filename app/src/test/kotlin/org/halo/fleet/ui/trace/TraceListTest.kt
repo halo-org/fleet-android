@@ -16,10 +16,16 @@ import androidx.compose.ui.test.performClick
 import kotlinx.coroutines.Dispatchers
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import org.halo.fleet.sync.Activity
 import org.halo.fleet.sync.AgentParent
 import org.halo.fleet.sync.AgentSummary
+import org.halo.fleet.sync.ConversationState
+import org.halo.fleet.sync.Event
 import org.halo.fleet.sync.Inbox
+import org.halo.fleet.sync.Preview
+import org.halo.fleet.sync.PreviewBlock
 import org.halo.fleet.sync.StallReason
+import org.halo.fleet.sync.Turn
 import org.halo.fleet.ui.conversation.BlobImages
 import org.halo.fleet.ui.conversation.OlderHistory
 import org.halo.fleet.ui.conversation.ReadingPosition
@@ -57,7 +63,12 @@ class TraceListTest {
     }
 
     /** Trace with its details, as the agent's screen shows them, and an [onScreenBack] below them. */
-    private fun show(trace: TraceState, roleTitles: Map<String, String> = emptyMap(), onScreenBack: (() -> Unit)? = null) {
+    private fun show(
+        trace: TraceState,
+        roleTitles: Map<String, String> = emptyMap(),
+        onScreenBack: (() -> Unit)? = null,
+        onBeside: (Boolean) -> Unit = {},
+    ) {
         trace.showing = true
         compose.setContent {
             back = LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher
@@ -69,6 +80,7 @@ class TraceListTest {
                     roleTitles = roleTitles,
                     onOpenAgent = { opened += it },
                     onClose = { trace.selected = null },
+                    onBeside = onBeside,
                 ) {
                     TraceList(
                         trace = trace,
@@ -175,6 +187,32 @@ class TraceListTest {
         compose.waitForIdle()
         assertNull(trace.selected)
         compose.onNodeWithContentDescription("Close details").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "w1000dp-h700dp")
+    fun `a streaming row's details pane stays open as its response commits after the preview ends`() {
+        val trace = TraceState()
+        val renderer = TraceRenderer()
+        val active = Activity(turn = Turn.ACTIVE)
+        val asked = listOf(input("1", "Read the notes"))
+        fun render(events: List<Event>, preview: Preview?) =
+            trace.update(renderer.render(ConversationState(null, active, events, emptyList(), emptyList()), preview, emptyList()))
+        render(asked, preview("1", PreviewBlock(0, "text", text = "The notes")))
+        trace.selected = "preview:1:0"
+        val beside = mutableListOf<Boolean>()
+        show(trace, onBeside = { beside += it })
+        compose.onNodeWithText("Raw events").assertDoesNotExist()
+
+        compose.runOnIdle { render(asked, null) }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Close details").assertIsDisplayed()
+
+        compose.runOnIdle { render(asked + response("2", text("The notes say hello")), null) }
+        compose.waitForIdle()
+        compose.onNodeWithText("The notes say hello").assertIsDisplayed()
+        compose.onNodeWithText("Raw events").assertIsDisplayed()
+        assertEquals(listOf(true), beside)
     }
 
     @Test

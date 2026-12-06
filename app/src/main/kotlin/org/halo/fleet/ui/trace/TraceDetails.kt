@@ -170,8 +170,8 @@ private fun DetailsPane(
     val row = trace.row(key) ?: return
     val title = detailsTitle(row)
     val close = remember { FocusRequester() }
-    // Opening details from the keyboard moves focus into them.
-    LaunchedEffect(key) { runCatching { close.requestFocus() } }
+    // Opening details from the keyboard moves focus into them. A preview row committing keeps them as they are.
+    LaunchedEffect(row.identity) { runCatching { close.requestFocus() } }
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         shape = MaterialTheme.shapes.extraLarge,
@@ -245,13 +245,14 @@ private fun DetailsTitle(row: TraceRow, title: String, modifier: Modifier = Modi
 
 /**
  * The row's details, scrolling on their own: the agents a call created,
- * its sections and **Raw events**. Another row starts at the top.
+ * its sections and **Raw events**. Another row starts at the top, and a
+ * preview row that commits keeps its place.
  */
 @Composable
 private fun DetailsBody(row: TraceRow, images: BlobImages, roleTitles: Map<String, String>, onOpenAgent: (String) -> Unit) {
     var viewing by remember { mutableStateOf<String?>(null) }
     var raw by remember { mutableStateOf<TraceRow?>(null) }
-    key(row.key) {
+    key(row.identity) {
         val scroll = rememberScrollState()
         Column(Modifier.fillMaxWidth().sheetCatchPoint(scroll).verticalScroll(scroll)) {
             RowDetails(row, images, roleTitles, onOpenAgent, { viewing = it }, { raw = it })

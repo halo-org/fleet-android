@@ -203,6 +203,30 @@ class TraceModelTest {
     }
 
     @Test
+    fun `a streaming row's details wait for its event when the preview ends first`() = runTest {
+        agent(listOf(input("1", "Hi")))
+        answer("$BASE/activity", buildJsonObject { put("turn", "active") })
+        val model = model()
+        model.start()
+        runCurrent()
+        val preview = streams.getValue("$BASE/preview/subscription")
+        preview.trySend(
+            ServerSentEvent("preview", """{"status":"streaming","input_cursor":"1","output":[{"index":0,"type":"text","text":"Hel"}]}""", null),
+        )
+        runCurrent()
+        model.selectRow("preview:1:0")
+
+        preview.trySend(ServerSentEvent("preview", """{"status":"idle"}""", null))
+        runCurrent()
+        assertEquals(emptyList<Any>(), model.trace.live)
+        assertEquals("preview:1:0", model.trace.selected)
+
+        update("11", listOf(response("2", text("Hello"))))
+        runCurrent()
+        assertEquals("event:2:0", model.trace.selected)
+    }
+
+    @Test
     fun `a row that goes closes its details`() = runTest {
         agent(listOf(input("1", "Hi")))
         val model = model()

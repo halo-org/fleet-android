@@ -54,7 +54,7 @@ import org.halo.fleet.sync.compareDecimal
 import org.halo.fleet.sync.minimumDecimal
 import org.halo.fleet.ui.trace.TraceRenderer
 import org.halo.fleet.ui.trace.TraceState
-import org.halo.fleet.ui.trace.keepSelected
+import org.halo.fleet.ui.trace.update
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
@@ -536,15 +536,7 @@ class ConversationModel(
                 .map { (state, preview, agents) -> traceRenderer.render(state, preview, agents) }
                 .flowOn(decoding)
                 .conflate()
-                .collect { rendered ->
-                    trace.selected = keepSelected(trace.selected, trace.rows, trace.live, rendered)
-                    trace.rows = rendered.rows
-                    trace.live = rendered.live
-                    trace.pending = rendered.pending
-                    trace.indicator = rendered.indicator
-                    trace.running = rendered.running
-                    trace.empty = rendered.empty
-                }
+                .collect { rendered -> trace.update(rendered) }
         }
     }
 

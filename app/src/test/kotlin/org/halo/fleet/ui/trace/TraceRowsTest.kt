@@ -13,13 +13,16 @@ import org.halo.fleet.sync.AgentParent
 import org.halo.fleet.sync.AgentSummary
 import org.halo.fleet.sync.AgentUpdate
 import org.halo.fleet.sync.Conversation
+import org.halo.fleet.sync.ConversationState
 import org.halo.fleet.sync.Event
 import org.halo.fleet.sync.FleetJson
 import org.halo.fleet.sync.Preview
 import org.halo.fleet.sync.PreviewBlock
 import org.halo.fleet.sync.PreviewEvent
+import org.halo.fleet.sync.StallReason
 import org.halo.fleet.sync.ToolCallRecord
 import org.halo.fleet.sync.ToolOutput
+import org.halo.fleet.sync.Turn
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
@@ -50,11 +53,94 @@ class TraceRowsTest {
         val before = traceRows(listOf(input("1", "Hi")))
         val withCall = traceRows(listOf(input("1", "Hi"), response("2", call("a"))))
         fun rendered(rows: List<TraceRow>) = RenderedTrace(rows, emptyList(), emptyList(), null, emptyList(), empty = false)
+        val trace = TraceState()
+        trace.selected = "tool:a"
 
         // A call still being found, as for Show call, is not there yet.
-        assertEquals("tool:a", keepSelected("tool:a", before, emptyList(), rendered(before)))
-        assertEquals("tool:a", keepSelected("tool:a", before, emptyList(), rendered(withCall)))
-        assertNull(keepSelected("tool:a", withCall, emptyList(), rendered(before)))
+        trace.update(rendered(before))
+        assertEquals("tool:a", trace.selected)
+        trace.update(rendered(withCall))
+        assertEquals("tool:a", trace.selected)
+        trace.update(rendered(before))
+        assertNull(trace.selected)
+    }
+
+    @Test
+    fun `a streaming text row's details follow it as it commits, whichever stream arrives first`() {
+        val asked = listOf(input("1", "Hi"))
+        val answered = asked + response("2", text("Hello"))
+        val streaming = preview("1", PreviewBlock(0, "text", text = "Hel"))
+
+        // The update first: the committed row replaces the live one at once.
+        val updateFirst = Handover(asked, streaming, select = "preview:1:0")
+        updateFirst.show(answered, streaming)
+        assertEquals("event:2:0", updateFirst.trace.selected)
+        updateFirst.show(answered, null)
+        assertEquals("event:2:0", updateFirst.trace.selected)
+
+        // The preview's end first: the details keep the streamed row until its event arrives.
+        val previewFirst = Handover(asked, streaming, select = "preview:1:0")
+        previewFirst.show(asked, null)
+        assertEquals("preview:1:0", previewFirst.trace.selected)
+        assertEquals("Hel", previewFirst.trace.row("preview:1:0")?.text)
+        previewFirst.show(answered, null)
+        assertEquals("event:2:0", previewFirst.trace.selected)
+        assertEquals("2", previewFirst.trace.row("event:2:0")?.event?.cursor)
+        assertNull(previewFirst.trace.held)
+    }
+
+    @Test
+    fun `a streaming call's details stay on its call through commit and result`() {
+        val asked = listOf(input("1", "Hi"))
+        val called = asked + response("2", call("a"))
+        val streaming = preview("1", PreviewBlock(0, "tool_call", input = "{\"path\":", id = "a", tool = "read"))
+        val handover = Handover(asked, streaming, select = "tool:a")
+
+        handover.show(asked, null)
+        assertEquals(TraceStatus.Generating, handover.trace.row("tool:a")?.status)
+        handover.show(called, null, listOf(pending("a")))
+        assertEquals(TraceStatus.Pending, handover.trace.row("tool:a")?.status)
+        handover.show(called + result("3", "a", text = "Notes"), null)
+
+        assertEquals("tool:a", handover.trace.selected)
+        assertEquals("3", handover.trace.row("tool:a")?.result?.cursor)
+    }
+
+    @Test
+    fun `a streaming row's details close when its preview goes and nothing will commit it`() {
+        val asked = listOf(input("1", "Hi"))
+        val streaming = preview("1", PreviewBlock(0, "text", text = "Hel"))
+        fun closes(change: Handover.() -> Unit) = Handover(asked, streaming, select = "preview:1:0").run {
+            change()
+            assertNull(trace.selected)
+            assertNull(trace.row("preview:1:0"))
+        }
+
+        closes { show(asked, null, activity = Activity(turn = Turn.ACTIVE, interruptPending = true)) }
+        closes { show(asked, Preview(Preview.COMPACTING, "1")) }
+        closes { show(asked, null, activity = Activity(turn = Turn.ACTIVE, stalled = StallReason("model_error"))) }
+        closes { show(asked + end("2", "interrupted"), null, activity = Activity()) }
+        // Held through a quiet moment, then committed without it.
+        closes {
+            show(asked, null)
+            show(asked + response("2", call("a")), null)
+        }
+    }
+
+    /** Trace showing [events] and [preview] while the turn runs, with the row [select] open. */
+    private class Handover(events: List<Event>, preview: Preview?, select: String) {
+        val trace = TraceState()
+        private val renderer = TraceRenderer()
+
+        init {
+            show(events, preview)
+            assertTrue(trace.live.any { it.key == select })
+            trace.selected = select
+        }
+
+        fun show(events: List<Event>, preview: Preview?, tools: List<ToolCallRecord> = emptyList(), activity: Activity = Activity(turn = Turn.ACTIVE)) {
+            trace.update(renderer.render(ConversationState(null, activity, events, emptyList(), tools), preview, emptyList()))
+        }
     }
 
     @Test

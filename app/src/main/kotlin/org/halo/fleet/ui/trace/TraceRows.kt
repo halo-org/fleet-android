@@ -105,6 +105,9 @@ data class TraceRow(
     val cursor: String? get() = event?.cursor ?: result?.cursor
 
     val interrupted: Boolean get() = note == RowNote.Interrupted
+
+    /** The same for a preview row and the committed row that replaces it. */
+    val identity: String get() = previewKey ?: key
 }
 
 @Immutable
