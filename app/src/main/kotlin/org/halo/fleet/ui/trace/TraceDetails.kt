@@ -84,6 +84,11 @@ import org.halo.fleet.ui.conversation.ImageViewer
  * 720 dp wide or the agent list will make room ([listMakesRoom]), and
  * otherwise in a bottom sheet. Back closes the pane before it reaches the
  * screen. [onBeside] hears whether the pane shows.
+ *
+ * The sheet is a window over every screen, so it shows only while the
+ * screen is [onTop]. Over a screen opened from it, or as back previews the
+ * screen, it would cover the other screen and take the back gesture. The
+ * row stays selected, so the sheet opens again on return.
  */
 @Composable
 fun WithTraceDetails(
@@ -93,6 +98,7 @@ fun WithTraceDetails(
     onOpenAgent: (String) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    onTop: Boolean = true,
     listMakesRoom: Boolean = false,
     onBeside: (Boolean) -> Unit = {},
     content: @Composable () -> Unit,
@@ -141,7 +147,7 @@ fun WithTraceDetails(
                 }
             }
         }
-        if (open && !beside) {
+        if (open && !beside && onTop) {
             trace.selected?.let { key -> DetailsSheet(trace, key, images, roleTitles, onOpenAgent, onClose) }
         }
         // After the screen's own handlers, so that back closes the pane first.

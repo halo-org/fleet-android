@@ -3,6 +3,7 @@ package org.halo.fleet.ui
 import androidx.compose.foundation.background
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
+import androidx.compose.material3.adaptive.navigation.BackNavigationBehavior
 import androidx.compose.material3.adaptive.navigation3.ListDetailSceneStrategy
 import androidx.compose.material3.adaptive.navigation3.LocalListDetailSceneScope
 import androidx.compose.material3.adaptive.navigation3.rememberListDetailSceneStrategy
@@ -321,7 +322,7 @@ fun AgentNavigation(
                 .onFocusChanged { appFocused = it.hasFocus },
             onBack = { backStack.removeLastOrNull() },
             entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator(), rememberViewModelStoreNavEntryDecorator()),
-            sceneStrategies = listOf(listDetailStrategy(hidden)),
+            sceneStrategies = listOf(listDetailStrategy(hidden, nested = backStack.size > 2)),
             entryProvider = entryProvider {
                 entry<Destination.AgentList>(metadata = ListDetailSceneStrategy.listPane()) {
                     AgentListPane(
@@ -345,6 +346,7 @@ fun AgentNavigation(
                     val listShowing = LocalListDetailSceneScope.current != null && !hidden
                     val chrome = DetailChrome(
                         listShowing = listShowing,
+                        onTop = backStack.lastOrNull() == key,
                         stalled = content.stalled,
                         connection = pill,
                         live = live,
@@ -416,13 +418,19 @@ fun AgentNavigation(
  * alone, so hiding the list slides it away instead of moving the screen to
  * another scene. Moving a screen out of the scaffold's lookahead scope while
  * its top bar gains a badged button crashes Compose.
+ *
+ * Back from a screen [nested] over another, such as a subagent over its
+ * parent or a role page over an agent, returns to that one. Otherwise the
+ * scaffold pops until its panes change, which skips every screen beside
+ * the list.
  */
 @OptIn(ExperimentalMaterial3AdaptiveApi::class)
 @Composable
-private fun listDetailStrategy(listHidden: Boolean): ListDetailSceneStrategy<Destination> {
+private fun listDetailStrategy(listHidden: Boolean, nested: Boolean): ListDetailSceneStrategy<Destination> {
     val directive = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo())
     return rememberListDetailSceneStrategy(
         shouldHandleSinglePaneLayout = directive.maxHorizontalPartitions > 1,
+        backNavigationBehavior = if (nested) BackNavigationBehavior.PopLatest else BackNavigationBehavior.PopUntilScaffoldValueChange,
         directive = if (listHidden) directive.copy(maxHorizontalPartitions = 1) else directive,
     )
 }

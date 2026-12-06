@@ -118,6 +118,8 @@ class DetailChrome(
     val listMakesRoom: Boolean = false,
     /** Hears when Trace details start or stop showing beside the screen. */
     val onDetailsBeside: (BesideDetails, open: Boolean) -> Unit = { _, _ -> },
+    /** The screen is the last one opened, and no other is over it or on its way. */
+    val onTop: Boolean = true,
 )
 
 /** Trace details showing beside an agent's screen, which [close] closes. */
@@ -196,6 +198,7 @@ fun AgentScreen(
         roleTitles = roleTitles,
         onOpenAgent = chrome.onOpenSubagent,
         onClose = model::closeDetails,
+        onTop = chrome.onTop,
         listMakesRoom = chrome.listMakesRoom,
         onBeside = { chrome.onDetailsBeside(beside, it) },
     ) {
