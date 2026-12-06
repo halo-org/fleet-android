@@ -69,7 +69,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import org.halo.fleet.R
 import org.halo.fleet.ui.RoleChip
 import org.halo.fleet.api.ImageLimits
@@ -161,8 +164,8 @@ fun ComposerBar(
     Column(modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 8.dp)) {
         // Short messages float above the composer rather than pushing the conversation up.
         ShortMessageHost(messages, Modifier.above())
-        // Queued messages sit on the composer's top edge, as tabs on a folder.
-        QueuedStack(queued, Modifier.padding(horizontal = 20.dp).padding(bottom = 2.dp))
+        // Queued messages sit on the composer's top edge, as tabs on a folder. They take the room the composer leaves.
+        QueuedStack(queued, Modifier.weight(1f, fill = false).padding(horizontal = 20.dp).padding(bottom = 2.dp))
         Surface(
             shape = MaterialTheme.shapes.extraLarge,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -190,9 +193,13 @@ fun ComposerBar(
                         modifier = Modifier.padding(top = 4.dp),
                     )
                 }
+                // The field alone gives way when room is short, after the images and actions have theirs.
+                val lineHeight = MaterialTheme.typography.bodyLarge.lineHeight
                 TextField(
                     state = draft.text,
                     modifier = Modifier
+                        .weight(1f, fill = false)
+                        .yielding(lineHeight)
                         .fillMaxWidth()
                         .focusRequester(focusRequester)
                         .onFocusChanged { focused = it.isFocused }
@@ -275,6 +282,23 @@ fun ComposerBar(
     }
 }
 
+/**
+ * Takes at most half the room it is given, so what is above the composer
+ * keeps some, but no less than [MIN_LINES] lines of [lineHeight] while the
+ * room has them. The field scrolls what it cannot show.
+ */
+private fun Modifier.yielding(lineHeight: TextUnit): Modifier = layout { measurable, constraints ->
+    val room = constraints.maxHeight
+    val limit = if (room == Constraints.Infinity) {
+        room
+    } else {
+        val least = (lineHeight.toPx() * MIN_LINES + FIELD_PADDING.toPx()).roundToInt()
+        maxOf(room / 2, least).coerceAtMost(room)
+    }
+    val placeable = measurable.measure(constraints.copy(maxHeight = limit))
+    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+}
+
 /** Takes no space, and draws the content just above where it is placed. */
 private fun Modifier.above(): Modifier = layout { measurable, constraints ->
     val placeable = measurable.measure(constraints.copy(minHeight = 0))
@@ -282,3 +306,6 @@ private fun Modifier.above(): Modifier = layout { measurable, constraints ->
 }
 
 private const val MAX_LENGTH = 200_000
+private const val MIN_LINES = 2
+/** The text field's padding above and below its text. */
+private val FIELD_PADDING = 32.dp

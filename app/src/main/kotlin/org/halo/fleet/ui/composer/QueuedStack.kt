@@ -8,7 +8,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -17,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -31,7 +34,11 @@ import androidx.compose.ui.unit.dp
 import org.halo.fleet.R
 import org.halo.fleet.ui.conversation.QueuedMessage
 
-/** Messages waiting for the next turn, one line each with a clock, until their turn starts. */
+/**
+ * Messages waiting for the next turn, one line each with a clock, until
+ * their turn starts. Given less room than they need, they scroll, the next
+ * to go first.
+ */
 @Composable
 fun QueuedStack(queued: List<QueuedMessage>, modifier: Modifier = Modifier) {
     if (queued.isEmpty()) return
@@ -40,6 +47,8 @@ fun QueuedStack(queued: List<QueuedMessage>, modifier: Modifier = Modifier) {
         modifier
             .fillMaxWidth()
             .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())
+            .clip(RoundedCornerShape(topStart = OUTER_CORNER, topEnd = OUTER_CORNER))
+            .verticalScroll(rememberScrollState())
             .semantics { contentDescription = label },
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
@@ -58,7 +67,7 @@ private fun QueuedLine(message: QueuedMessage, first: Boolean) {
     val text = message.text.ifEmpty { extras }
     val description = stringResource(R.string.queued_message, listOf(message.text, extras).filter(String::isNotEmpty).joinToString(", "))
     // Grouped lines share rounded outer corners, and the last one meets the composer below.
-    val outer = 16.dp
+    val outer = OUTER_CORNER
     val inner = 4.dp
     Surface(
         shape = RoundedCornerShape(
@@ -95,3 +104,5 @@ private fun QueuedLine(message: QueuedMessage, first: Boolean) {
         }
     }
 }
+
+private val OUTER_CORNER = 16.dp

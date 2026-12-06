@@ -144,6 +144,23 @@ class ComposerScreenshotTest(private val appearance: Appearance) {
         )
     }
 
+    /** A long draft with an image and four queued messages above a keyboard, where the field gives way and scrolls. */
+    @Test
+    fun longDraft() {
+        assumeTrue(appearance == Appearance.PhoneLight)
+        RuntimeEnvironment.setQualifiers("+h500dp")
+        captureScreen("composer_long_draft") {
+            val text = (1..12).joinToString("\n") { "Line $it of a long message about the release" }
+            val images = remember { mutableStateListOf(attachment("diagram.png", AttachmentStatus.Ready("1"))) }
+            AgentWithComposer(
+                quiet(),
+                Draft("7", TextFieldState(text), images),
+                steerOrQueue,
+                queued = queued + (3..4).map { QueuedMessage("$it", "Queued message $it", images = 0, others = 0) },
+            )
+        }
+    }
+
     @Test
     fun deliveryMenu() = capture("composer_delivery_menu", only = Appearance.PhoneLight) {
         val menu = remember { DeliveryMenu().apply { open() } }
