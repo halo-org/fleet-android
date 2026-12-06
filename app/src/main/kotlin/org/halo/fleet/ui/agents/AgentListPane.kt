@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -59,7 +60,6 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -106,7 +106,13 @@ fun AgentListPane(
 ) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    // The bar tints while the list is scrolled, read from the list itself so that switching sections, which jumps
+    // to the top in code, clears it too.
+    val barColor by animateColorAsState(
+        if (listState.canScrollBackward) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surface,
+        MaterialTheme.motionScheme.defaultEffectsSpec(),
+        label = "barColor",
+    )
     val title = stringResource(if (section == Section.Ready) R.string.agents_title else section.label)
     // Keyboard focus goes to Settings when the connection's button goes away.
     val settingsFocus = remember { FocusRequester() }
@@ -127,7 +133,6 @@ fun AgentListPane(
     Scaffold(
         modifier = modifier
             .fillMaxSize()
-            .nestedScroll(scrollBehavior.nestedScrollConnection)
             .semantics { paneTitle = title },
         topBar = {
             // The navigation bar names the section, so the bar holds only its buttons. Hiding the list sits where showing it does.
@@ -146,7 +151,7 @@ fun AgentListPane(
                     }
                 },
                 expandedHeight = if (onHideList != null) TopAppBarDefaults.TopAppBarExpandedHeight else BUTTONS_ONLY_BAR_HEIGHT,
-                scrollBehavior = scrollBehavior,
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = barColor),
             )
         },
         bottomBar = {

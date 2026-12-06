@@ -20,6 +20,10 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.graphics.toPixelMap
+import org.junit.Assert.assertNotEquals
 import org.halo.fleet.sync.Inbox
 import org.halo.fleet.ui.theme.FleetTheme
 import org.junit.Assert.assertEquals
@@ -28,6 +32,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** How the agent list's navigation bar switches between sections. */
 @RunWith(RobolectricTestRunner::class)
@@ -131,5 +136,21 @@ class AgentListPaneTest {
 
         item("Working").assert(!hasText("0"))
         item("Snoozed").assert(hasText("2"))
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `the bar's scrolled tint clears when another section opens at its top`() {
+        show()
+        fun barColor() = compose.onNodeWithContentDescription("Settings").captureToImage().toPixelMap()[1, 1]
+
+        val clear = barColor()
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(20)
+        compose.waitForIdle()
+        assertNotEquals(clear, barColor())
+
+        item("Settled").performClick()
+        compose.waitForIdle()
+        assertEquals(clear, barColor())
     }
 }
