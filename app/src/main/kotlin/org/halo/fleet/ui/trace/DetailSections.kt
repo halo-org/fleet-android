@@ -7,10 +7,13 @@ import kotlinx.serialization.json.JsonNull
 import org.halo.fleet.sync.ContentBlock
 import org.halo.fleet.sync.Event
 import org.halo.fleet.sync.EventPayload
+import org.halo.fleet.sync.ToolOutput
 import org.halo.fleet.ui.conversation.imageIds
 
 /** What a section of a row's details is about. */
-enum class SectionKind { Arguments, ArgumentsGenerating, Result, Error, StructuredOutput, Content }
+enum class SectionKind {
+    Arguments, ArgumentsGenerating, Detached, DetachedError, DetachedStructuredOutput, Result, Error, StructuredOutput, Content,
+}
 
 /** Fixed wording in place of content. */
 enum class SectionNote {
@@ -65,27 +68,13 @@ fun detailSections(row: TraceRow): List<DetailSection> {
                 }
             is CallInput.Arguments -> DetailSection(kind, SectionBody.Value(input.value), copy = { prettyJson(input.value) })
         }
+        (row.detach?.payload as? EventPayload.ToolCallDetached)?.output?.let { detached ->
+            val kind = if (detached.isError) SectionKind.DetachedError else SectionKind.Detached
+            sections += outputSections(detached, kind, SectionKind.DetachedStructuredOutput)
+        }
         val output = (row.result?.payload as? EventPayload.ToolResult)?.output
         if (output != null) {
-            val images = imageIds(output.content)
-            val text = contentText(output.content.filter { it !is ContentBlock.Image })
-            val structured = output.structuredContent?.takeUnless { it is JsonNull }
-            if (text.isNotEmpty() || images.isNotEmpty() || structured == null) {
-                val body = when {
-                    text.isNotEmpty() -> SectionBody.Code(text)
-                    images.isNotEmpty() -> SectionBody.None
-                    else -> SectionBody.Note(SectionNote.NoOutput)
-                }
-                sections += DetailSection(
-                    if (output.isError) SectionKind.Error else SectionKind.Result,
-                    body,
-                    copy = text.ifEmpty { null }?.let { found -> { found } },
-                    images = images,
-                )
-            }
-            if (structured != null) {
-                sections += DetailSection(SectionKind.StructuredOutput, SectionBody.Value(structured), copy = { prettyJson(structured) })
-            }
+            sections += outputSections(output, if (output.isError) SectionKind.Error else SectionKind.Result, SectionKind.StructuredOutput)
         } else if (row.status != TraceStatus.Generating) {
             val note = when (row.status) {
                 TraceStatus.Pending -> SectionNote.Running
@@ -118,8 +107,28 @@ fun detailSections(row: TraceRow): List<DetailSection> {
     return listOf(section)
 }
 
+/** A tool's output as text and images, then any structured output. */
+private fun outputSections(output: ToolOutput, kind: SectionKind, structuredKind: SectionKind): List<DetailSection> {
+    val sections = ArrayList<DetailSection>()
+    val images = imageIds(output.content)
+    val text = contentText(output.content.filter { it !is ContentBlock.Image })
+    val structured = output.structuredContent?.takeUnless { it is JsonNull }
+    if (text.isNotEmpty() || images.isNotEmpty() || structured == null) {
+        val body = when {
+            text.isNotEmpty() -> SectionBody.Code(text)
+            images.isNotEmpty() -> SectionBody.None
+            else -> SectionBody.Note(SectionNote.NoOutput)
+        }
+        sections += DetailSection(kind, body, copy = text.ifEmpty { null }?.let { found -> { found } }, images = images)
+    }
+    if (structured != null) {
+        sections += DetailSection(structuredKind, SectionBody.Value(structured), copy = { prettyJson(structured) })
+    }
+    return sections
+}
+
 /** The events a row stands for, as received. */
-fun TraceRow.rawEvents(): List<Event> = listOfNotNull(event, result)
+fun TraceRow.rawEvents(): List<Event> = listOfNotNull(event, detach, result)
 
 /** Raw events as pretty JSON: the event itself, or a list of them. */
 fun rawEventsJson(events: List<Event>): String =

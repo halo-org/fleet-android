@@ -104,6 +104,40 @@ class TraceRendererTest {
     }
 
     @Test
+    fun `an open detached call shows its background output before its result`() {
+        fun detach(isError: Boolean) = event(
+            "2",
+            org.halo.fleet.sync.FleetJson.parseToJsonElement(
+                """{"type": "tool_call_detached", "call_id": "a", "output": {"content": [{"type": "text", "text": "Task 7"}, {"type": "image", "blob_id": "8"}], "structured_content": {"task": 7}, "is_error": $isError}}""",
+            ) as JsonObject,
+        )
+        val call = response("1", call("a"))
+        val running = detailSections(traceRows(listOf(call, detach(false)), listOf(pending("a", async = true))).single())
+        assertEquals(
+            listOf(SectionKind.Arguments, SectionKind.Detached, SectionKind.DetachedStructuredOutput, SectionKind.Result),
+            running.map { it.kind },
+        )
+        assertEquals(SectionBody.Code("Task 7"), running[1].body)
+        assertEquals(listOf("8"), running[1].images)
+        assertEquals("{\n  \"task\": 7\n}", running[2].copy?.value)
+        assertEquals(SectionBody.Note(SectionNote.Running), running[3].body)
+
+        val finished = detailSections(traceRows(listOf(call, detach(true), result("3", "a", text = "Built"))).single())
+        assertEquals(
+            listOf(SectionKind.Arguments, SectionKind.DetachedError, SectionKind.DetachedStructuredOutput, SectionKind.Result),
+            finished.map { it.kind },
+        )
+        assertEquals(SectionBody.Code("Built"), finished[3].body)
+    }
+
+    @Test
+    fun `a detached call does not hide the working indicator`() {
+        val active = Activity(turn = Turn.ACTIVE)
+        val events = listOf(response("1", call("a")), detached("2", "a"))
+        assertEquals(TraceIndicator.Working, indicator(state(events, listOf(pending("a", async = true)), active)))
+    }
+
+    @Test
     fun `other open rows show their text as prose, and provider rows say what they lack`() {
         fun body(row: TraceRow) = detailSections(row).single().body
         assertEquals(SectionBody.Prose("First line\nSecond line"), body(traceRows(listOf(input("1", "First line\nSecond line"))).single()))
