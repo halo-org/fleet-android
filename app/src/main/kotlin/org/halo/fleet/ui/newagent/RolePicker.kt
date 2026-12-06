@@ -75,6 +75,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import org.halo.fleet.R
 import org.halo.fleet.sync.RoleSummary
+import org.halo.fleet.ui.sheetCatchPoint
 
 /**
  * The role chooser: a sheet on phones and a dialog on larger screens, with a
@@ -233,6 +234,7 @@ internal fun RoleChooser(
         }
         LazyColumn(
             state = list,
+            modifier = Modifier.sheetCatchPoint(list),
             contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {

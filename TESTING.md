@@ -102,7 +102,8 @@ For each, swipe back slowly, cancel, then swipe again and complete. → The pred
 
 - [ ] Open and close the agent actions menu on a phone and a tablet, turn it to **Snooze** and back, and open **Rename…**. → Each moves quickly and smoothly with Material's motion, without stutter; the menu stays anchored to ⋮ as it turns.
 - [ ] Long-press an agent row near the top and near the bottom of the list. → A tick is felt and the actions menu opens at the finger, below it or above it where there is no room, with no sheet. Choose **Snooze**, then **For an hour**. → The menu closes and the agent leaves Ready.
-- [ ] Drag the role chooser sheet down slowly. → Released before a third it settles back, past a third it closes. A quick flick closes it from anywhere.
+- [ ] Drag the role chooser sheet down slowly. → Released before a third it settles back, past a third it closes. A quick flick on its handle or title closes it from anywhere.
+- [ ] Open the role chooser with a role far down the list selected, so it opens scrolled, and flick down hard on the list once. → The list scrolls to its top and stops there with the sheet still open and steady; a second flick from the top closes it. Do the same in a Trace row's details, a role page's tool sheet and the new-agent Options sheet with enough rows to scroll. → Each stops at the top first, and feels like the system's sheets.
 - [ ] Turn on **Remove animations** in accessibility settings, then open sheets, menus, an agent, a GIF and Settings. → Things appear without movement, and GIFs hold their first frame.
 - [ ] Toggle **Notify when agents finish**, long-press an agent reply, and send a message. → A tick is felt for each.
 - [ ] Press and hold an agent row, a Trace row and send. → Each shows a ripple, and send squares its corners while held.

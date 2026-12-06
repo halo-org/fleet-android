@@ -30,6 +30,7 @@ import org.halo.fleet.R
 import org.halo.fleet.form.FieldForm
 import org.halo.fleet.sync.RoleSummary
 import org.halo.fleet.ui.form.FieldSettingRows
+import org.halo.fleet.ui.sheetCatchPoint
 
 /**
  * The role's parameters as settings rows, each opening its editor: a sheet
@@ -90,9 +91,10 @@ private fun OptionsTitle(role: RoleSummary, modifier: Modifier) {
 
 @Composable
 private fun OptionRows(form: FieldForm, modifier: Modifier) {
+    val scroll = rememberScrollState()
     FieldSettingRows(
         form,
-        modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+        modifier.fillMaxWidth().sheetCatchPoint(scroll).verticalScroll(scroll),
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
     )
 }

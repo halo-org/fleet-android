@@ -76,6 +76,7 @@ import org.halo.fleet.ui.conversation.BlobImages
 import org.halo.fleet.ui.conversation.CopyButton
 import org.halo.fleet.ui.conversation.CopyGlyphInset
 import org.halo.fleet.ui.conversation.ImageViewer
+import org.halo.fleet.ui.sheetCatchPoint
 
 /**
  * An agent's screen, [content], with the details of its selected Trace row
@@ -251,7 +252,8 @@ private fun DetailsBody(row: TraceRow, images: BlobImages, roleTitles: Map<Strin
     var viewing by remember { mutableStateOf<String?>(null) }
     var raw by remember { mutableStateOf<TraceRow?>(null) }
     key(row.key) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+        val scroll = rememberScrollState()
+        Column(Modifier.fillMaxWidth().sheetCatchPoint(scroll).verticalScroll(scroll)) {
             RowDetails(row, images, roleTitles, onOpenAgent, { viewing = it }, { raw = it })
         }
     }

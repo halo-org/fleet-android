@@ -56,6 +56,7 @@ import org.halo.fleet.ui.form.PreviewRow
 import org.halo.fleet.ui.form.SummaryRow
 import org.halo.fleet.ui.trace.ValueView
 import org.halo.fleet.ui.trace.monospace
+import org.halo.fleet.ui.sheetCatchPoint
 
 /**
  * A role's page: what it is and **New agent**, unless it is hidden, then
@@ -315,10 +316,12 @@ private fun DetailSheet(title: String, subtitle: String?, onDismiss: () -> Unit,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         modifier = Modifier.semantics { paneTitle = title },
     ) {
+        val scroll = rememberScrollState()
         Column(
             Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .sheetCatchPoint(scroll)
+                .verticalScroll(scroll)
                 .navigationBarsPadding()
                 .padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
