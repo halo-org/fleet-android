@@ -12,10 +12,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -69,7 +70,9 @@ import org.halo.fleet.R
 import org.halo.fleet.ui.back.BackPreviewHandler
 import org.halo.fleet.ui.back.backPreview
 import org.halo.fleet.ui.back.rememberBackPreviewState
+import org.halo.fleet.ui.Transitions
 import org.halo.fleet.ui.itemMotion
+import org.halo.fleet.ui.rememberTransitions
 import org.halo.fleet.ui.EmptyState
 import org.halo.fleet.ui.connection.ConnectionPill
 import org.halo.fleet.ui.connection.ConnectionPillState
@@ -99,10 +102,10 @@ fun AgentListPane(
     onHideList: (() -> Unit)? = null,
     handlesBack: Boolean = true,
 ) {
-    val listState = rememberLazyListState()
+    // Each section opens at its top.
+    val listState = rememberSaveable(section, saver = LazyListState.Saver) { LazyListState() }
     val scope = rememberCoroutineScope()
-    // The bar tints while the list is scrolled, read from the list itself so that switching sections, which jumps
-    // to the top in code, clears it too.
+    // The bar tints while the list is scrolled, read from the list itself so that switching sections clears it too.
     val barColor by animateColorAsState(
         if (listState.canScrollBackward) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surface,
         MaterialTheme.motionScheme.defaultEffectsSpec(),
@@ -114,14 +117,9 @@ fun AgentListPane(
     // The agent opened last, whose row takes keyboard focus on returning to the list.
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
     val sectionFocus = remember { Section.entries.associateWith { FocusRequester() } }
-    val atTop by remember { derivedStateOf { listState.firstVisibleItemIndex == 0 } }
+    val atTop by remember(listState) { derivedStateOf { listState.firstVisibleItemIndex == 0 } }
     val backToReady = rememberBackPreviewState(replaces = true)
-    BackPreviewHandler(backToReady, enabled = handlesBack && section != Section.Ready) {
-        scope.launch {
-            listState.scrollToItem(0)
-            onChooseSection(Section.Ready)
-        }
-    }
+    BackPreviewHandler(backToReady, enabled = handlesBack && section != Section.Ready) { onChooseSection(Section.Ready) }
     Scaffold(
         modifier = modifier
             .fillMaxSize()
@@ -153,8 +151,7 @@ fun AgentListPane(
                 snoozed = content.snoozed,
                 focus = sectionFocus,
                 onChoose = { chosen ->
-                    if (chosen != section) onChooseSection(chosen)
-                    scope.launch { if (chosen == section) listState.animateScrollToItem(0) else listState.scrollToItem(0) }
+                    if (chosen != section) onChooseSection(chosen) else scope.launch { listState.animateScrollToItem(0) }
                 },
             )
         },
@@ -183,24 +180,38 @@ fun AgentListPane(
                 .backPreview(scrim = true, color = MaterialTheme.colorScheme.background) { backToReady.preview },
         ) {
             ConnectionPill(connection, live, onRetryConnection, settingsFocus)
-            AgentLazyList(
-                content = content,
-                openAgent = openAgent,
-                returnTo = opened,
-                listState = listState,
-                bottom = padding.calculateBottomPadding() + FAB_ROOM,
-                onOpenAgent = { id ->
-                    opened = id
-                    onOpenAgent(id)
-                },
-                onLoadSettled = onLoadSettled,
-                rowMenu = rowMenu,
-                // A focused row that moves to a section not showing takes focus to that section's item.
-                onFocusedRowLeft = { moved -> runCatching { sectionFocus.getValue(moved).requestFocus() } },
-            )
+            val transitions = rememberTransitions()
+            // Sections are peers, so one fades through to another, unless going back to Ready already showed it.
+            AnimatedContent(
+                targetState = SectionList(section, content, listState),
+                transitionSpec = { if (backToReady.preview != null) Transitions.None else transitions.fadeThrough() },
+                contentKey = { it.section },
+                label = "section",
+            ) { shown ->
+                // Focus returns to the agent left on coming back to the list, not on choosing another section.
+                val returning = remember { transition.currentState == EnterExitState.Visible }
+                AgentLazyList(
+                    content = shown.content,
+                    openAgent = openAgent,
+                    returnTo = opened.takeIf { returning },
+                    listState = shown.listState,
+                    bottom = padding.calculateBottomPadding() + FAB_ROOM,
+                    onOpenAgent = { id ->
+                        opened = id
+                        onOpenAgent(id)
+                    },
+                    onLoadSettled = onLoadSettled,
+                    rowMenu = rowMenu,
+                    // A focused row that moves to a section not showing takes focus to that section's item.
+                    onFocusedRowLeft = { moved -> runCatching { sectionFocus.getValue(moved).requestFocus() } },
+                )
+            }
         }
     }
 }
+
+/** A section's rows as they show, which stay as they were while the section fades out. */
+private data class SectionList(val section: Section, val content: AgentListContent, val listState: LazyListState)
 
 /**
  * The list's rows. Each row is keyed and gets the same arguments while its

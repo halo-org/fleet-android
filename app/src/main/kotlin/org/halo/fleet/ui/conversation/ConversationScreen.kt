@@ -3,6 +3,7 @@ package org.halo.fleet.ui.conversation
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.fadeIn
@@ -85,13 +86,18 @@ import org.halo.fleet.R
 import org.halo.fleet.ui.EmptyState
 import org.halo.fleet.ui.RetryButton
 import org.halo.fleet.ui.LocalHeaderFocus
+import org.halo.fleet.ui.Transitions
+import org.halo.fleet.ui.back.BackPreviewState
 import org.halo.fleet.ui.itemMotion
+import org.halo.fleet.ui.rememberTransitions
 import org.halo.fleet.sync.compareDecimal
 
 /**
  * An agent's conversation as chat: its messages oldest first, the response
  * in progress, steering messages not yet taken in, and what the agent is
- * doing, or as [trace] when that is given. Loading, failure and deletion
+ * doing, or as [trace] when that is given. Chat and Trace fade through
+ * from one to the other, except where [traceBack], the back gesture from
+ * Trace to chat, already showed the change. Loading, failure and deletion
  * take its place.
  *
  * [connectionDown] says that the connection status already reports Fleet
@@ -107,7 +113,12 @@ fun ConversationBody(
     onLeave: (ReadingPosition) -> Unit,
     modifier: Modifier = Modifier,
     trace: (@Composable () -> Unit)? = null,
+    traceBack: BackPreviewState? = null,
 ) {
+    // Trace keeps its last content while it fades out.
+    var shownTrace by remember { mutableStateOf(trace) }
+    if (trace != null) shownTrace = trace
+    val transitions = rememberTransitions()
     val context = LocalContext.current
     val links = remember(context) { ExternalLinks(context) }
     CompositionLocalProvider(LocalUriHandler provides links) {
@@ -122,7 +133,14 @@ fun ConversationBody(
                 onRetry = onRetry,
             )
             LoadState.Deleted -> Notice(R.drawable.ic_delete, stringResource(R.string.conversation_deleted), modifier)
-            LoadState.Ready -> if (trace != null) Box(modifier) { trace() } else ChatList(chat, images, onLoadOlder, onLeave, modifier)
+            LoadState.Ready -> AnimatedContent(
+                targetState = trace != null,
+                modifier = modifier,
+                transitionSpec = { if (traceBack?.preview != null) Transitions.None else transitions.fadeThrough() },
+                label = "chat or trace",
+            ) { showingTrace ->
+                if (showingTrace) Box { shownTrace?.invoke() } else ChatList(chat, images, onLoadOlder, onLeave)
+            }
         }
     }
 }

@@ -31,6 +31,7 @@ import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.runtime.serialization.NavBackStackSerializer
+import androidx.navigation3.scene.SceneStrategy
 import org.halo.fleet.ui.back.BackPreviewNavDisplay
 import org.halo.fleet.ui.back.BackPreviewState
 import org.halo.fleet.ui.back.BackPreviewHandler
@@ -351,6 +352,8 @@ fun AgentNavigation(
     }
     var appFocused by remember { mutableStateOf(false) }
     val paneBack = rememberBackPreviewState(replaces = true)
+    val paneTransitions = remember(paneBack) { DetailPaneTransitions(paneBack) }
+    val transitions = rememberTransitions()
     // A screen in the detail pane, which [key] is on the back stack, or with none, the new-agent page beside the list.
     val pane: @Composable (key: Destination?, content: @Composable () -> Unit) -> Unit = { key, content ->
         val top = if (key == null) backStack.size == 1 else backStack.lastOrNull() == key
@@ -367,9 +370,16 @@ fun AgentNavigation(
                 .onFocusChanged { appFocused = it.hasFocus },
             onBack = { backStack.removeLastOrNull() },
             entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator(), rememberViewModelStoreNavEntryDecorator()),
-            sceneStrategies = listOf(listDetailStrategy(hidden)),
+            sceneStrategies = listOf(listDetailStrategy(hidden, paneTransitions)),
+            // A screen opened over another comes forward along the shared axis, and one that replaces it, such as the
+            // next agent, fades through. Back without a gesture goes back along the axis.
+            transitionSpec = {
+                val opened = targetState.previousEntries.lastOrNull()?.contentKey == initialState.entries.lastOrNull()?.contentKey
+                if (opened) transitions.sharedAxisX(forward = true) else transitions.fadeThrough()
+            },
+            popTransitionSpec = { transitions.sharedAxisX(forward = false) },
             entryProvider = entryProvider {
-                entry<Destination.AgentList>(metadata = ListDetailSceneStrategy.listPane(detailPlaceholder = { pane(null) { newAgentScreen() } })) {
+                entry<Destination.AgentList>(metadata = ListDetailSceneStrategy.listPane(detailPlaceholder = { paneTransitions.Placeholder { pane(null) { newAgentScreen() } } })) {
                     AgentListPane(
                         content = content,
                         section = section,
@@ -389,7 +399,7 @@ fun AgentNavigation(
                         handlesBack = backStack.size == 1,
                     )
                 }
-                entry<Destination.Agent>(metadata = ListDetailSceneStrategy.detailPane()) { key ->
+                entry<Destination.Agent>(metadata = DetailPaneMetadata) { key ->
                     val listShowing = LocalListDetailSceneScope.current != null && !hidden
                     val chrome = DetailChrome(
                         listShowing = listShowing,
@@ -421,25 +431,25 @@ fun AgentNavigation(
                     )
                     pane(key) { agentScreen(key, chrome) }
                 }
-                entry<Destination.NewAgent>(metadata = ListDetailSceneStrategy.detailPane()) { pane(it) { newAgentScreen() } }
+                entry<Destination.NewAgent>(metadata = DetailPaneMetadata) { pane(it) { newAgentScreen() } }
                 // Role pages open over the page they were opened from, beside the list where it shows.
-                entry<Destination.Roles>(metadata = ListDetailSceneStrategy.detailPane()) { pane(it) { roleScreen(it) } }
-                entry<Destination.Role>(metadata = ListDetailSceneStrategy.detailPane()) { pane(it) { roleScreen(it) } }
-                entry<Destination.EditRole>(metadata = ListDetailSceneStrategy.detailPane()) { pane(it) { roleScreen(it) } }
+                entry<Destination.Roles>(metadata = DetailPaneMetadata) { pane(it) { roleScreen(it) } }
+                entry<Destination.Role>(metadata = DetailPaneMetadata) { pane(it) { roleScreen(it) } }
+                entry<Destination.EditRole>(metadata = DetailPaneMetadata) { pane(it) { roleScreen(it) } }
                 // Skill pages open the same way, as do provider and plugin pages.
-                entry<Destination.Skills>(metadata = ListDetailSceneStrategy.detailPane()) { pane(it) { skillScreen(it) } }
-                entry<Destination.Skill>(metadata = ListDetailSceneStrategy.detailPane()) { pane(it) { skillScreen(it) } }
-                entry<Destination.SkillFile>(metadata = ListDetailSceneStrategy.detailPane()) { pane(it) { skillScreen(it) } }
-                entry<Destination.EditSkillFile>(metadata = ListDetailSceneStrategy.detailPane()) { pane(it) { skillScreen(it) } }
-                entry<Destination.Providers>(metadata = ListDetailSceneStrategy.detailPane()) { pane(it) { providerScreen(it) } }
-                entry<Destination.Provider>(metadata = ListDetailSceneStrategy.detailPane()) { pane(it) { providerScreen(it) } }
-                entry<Destination.EditProvider>(metadata = ListDetailSceneStrategy.detailPane()) { pane(it) { providerScreen(it) } }
-                entry<Destination.NewProvider>(metadata = ListDetailSceneStrategy.detailPane()) { pane(it) { providerScreen(it) } }
-                entry<Destination.Plugins>(metadata = ListDetailSceneStrategy.detailPane()) { pane(it) { providerScreen(it) } }
-                entry<Destination.Plugin>(metadata = ListDetailSceneStrategy.detailPane()) { pane(it) { providerScreen(it) } }
-                entry<Destination.UpgradePlugin>(metadata = ListDetailSceneStrategy.detailPane()) { pane(it) { providerScreen(it) } }
-                entry<Destination.AddPlugin>(metadata = ListDetailSceneStrategy.detailPane()) { pane(it) { providerScreen(it) } }
-                entry<Destination.Settings>(metadata = ListDetailSceneStrategy.detailPane()) { pane(it) { settingsScreen() } }
+                entry<Destination.Skills>(metadata = DetailPaneMetadata) { pane(it) { skillScreen(it) } }
+                entry<Destination.Skill>(metadata = DetailPaneMetadata) { pane(it) { skillScreen(it) } }
+                entry<Destination.SkillFile>(metadata = DetailPaneMetadata) { pane(it) { skillScreen(it) } }
+                entry<Destination.EditSkillFile>(metadata = DetailPaneMetadata) { pane(it) { skillScreen(it) } }
+                entry<Destination.Providers>(metadata = DetailPaneMetadata) { pane(it) { providerScreen(it) } }
+                entry<Destination.Provider>(metadata = DetailPaneMetadata) { pane(it) { providerScreen(it) } }
+                entry<Destination.EditProvider>(metadata = DetailPaneMetadata) { pane(it) { providerScreen(it) } }
+                entry<Destination.NewProvider>(metadata = DetailPaneMetadata) { pane(it) { providerScreen(it) } }
+                entry<Destination.Plugins>(metadata = DetailPaneMetadata) { pane(it) { providerScreen(it) } }
+                entry<Destination.Plugin>(metadata = DetailPaneMetadata) { pane(it) { providerScreen(it) } }
+                entry<Destination.UpgradePlugin>(metadata = DetailPaneMetadata) { pane(it) { providerScreen(it) } }
+                entry<Destination.AddPlugin>(metadata = DetailPaneMetadata) { pane(it) { providerScreen(it) } }
+                entry<Destination.Settings>(metadata = DetailPaneMetadata) { pane(it) { settingsScreen() } }
             },
         )
     }
@@ -465,19 +475,25 @@ private fun DetailPane(state: BackPreviewState, top: Boolean, previewsBack: Bool
  * another scene. Moving a screen out of the scaffold's lookahead scope while
  * its top bar gains a badged button crashes Compose.
  *
- * Back returns to the screen below, such as a subagent's parent, or from a
+ * The detail pane moves between screens as [paneTransitions] says. Back
+ * returns to the screen below, such as a subagent's parent, or from a
  * screen beside the list to the new-agent page there.
  */
 @OptIn(ExperimentalMaterial3AdaptiveApi::class)
 @Composable
-private fun listDetailStrategy(listHidden: Boolean): ListDetailSceneStrategy<Destination> {
+private fun listDetailStrategy(listHidden: Boolean, paneTransitions: DetailPaneTransitions): SceneStrategy<Destination> {
     val directive = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo())
-    return rememberListDetailSceneStrategy(
+    val strategy = rememberListDetailSceneStrategy<Destination>(
         shouldHandleSinglePaneLayout = directive.maxHorizontalPartitions > 1,
         backNavigationBehavior = BackNavigationBehavior.PopLatest,
         directive = if (listHidden) directive.copy(maxHorizontalPartitions = 1) else directive,
     )
+    return remember(strategy, paneTransitions) { paneTransitions.strategy(strategy) }
 }
+
+/** Marks a screen of the detail pane, which moves within the pane as [DetailPaneTransitions] says. */
+@OptIn(ExperimentalMaterial3AdaptiveApi::class)
+private val DetailPaneMetadata = ListDetailSceneStrategy.detailPane() + DetailPaneTransitions.metadata
 
 /**
  * Whether the list hides beside the open screen on a wide window. The choice

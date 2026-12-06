@@ -77,6 +77,7 @@ import org.halo.fleet.ui.actions.perform
 import org.halo.fleet.ui.actions.statusMenu
 import org.halo.fleet.ui.agents.LocalClock
 import org.halo.fleet.ui.back.BackPreviewHandler
+import org.halo.fleet.ui.back.BackPreviewState
 import org.halo.fleet.ui.back.backPreview
 import org.halo.fleet.ui.back.rememberBackPreviewState
 import org.halo.fleet.ui.conversation.StallNoticeBar
@@ -193,6 +194,7 @@ fun AgentScreen(
     }
     val clock = LocalClock.current
     val beside = remember(model) { BesideDetails(model::closeDetails) }
+    val backToChat = rememberBackPreviewState(replaces = true)
     WithTraceDetails(
         trace = trace,
         images = signedIn.images,
@@ -211,6 +213,7 @@ fun AgentScreen(
             roleTitles = roleTitles,
             chrome = chrome,
             onShowTrace = model::showTrace,
+            backToChat = backToChat,
             knownAgents = knownAgents,
             menu = menu,
             menuEnabled = !actions.writing,
@@ -263,6 +266,7 @@ fun AgentScreen(
                         onLoadOlder = model::loadOlder,
                         onLeave = model::leave,
                         modifier = Modifier.nestedScroll(readerScrolling),
+                        traceBack = backToChat,
                         trace = if (!trace.showing) {
                             null
                         } else {
@@ -412,6 +416,8 @@ fun AgentScreenContent(
     roleTitles: Map<String, String>,
     chrome: DetailChrome,
     onShowTrace: (Boolean) -> Unit,
+    /** The back gesture from Trace to chat. */
+    backToChat: BackPreviewState = rememberBackPreviewState(replaces = true),
     /** Agents seen outside the list, which name a parent the list does not hold. */
     knownAgents: Map<String, AgentMetadata> = emptyMap(),
     menu: StatusMenu? = null,
@@ -446,7 +452,6 @@ fun AgentScreenContent(
         parent != null -> StatusMenu.viewOnly(trace.showing)
         else -> null
     }
-    val backToChat = rememberBackPreviewState(replaces = true)
     val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     BackPreviewHandler(backToChat, enabled = inTrace) { onShowTrace(false) }
     DetailScreen(

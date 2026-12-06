@@ -2,6 +2,7 @@ package org.halo.fleet.ui.back
 
 import android.content.ContentResolver
 import androidx.activity.BackEventCompat
+import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
@@ -43,6 +44,8 @@ import androidx.navigationevent.compose.NavigationEventState
  * below, as Android's predictive back design has it, instead of shrinking it
  * toward the middle. The screen below stays still. When the gesture commits
  * the screen carries on and fades away; when cancelled it settles back.
+ * Other changes of scene use [transitionSpec], or [popTransitionSpec] for
+ * back without a gesture.
  */
 @Composable
 fun <T : Any> BackPreviewNavDisplay(
@@ -50,6 +53,8 @@ fun <T : Any> BackPreviewNavDisplay(
     onBack: () -> Unit,
     entryDecorators: List<NavEntryDecorator<T>>,
     sceneStrategies: List<SceneStrategy<T>>,
+    transitionSpec: AnimatedContentTransitionScope<Scene<T>>.() -> ContentTransform,
+    popTransitionSpec: AnimatedContentTransitionScope<Scene<T>>.() -> ContentTransform,
     modifier: Modifier = Modifier,
     entryProvider: (T) -> NavEntry<T>,
 ) {
@@ -65,6 +70,8 @@ fun <T : Any> BackPreviewNavDisplay(
         sceneState = sceneState,
         navigationEventState = navigationEventState,
         modifier = modifier,
+        transitionSpec = transitionSpec,
+        popTransitionSpec = popTransitionSpec,
         // The screen below shows as it is, and the leaving screen draws its own preview.
         predictivePopTransitionSpec = { ContentTransform(EnterTransition.None, ExitTransition.KeepUntilTransitionsFinished) },
     )
