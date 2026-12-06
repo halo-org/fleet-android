@@ -49,6 +49,10 @@ import org.halo.fleet.form.ChoiceControl
 import org.halo.fleet.form.Field
 import org.halo.fleet.form.TextControl
 import org.halo.fleet.form.TextInput
+import org.halo.fleet.ui.MenuItemPadding
+import org.halo.fleet.ui.MenuItemSpacing
+import org.halo.fleet.ui.menuGroupPadding
+import org.halo.fleet.ui.menuItemShapes
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -84,6 +88,7 @@ internal fun ChoiceField(field: Field, control: ChoiceControl, modifier: Modifie
         ExposedDropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
+            modifier = Modifier.menuGroupPadding(),
             shape = MenuDefaults.standaloneGroupShape,
             containerColor = MenuDefaults.groupStandardContainerColor,
         ) {
@@ -104,13 +109,16 @@ internal fun ChoiceField(field: Field, control: ChoiceControl, modifier: Modifie
 /** A choice, at [index] of the [count] in the menu, filled and checked while [chosen]. */
 @Composable
 private fun ChoiceItem(label: String, chosen: Boolean, index: Int, count: Int, onClick: () -> Unit) {
-    SelectableDropdownMenuItem(
-        selected = chosen,
-        onClick = onClick,
-        text = { Text(label) },
-        shapes = MenuDefaults.itemShape(index, count),
-        selectedLeadingIcon = { Icon(painterResource(R.drawable.ic_check), contentDescription = null) },
-    )
+    MenuItemSpacing {
+        SelectableDropdownMenuItem(
+            selected = chosen,
+            onClick = onClick,
+            text = { Text(label) },
+            shapes = menuItemShapes(index, count),
+            selectedLeadingIcon = { Icon(painterResource(R.drawable.ic_check), contentDescription = null) },
+            contentPadding = MenuItemPadding,
+        )
+    }
 }
 
 /**

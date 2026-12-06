@@ -39,7 +39,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.onKeyEvent
@@ -65,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.window.PopupProperties
 import org.halo.fleet.R
+import org.halo.fleet.ui.menuItemShapes
 import org.halo.fleet.ui.onSecondaryClick
 import org.halo.fleet.ui.opensContextMenu
 
@@ -320,13 +320,13 @@ fun DeliveryOptionsGroup(
     onChoose: (Delivery) -> Unit,
     onPlaced: (Delivery, Rect) -> Unit = { _, _ -> },
 ) {
+    val highlightedColors = MenuDefaults.itemColors().copy(containerColor = MaterialTheme.colorScheme.secondaryContainer)
     DropdownMenuGroup(shapes = MenuDefaults.groupShape(0, 1)) {
         Delivery.entries.forEachIndexed { index, option ->
-            val shape = MenuDefaults.itemShape(index, Delivery.entries.size).shape
             DropdownMenuItem(
                 onClick = { onChoose(option) },
                 text = { Text(stringResource(if (option == Delivery.Steer) R.string.steer else R.string.queue)) },
-                shape = shape,
+                shape = menuItemShapes(index, Delivery.entries.size).shape,
                 supportingText = {
                     Text(stringResource(if (option == Delivery.Steer) R.string.steer_detail else R.string.queue_detail))
                 },
@@ -336,9 +336,8 @@ fun DeliveryOptionsGroup(
                         contentDescription = null,
                     )
                 },
-                modifier = Modifier
-                    .onGloballyPositioned { onPlaced(option, Rect(it.localToScreen(Offset.Zero), it.size.toSize())) }
-                    .background(if (option == highlighted) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent, shape),
+                colors = if (option == highlighted) highlightedColors else MenuDefaults.itemColors(),
+                modifier = Modifier.onGloballyPositioned { onPlaced(option, Rect(it.localToScreen(Offset.Zero), it.size.toSize())) },
             )
         }
     }

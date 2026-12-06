@@ -63,6 +63,9 @@ import org.halo.fleet.sync.Inbox
 import org.halo.fleet.ui.GroupedMenu
 import org.halo.fleet.ui.MenuGroup
 import org.halo.fleet.ui.MenuItem
+import org.halo.fleet.ui.MenuItemPadding
+import org.halo.fleet.ui.MenuItemSpacing
+import org.halo.fleet.ui.menuItemShapes
 import org.halo.fleet.ui.agents.LocalClock
 import java.time.Instant
 import java.time.format.DateTimeFormatter
@@ -306,15 +309,18 @@ internal fun MenuContent(menu: StatusMenu, focusFirst: Boolean, onClose: () -> U
 @Composable
 private fun MenuItem(item: Item, index: Int, count: Int, pinned: Boolean, modifier: Modifier, onClick: () -> Unit) {
     if (item.key == MenuAction.Pin) {
-        CheckableDropdownMenuItem(
-            checked = pinned,
-            onCheckedChange = { onClick() },
-            text = { Text(stringResource(item.label)) },
-            shapes = MenuDefaults.itemShape(index, count),
-            leadingIcon = { Icon(painterResource(item.icon), contentDescription = null) },
-            checkedLeadingIcon = { Icon(painterResource(R.drawable.ic_push_pin_filled), contentDescription = null) },
-            modifier = modifier,
-        )
+        MenuItemSpacing {
+            CheckableDropdownMenuItem(
+                checked = pinned,
+                onCheckedChange = { onClick() },
+                text = { Text(stringResource(item.label)) },
+                shapes = menuItemShapes(index, count),
+                leadingIcon = { Icon(painterResource(item.icon), contentDescription = null) },
+                checkedLeadingIcon = { Icon(painterResource(R.drawable.ic_push_pin_filled), contentDescription = null) },
+                contentPadding = MenuItemPadding,
+                modifier = modifier,
+            )
+        }
         return
     }
     MenuItem(
