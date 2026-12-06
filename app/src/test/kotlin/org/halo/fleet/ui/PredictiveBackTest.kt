@@ -1,0 +1,249 @@
+package org.halo.fleet.ui
+
+import android.provider.Settings
+import androidx.activity.BackEventCompat
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.navigation3.runtime.NavBackStack
+import org.halo.fleet.api.ConnectionState
+import org.halo.fleet.api.Connectivity
+import org.halo.fleet.api.SubscriptionStatus
+import org.halo.fleet.sync.AgentList
+import org.halo.fleet.sync.AgentListState
+import org.halo.fleet.ui.agents.LocalClock
+import org.halo.fleet.ui.agents.Section
+import org.halo.fleet.ui.back.BackPreviewHandler
+import org.halo.fleet.ui.back.backPreview
+import org.halo.fleet.ui.back.rememberBackPreviewState
+import org.halo.fleet.ui.theme.FleetTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+/**
+ * Going back with the gesture, which lifts the screen it would close off
+ * what it reveals, toward the side away from the edge it started at.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "w411dp-h891dp-xxhdpi")
+class PredictiveBackTest {
+
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private val list = AgentListState(AgentList().apply { page(SampleAgents.all) }.snapshot, complete = true, status = SubscriptionStatus.Live)
+    private val agent = Destination.Agent(SampleAgents.READY)
+    private val backStack = NavBackStack<Destination>(Destination.AgentList, agent)
+    private lateinit var back: OnBackPressedDispatcher
+    private val density get() = compose.density.density
+
+    @Before
+    fun animate() = animations(1f)
+
+    /** Sets the animator duration scale, which the system's remove-animations setting turns to 0. */
+    private fun animations(scale: Float) {
+        Settings.Global.putFloat(RuntimeEnvironment.getApplication().contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, scale)
+    }
+
+    private fun show(content: @Composable () -> Unit = { Navigation() }) {
+        compose.setContent {
+            back = LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher
+            CompositionLocalProvider(LocalClock provides SampleAgents.clock) {
+                FleetTheme(lightColorScheme(), content)
+            }
+        }
+        compose.waitForIdle()
+    }
+
+    @Composable
+    private fun Navigation() {
+        AgentNavigation(
+            backStack = backStack,
+            list = list,
+            roleTitles = SampleAgents.roleTitles,
+            connection = ConnectionState(Connectivity.Stage.Live, null),
+            section = Section.Ready,
+            onChooseSection = {},
+            onLoadSettled = {},
+            onRetryConnection = {},
+            agentScreen = { _, _ -> Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).testTag(SCREEN)) },
+        )
+    }
+
+    private fun bounds(tag: String = SCREEN): Rect = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+
+    /** Starts a gesture from [edge] and moves it to [progress], the finger [dragY] pixels lower than it started. */
+    private fun swipe(edge: Int, progress: Float, dragY: Float = 0f) {
+        val x = if (edge == BackEventCompat.EDGE_LEFT) 0f else 1000f
+        compose.runOnIdle { back.dispatchOnBackStarted(BackEventCompat(x, 800f, 0f, edge)) }
+        compose.waitForIdle()
+        compose.runOnIdle { back.dispatchOnBackProgressed(BackEventCompat(x, 800f + dragY, progress, edge)) }
+        compose.waitForIdle()
+    }
+
+    /** How far the screen has moved sideways and up or down, beyond shrinking about its middle. */
+    private fun shift(rest: Rect, now: Rect) = now.center - rest.center
+
+    @Test
+    fun `a gesture from the left lifts the screen to 90 percent and toward the right`() {
+        show()
+        val rest = bounds()
+        swipe(BackEventCompat.EDGE_LEFT, progress = 1f)
+        val now = bounds()
+        assertEquals(0.9f, now.width / rest.width, 0.005f)
+        assertEquals(0.9f, now.height / rest.height, 0.005f)
+        assertEquals(rest.width / 20 - 8 * density, shift(rest, now).x, 1f)
+        // A margin stays between the screen and the window's right edge.
+        assertEquals(8 * density, rest.right - now.right, 1f)
+        assertEquals(listOf(Destination.AgentList, agent), backStack.toList())
+    }
+
+    @Test
+    fun `a gesture from the right moves the screen toward the left`() {
+        show()
+        val rest = bounds()
+        swipe(BackEventCompat.EDGE_RIGHT, progress = 1f)
+        val now = bounds()
+        assertEquals(0.9f, now.width / rest.width, 0.005f)
+        assertEquals(-(rest.width / 20 - 8 * density), shift(rest, now).x, 1f)
+    }
+
+    @Test
+    fun `the screen follows the finger down`() {
+        show()
+        val rest = bounds()
+        swipe(BackEventCompat.EDGE_LEFT, progress = 1f, dragY = rest.height)
+        assertEquals(rest.height / 20 - 8 * density, shift(rest, bounds()).y, 1f)
+    }
+
+    @Test
+    fun `cancelling the gesture puts the screen back`() {
+        show()
+        val rest = bounds()
+        swipe(BackEventCompat.EDGE_LEFT, progress = 0.5f)
+        assertTrue(bounds().width < rest.width)
+        compose.runOnIdle { back.dispatchOnBackCancelled() }
+        compose.waitForIdle()
+        assertEquals(rest, bounds())
+        assertEquals(listOf(Destination.AgentList, agent), backStack.toList())
+    }
+
+    @Test
+    fun `committing the gesture closes the screen`() {
+        show()
+        swipe(BackEventCompat.EDGE_LEFT, progress = 0.5f)
+        compose.runOnIdle { back.onBackPressed() }
+        compose.waitForIdle()
+        assertEquals(listOf<Destination>(Destination.AgentList), backStack.toList())
+        compose.onNodeWithTag(SCREEN).assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-xhdpi")
+    fun `beside the list the gesture lifts the screen's pane alone`() {
+        show()
+        val rest = bounds()
+        val row = compose.onNodeWithText("Release checklist for 2.4").fetchSemanticsNode().boundsInRoot
+        swipe(BackEventCompat.EDGE_LEFT, progress = 1f)
+        val now = bounds()
+        assertEquals(0.9f, now.width / rest.width, 0.005f)
+        assertEquals(rest.width / 20 - 8 * density, shift(rest, now).x, 1f)
+        assertEquals(row, compose.onNodeWithText("Release checklist for 2.4").fetchSemanticsNode().boundsInRoot)
+
+        compose.runOnIdle { back.dispatchOnBackCancelled() }
+        compose.waitForIdle()
+        assertEquals(rest, bounds())
+
+        swipe(BackEventCompat.EDGE_RIGHT, progress = 0.5f)
+        assertTrue(shift(rest, bounds()).x < 0f)
+        compose.runOnIdle { back.onBackPressed() }
+        compose.waitForIdle()
+        assertEquals(listOf<Destination>(Destination.AgentList), backStack.toList())
+        assertEquals(row, compose.onNodeWithText("Release checklist for 2.4").fetchSemanticsNode().boundsInRoot)
+    }
+
+    @Test
+    fun `with animations removed the gesture leaves the screen still and goes back on release`() {
+        animations(0f)
+        show()
+        val rest = bounds()
+        swipe(BackEventCompat.EDGE_LEFT, progress = 0.8f)
+        assertEquals(rest, bounds())
+        compose.runOnIdle { back.onBackPressed() }
+        compose.waitForIdle()
+        assertEquals(listOf<Destination>(Destination.AgentList), backStack.toList())
+    }
+
+    /** A surface that back closes in place, such as Trace returning to chat. */
+    @Composable
+    private fun Closable(onBack: () -> Unit) {
+        val state = rememberBackPreviewState(replaces = true)
+        BackPreviewHandler(state, onBack = onBack)
+        Box(Modifier.fillMaxSize().backPreview { state.preview }.testTag(SCREEN))
+    }
+
+    @Test
+    fun `a surface closed in place previews the gesture and goes back once it has played out`() {
+        var closed = 0
+        show { Closable { closed++ } }
+        val rest = bounds()
+        compose.mainClock.autoAdvance = false
+        swipe(BackEventCompat.EDGE_RIGHT, progress = 1f)
+        compose.mainClock.advanceTimeByFrame()
+        assertEquals(0.9f, bounds().width / rest.width, 0.005f)
+        assertTrue(shift(rest, bounds()).x < 0f)
+
+        compose.runOnIdle { back.onBackPressed() }
+        compose.mainClock.advanceTimeByFrame()
+        assertEquals(0, closed)
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        assertEquals(1, closed)
+        assertEquals(rest, bounds())
+    }
+
+    @Test
+    fun `a cancelled gesture springs a surface back without going back`() {
+        var closed = false
+        show { Closable { closed = true } }
+        val rest = bounds()
+        swipe(BackEventCompat.EDGE_LEFT, progress = 0.6f)
+        assertTrue(bounds().width < rest.width)
+        compose.runOnIdle { back.dispatchOnBackCancelled() }
+        compose.waitForIdle()
+        assertFalse(closed)
+        assertEquals(rest, bounds())
+    }
+
+    @Test
+    fun `back without a gesture goes back at once`() {
+        var closed = false
+        show { Closable { closed = true } }
+        compose.mainClock.autoAdvance = false
+        compose.runOnIdle { back.onBackPressed() }
+        assertTrue(closed)
+    }
+}
+
+private const val SCREEN = "screen"
