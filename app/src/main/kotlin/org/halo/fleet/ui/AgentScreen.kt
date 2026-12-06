@@ -72,7 +72,8 @@ import org.halo.fleet.sync.newestMetadata
 import org.halo.fleet.sync.roleTitle
 import org.halo.fleet.ui.actions.ActionDialogs
 import org.halo.fleet.ui.actions.MenuAction
-import org.halo.fleet.ui.actions.StatusLine
+import org.halo.fleet.ui.actions.inboxLabel
+import org.halo.fleet.ui.actions.statusLineText
 import org.halo.fleet.ui.actions.StatusMenu
 import org.halo.fleet.ui.actions.StatusMenuButton
 import org.halo.fleet.ui.actions.perform
@@ -396,11 +397,11 @@ private val MAX_COMPOSER_WIDTH = ReadingWidth + 24.dp
 /**
  * The agent's title bar over [content], titled from whichever metadata is
  * newer. Once the agent is known, its overflow menu switches between chat
- * and Trace, the line under the title says when Trace is showing, and back
- * returns from Trace to chat before it leaves the agent. A subagent shows
- * its parent and goes up to the call that created it; its menu only switches
- * the view. It has no composer, title editor or inbox controls: show those
- * only when [isSubagent] says no.
+ * and Trace, the line under the title says when Trace is showing or the
+ * agent is snoozed or settled, and back returns from Trace to chat before it
+ * leaves the agent. A subagent shows its parent and goes up to the call that
+ * created it; its menu only switches the view. It has no composer, title
+ * editor or inbox controls: show those only when [isSubagent] says no.
  */
 @Composable
 fun AgentScreenContent(
@@ -429,18 +430,16 @@ fun AgentScreenContent(
     val parentLine = parentTitle?.let { stringResource(R.string.subagent_of, it) }
     val inTrace = metadata != null && trace.showing
     val traceLine = parentLine?.let { stringResource(R.string.view_trace_with, it) } ?: stringResource(R.string.view_trace)
-    val subtitle: (@Composable () -> Unit)? = when {
-        inTrace -> {
-            { Text(traceLine, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-        }
-        parentLine != null -> {
-            { Text(parentLine, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-        }
-        menu?.inbox != null -> {
-            { StatusLine(menu) }
-        }
-        else -> null
+    val statusLine = menu?.let { statusLineText(it) }
+    val line = when {
+        inTrace -> traceLine
+        parentLine != null -> parentLine
+        else -> statusLine
     }
+    val subtitle: (@Composable () -> Unit)? = line?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } }
+    // Ready and working show in the conversation itself, so only screen readers hear them, with the title.
+    val stateShown = statusLine != null && line == statusLine
+    val titleState = menu?.inbox?.takeUnless { stateShown }?.let { stringResource(inboxLabel(it)) }
     val shownMenu = when {
         metadata == null -> menu
         menu != null -> menu.copy(trace = trace.showing)
@@ -465,6 +464,7 @@ fun AgentScreenContent(
         live = chrome.live,
         onBack = chrome.onBack,
         onRetryConnection = chrome.onRetryConnection,
+        titleState = titleState,
         subtitle = subtitle,
         onShowList = chrome.onShowList,
         navigationIcon = if (inTrace && (parent != null || (!chrome.listShowing && chrome.onShowList == null))) {

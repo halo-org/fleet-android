@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.halo.fleet.ui.agents.BackToAgentsButton
@@ -50,6 +51,8 @@ fun DetailScreen(
     onBack: () -> Unit,
     onRetryConnection: () -> Unit,
     modifier: Modifier = Modifier,
+    /** The state screen readers hear with the title, where no line under it shows the state. */
+    titleState: String? = null,
     subtitle: (@Composable () -> Unit)? = null,
     navigationIcon: (@Composable () -> Unit)? = null,
     onShowList: (() -> Unit)? = null,
@@ -77,7 +80,15 @@ fun DetailScreen(
         topBar = {
             val barModifier = Modifier.focusRequester(header.requester).onFocusChanged { header.focused = it.hasFocus }
             val heading: @Composable () -> Unit = {
-                Text(title, Modifier.semantics { heading() }, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    title,
+                    Modifier.semantics {
+                        heading()
+                        titleState?.let { stateDescription = it }
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             if (subtitle == null) {
                 TopAppBar(title = heading, modifier = barModifier, navigationIcon = navigation, actions = actions)

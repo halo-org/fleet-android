@@ -8,12 +8,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.CheckableDropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -38,7 +35,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -58,11 +54,8 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import org.halo.fleet.R
@@ -91,24 +84,17 @@ enum class MenuAction {
 }
 
 /**
- * The agent's state under its title: “Working”, when a snoozed agent wakes,
- * and whether it is pinned. Nothing while its place in the list is unknown.
+ * The agent's state for the line under its title, where the screen does not
+ * already make it plain: when a snoozed agent wakes, or that it is settled.
+ * Null for a ready or working agent, or while its place in the list is
+ * unknown.
  */
 @Composable
-fun StatusLine(menu: StatusMenu, modifier: Modifier = Modifier) {
-    val inbox = menu.inbox ?: return
-    val label = stringResource(inboxLabel(inbox))
-    val until = menu.until?.let { snoozeTime(it) }
-    val state = if (until != null) stringResource(R.string.inbox_status_until, label, until) else label
-    val description = if (menu.pinned) stringResource(R.string.inbox_status_pinned, state) else state
-    Row(
-        modifier.clearAndSetSemantics { contentDescription = description },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Text(state, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-        if (menu.pinned) Icon(painterResource(R.drawable.ic_push_pin), contentDescription = null, modifier = Modifier.size(16.dp))
-    }
+fun statusLineText(menu: StatusMenu): String? = when (menu.inbox) {
+    Inbox.SNOOZED -> menu.until?.let { stringResource(R.string.inbox_status_until, stringResource(R.string.section_snoozed), snoozeTime(it)) }
+        ?: stringResource(R.string.section_snoozed)
+    Inbox.SETTLED -> stringResource(R.string.section_settled)
+    else -> null
 }
 
 /**

@@ -66,7 +66,6 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -131,18 +130,22 @@ fun AgentListPane(
             .nestedScroll(scrollBehavior.nestedScrollConnection)
             .semantics { paneTitle = title },
         topBar = {
+            // The navigation bar names the section, so the bar holds only its buttons. Hiding the list sits where showing it does.
             TopAppBar(
-                title = { Text(title, Modifier.semantics { heading() }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                actions = {
+                title = {},
+                navigationIcon = {
                     if (onHideList != null) {
                         IconButton(onClick = onHideList) {
                             Icon(painterResource(R.drawable.ic_left_panel_close), contentDescription = stringResource(R.string.hide_agent_list))
                         }
                     }
+                },
+                actions = {
                     IconButton(onClick = onOpenSettings, modifier = Modifier.focusRequester(settingsFocus)) {
                         Icon(painterResource(R.drawable.ic_settings), contentDescription = stringResource(R.string.settings))
                     }
                 },
+                expandedHeight = if (onHideList != null) TopAppBarDefaults.TopAppBarExpandedHeight else BUTTONS_ONLY_BAR_HEIGHT,
                 scrollBehavior = scrollBehavior,
             )
         },
@@ -448,6 +451,9 @@ private val EmptyText.text: Int
     }
 
 private val LIST_TOP = 4.dp
+
+/** A top bar with no title, only Settings, needs no more height than its button. */
+private val BUTTONS_ONLY_BAR_HEIGHT = 48.dp
 private const val EMPTY_HEIGHT = 0.8f
 
 /** The pane width from which the navigation bar's items put their names beside their icons. */
