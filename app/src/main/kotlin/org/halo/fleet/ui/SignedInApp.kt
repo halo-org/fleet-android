@@ -313,10 +313,16 @@ fun AgentNavigation(
     var besideDetails by remember { mutableStateOf<BesideDetails?>(null) }
     val directive = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo())
     val windowWidth = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
-    val listMakesRoom = !listHidden && directive.maxHorizontalPartitions > 1 &&
+    val listWouldMakeRoom = directive.maxHorizontalPartitions > 1 &&
         windowWidth - directive.defaultPanePreferredWidth - directive.horizontalPartitionSpacerSize < TraceBesideDetails
-    val steppedAside = listMakesRoom && besideDetails != null && backStack.lastOrNull() is Destination.Agent
+    val listMakesRoom = !listHidden && listWouldMakeRoom
+    val detailsInTheWay = besideDetails?.takeIf { listWouldMakeRoom && backStack.lastOrNull() is Destination.Agent }
+    val steppedAside = listMakesRoom && detailsInTheWay != null
     val hidden = listHidden || steppedAside
+    // Showing the list, by its button or Ctrl+B, closes details it has no room beside.
+    LaunchedEffect(listHidden) {
+        if (!listHidden) detailsInTheWay?.close()
+    }
     val onShowList = onToggleList?.takeIf { listHidden }
     val content = remember(list, section, roleTitles, heldStall) { agentListContent(list, section, roleTitles, heldStall) }
     val pill = connectionPill(connection, listLive = list.status == SubscriptionStatus.Live)
@@ -383,7 +389,7 @@ fun AgentNavigation(
                         onOpenSubagent = { id -> backStack.add(Destination.Agent(id)) },
                         onOpenRole = { backStack.add(Destination.Role(it)) },
                         // Where the list stepped aside for details, bringing it back closes them.
-                        onShowList = onShowList ?: besideDetails?.takeIf { steppedAside }?.close,
+                        onShowList = onShowList ?: detailsInTheWay?.takeIf { steppedAside }?.close,
                         listMakesRoom = listMakesRoom && LocalListDetailSceneScope.current != null,
                         onDetailsBeside = { details, open ->
                             if (open) besideDetails = details else if (besideDetails === details) besideDetails = null

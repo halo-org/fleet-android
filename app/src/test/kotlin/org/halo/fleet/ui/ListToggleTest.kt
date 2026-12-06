@@ -53,6 +53,9 @@ class ListToggleTest {
         rows = traceRows(listOf(input("1", "Read the notes")))
     }
 
+    /** The toggle that Ctrl+B flips, as the signed-in app's shortcut does. */
+    private lateinit var toggle: ListToggle
+
     /** Shows the list and [open] as the signed-in app does, on the current activity. */
     private fun show(vararg open: Destination) = compose.runOnUiThread {
         compose.activity.setContent { Navigation(*open) }
@@ -64,7 +67,7 @@ class ListToggleTest {
         val backStack = rememberSerializable(serializer = NavBackStackSerializer(Destination.serializer())) {
             NavBackStack(Destination.AgentList, *open)
         }
-        val listToggle = rememberListToggle(backStack)
+        val listToggle = rememberListToggle(backStack).also { toggle = it }
         val twoPane = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo()).maxHorizontalPartitions > 1
         CompositionLocalProvider(LocalClock provides SampleAgents.clock) {
             FleetTheme(lightColorScheme()) {
@@ -178,6 +181,48 @@ class ListToggleTest {
         tap("Show agent list")
         assertNull(trace.selected)
         assertListShowing()
+    }
+
+    @Test
+    fun `showing a hidden list beside Trace details closes them in one tap`() {
+        show(Destination.Agent(SampleAgents.READY))
+        compose.waitForIdle()
+        tap("Hide agent list")
+        compose.runOnIdle { trace.selected = "event:1" }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Close details").assertIsDisplayed()
+
+        tap("Show agent list")
+        assertNull(trace.selected)
+        assertListShowing()
+    }
+
+    @Test
+    fun `Ctrl+B showing a hidden list beside Trace details closes them too`() {
+        show(Destination.Agent(SampleAgents.READY))
+        compose.waitForIdle()
+        tap("Hide agent list")
+        compose.runOnIdle { trace.selected = "event:1" }
+        compose.waitForIdle()
+
+        compose.runOnIdle { toggle.toggle() }
+        compose.waitForIdle()
+        assertNull(trace.selected)
+        assertListShowing()
+    }
+
+    @Test
+    @Config(qualifiers = WIDE_TABLET)
+    fun `showing a hidden list on a wide tablet keeps Trace details open`() {
+        show(Destination.Agent(SampleAgents.READY))
+        compose.waitForIdle()
+        tap("Hide agent list")
+        compose.runOnIdle { trace.selected = "event:1" }
+        compose.waitForIdle()
+
+        tap("Show agent list")
+        assertListShowing()
+        compose.onNodeWithContentDescription("Close details").assertIsDisplayed()
     }
 
     @Test
