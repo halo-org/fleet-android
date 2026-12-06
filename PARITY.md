@@ -1,6 +1,6 @@
 # Parity with Fleet Web
 
-Each item is a behavior of Fleet Web (`fleet-web/`) that the Android app must have. The list follows fleet-web at f3cc637. An item is checked only when it is implemented, tested where it can be tested (unit or screenshot test), and verified on a build. The Android note after an item explains how the app adapts it. Where Fleet Web's README and its code disagree, the code wins, and the item says so. Quoted strings are Fleet Web's wording and should be kept unless a note says otherwise.
+Each item is a behavior of Fleet Web (`fleet-web/`) that the Android app must have. The list follows fleet-web at 6cb2f96. An item is checked only when it is implemented, tested where it can be tested (unit or screenshot test), and verified on a build. The Android note after an item explains how the app adapts it. Where Fleet Web's README and its code disagree, the code wins, and the item says so. Quoted strings are Fleet Web's wording and should be kept unless a note says otherwise.
 
 ## Sign-in and session
 
@@ -228,6 +228,7 @@ Each item is a behavior of Fleet Web (`fleet-web/`) that the Android app must ha
 - [x] Chat shows `model_response` events as agent replies, rendering only their text blocks as Markdown. A reply with no text shows nothing (tested, screenshot)
 - [x] A finished reply has **Copy response**, which copies its text blocks joined by blank lines (tested, screenshot) — Android: the button shows, quietly, under every finished reply, so nothing moves when a newer reply arrives. A long-press on any finished reply gives a tick and a small menu with **Copy** and **Select text**, which shows the reply full screen to select from; screen readers get “Copy response” and “Select text” as actions on the reply (tested). A right click opens the same menu at the pointer, without the tick (tested) (device: long-press an earlier reply; a tick is felt, and **Copy** puts its text on the clipboard. Right-click it with a mouse; the menu opens at the pointer)
 - [x] Chat shows a `tool_result` only when it has images, as an agent message labeled “Tool images” (tested, screenshot)
+- [x] A `tool_call_detached` event shows nothing in chat, not even its images (tested)
 - [x] A `compaction` event shows a small “Context compacted” marker (tested, screenshot) — Android: centred quiet text without lines or an icon, as is “Interrupted"
 - [x] A `turn_end` with reason `interrupted` shows a small “Interrupted” marker. Other turn ends show nothing (tested, screenshot)
 - [x] Tool calls, reasoning, models and subagents are never shown in chat (tested, and against the sandbox)
@@ -281,6 +282,7 @@ Each item is a behavior of Fleet Web (`fleet-web/`) that the Android app must ha
 - [x] The indicator reads “Interrupting…” while an interrupt is pending, “Compacting context…” while compacting, and otherwise “Working…” (tested, screenshot)
 - [x] In Trace, the indicator names running synchronous tools: “Running <tool>…” for one and “Running N tools…” for several (tested)
 - [x] The indicator hides while the activity is already visible (a preview in chat, or a streaming, generating or running synchronous row in Trace), unless an interrupt is pending or the agent is compacting (tested)
+- [x] A call Fleet reports pending and async does not count as a running synchronous row, even when it was made synchronous and then detached (tested)
 - [x] “Compacting context…” shows in both chat and Trace, including while the next message is still pending (tested; screenshot in chat)
 - [x] A stall notice takes the indicator's place — Android: the indicator hides while the activity reports a stall (tested), and the stall notice shows above the composer (screenshot)
 
@@ -486,6 +488,14 @@ Each item is a behavior of Fleet Web (`fleet-web/`) that the Android app must ha
 - [x] **Stop background work** is offered only while async calls run, the activity's interrupt does not already include them, and no stop is pending from this client (tested, screenshot) — Android: not from a long-press in the list, where the agent's calls are not loaded
 - [x] While stopping, interrupt shows as pending and repeat requests are blocked (tested)
 - [x] Notifications are sent even when async calls are still running (server behavior), so nothing in the app should assume a finished agent has no work — Android: notifications show what Fleet sends, and background calls show from Fleet's pending records whatever the turn or inbox (tested: an ended turn still shows its running calls)
+
+### Detached tool calls
+
+- [x] A `tool_call_detached` event (`call_id` and an `output` shaped like a tool result's) belongs to its call's row in Trace, not a row of its own. Only a call's first detach counts. A compaction's `tool_call_detached` model input is read like any other (tested)
+- [x] Until its result, a detached call looks like a running async call: “Running”, and listed under “Running in background”, since Fleet reports it pending with `is_async` (tested)
+- [x] Its details show Arguments, then “Continued in background” (“Continued in background with error” for an error) with the interim output rendered like a result, including images, and “Continued in background · Structured output” (or “Continued in background with error · Structured output”) for structured output, then Result: “Running…” before the result and the real output after it. The row's outcome is the result's summary (tested) — Android: copied with “Copy background output” and “Copy structured background output”
+- [x] The row's events and **Raw events** include the detach event, between the call and its result (tested)
+- [x] A detach or result whose call is not in the loaded history makes one row between them, not two (tested)
 
 ## Stalls
 

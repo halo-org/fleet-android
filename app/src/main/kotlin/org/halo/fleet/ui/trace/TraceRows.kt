@@ -92,6 +92,8 @@ data class TraceRow(
     /** The full content of a text, reasoning, provider tool or unknown row, or the compaction's line. */
     val text: String = "",
     val event: Event? = null,
+    /** A tool call's detach, whose interim output stands until [result]. */
+    val detach: Event? = null,
     /** A tool call's result. */
     val result: Event? = null,
     val call: TraceCall? = null,
@@ -102,7 +104,7 @@ data class TraceRow(
     val compaction: Compacted? = null,
 ) {
     /** The cursor of the event this row stands at, for keeping a place across views. */
-    val cursor: String? get() = event?.cursor ?: result?.cursor
+    val cursor: String? get() = event?.cursor ?: detach?.cursor ?: result?.cursor
 
     val interrupted: Boolean get() = note == RowNote.Interrupted
 
@@ -272,7 +274,9 @@ class TraceProjection(
     private val pending = tools.filter { it.status == RecordStatus.PENDING }.associateBy { it.id }
     private val agentsByCall = children.filter { it.parent != null }.groupBy { it.parent!!.call }
     private val calls = HashSet<String>()
+    private val detaches = HashMap<String, Event>()
     private val results = HashMap<String, Event>()
+    private val orphans = HashSet<String>()
 
     val rows: List<TraceRow>
     private val keys: Set<String>
@@ -281,6 +285,7 @@ class TraceProjection(
         for (event in ordered) {
             when (val payload = event.payload) {
                 is EventPayload.ModelResponse -> payload.output.forEach { if (it is OutputBlock.ToolCall) calls += it.id }
+                is EventPayload.ToolCallDetached -> detaches.putIfAbsent(payload.callId, event)
                 is EventPayload.ToolResult -> results[payload.callId] = event
                 else -> Unit
             }
@@ -313,17 +318,10 @@ class TraceProjection(
                     } else {
                         payload.output.forEachIndexed { index, block -> rows += outputRow(block, index, event, previousCursor) }
                     }
-                is EventPayload.ToolResult ->
-                    // A history page can start between a call and its result. Keep the result visible:
-                    // the same key moves to the call's place when it loads.
-                    if (payload.callId !in calls) {
-                        val record = pending[payload.callId]
-                        rows += toolRow(
-                            TraceCall(payload.callId, record?.toolkit, record?.tool.orEmpty(), record?.isAsync ?: false, CallInput.NotLoaded),
-                            event = null,
-                            streaming = false,
-                        )
-                    }
+                // A history page can start between a call and its detach or result. Keep them visible
+                // in one row: the same key moves to the call's place when it loads.
+                is EventPayload.ToolCallDetached -> if (payload.callId !in calls && orphans.add(payload.callId)) rows += orphanRow(payload.callId)
+                is EventPayload.ToolResult -> if (payload.callId !in calls && orphans.add(payload.callId)) rows += orphanRow(payload.callId)
                 is EventPayload.Input -> {
                     val text = contentText(payload.content)
                     rows += TraceRow(key, TraceKind.Input, compactText(text), note = RowNote.EmptyMessage.takeIf { text.isBlankSummary() }, text = text, event = event)
@@ -354,11 +352,20 @@ class TraceProjection(
         // Pending calls may predate the loaded history. Their arguments and start are not invented,
         // and async ones are listed with the other running async calls instead.
         for (tool in pending.values) {
-            if (tool.id !in calls && tool.id !in results && !tool.isAsync) {
+            if (tool.id !in calls && tool.id !in orphans && !tool.isAsync) {
                 rows += toolRow(TraceCall(tool.id, tool.toolkit, tool.tool, tool.isAsync, CallInput.NotLoaded), event = null, streaming = false)
             }
         }
         return rows
+    }
+
+    private fun orphanRow(callId: String): TraceRow {
+        val record = pending[callId]
+        return toolRow(
+            TraceCall(callId, record?.toolkit, record?.tool.orEmpty(), record?.isAsync ?: false, CallInput.NotLoaded),
+            event = null,
+            streaming = false,
+        )
     }
 
     private fun outputRow(block: OutputBlock, index: Int, event: Event, inputCursor: String?): TraceRow {
@@ -426,6 +433,7 @@ class TraceProjection(
             status = status,
             streaming = streaming,
             event = event,
+            detach = detaches[call.id],
             result = result,
             call = call,
             children = agentsByCall[call.id].orEmpty(),

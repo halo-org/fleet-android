@@ -228,6 +228,10 @@
     <string name="trace_arguments_generating">Arguments · generating</string>
     <string name="trace_arguments_not_loaded">Not in the loaded history. Load earlier messages to see them.</string>
     <string name="trace_arguments_waiting">Waiting for arguments…</string>
+    <string name="trace_detached">Continued in background</string>
+    <string name="trace_detached_error">Continued in background with error</string>
+    <string name="trace_detached_structured_output">Continued in background · Structured output</string>
+    <string name="trace_detached_error_structured_output">Continued in background with error · Structured output</string>
     <string name="trace_result">Result</string>
     <string name="trace_error">Error</string>
     <string name="trace_structured_output">Structured output</string>
@@ -238,6 +242,8 @@
     <string name="trace_show_all_characters">Show all %1$s characters</string>
     <string name="trace_show_more">Show more (%1$s left)</string>
     <string name="trace_copy_arguments">Copy arguments</string>
+    <string name="trace_copy_detached">Copy background output</string>
+    <string name="trace_copy_detached_structured_output">Copy structured background output</string>
     <string name="trace_copy_result">Copy result</string>
     <string name="trace_copy_structured_output">Copy structured output</string>
     <string name="trace_copy_content">Copy content</string>

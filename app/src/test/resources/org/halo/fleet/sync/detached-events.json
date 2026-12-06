@@ -1,0 +1,41 @@
+[
+  {
+    "status": "settled",
+    "cursor": "2",
+    "payload": {
+      "type": "tool_call_detached",
+      "call_id": "call_1",
+      "output": {
+        "content": [
+          { "type": "text", "text": "Running in the background as task 786f." },
+          { "type": "image", "blob_id": "9" }
+        ],
+        "structured_content": { "task": "786f" },
+        "is_error": false
+      }
+    }
+  },
+  {
+    "status": "settled",
+    "cursor": "3",
+    "payload": {
+      "type": "compaction",
+      "last_event": "2",
+      "input": [
+        {
+          "type": "tool_call_detached",
+          "call_id": "call_1",
+          "output": {
+            "content": [{ "type": "text", "text": "Running in the background as task 786f." }],
+            "is_error": false
+          }
+        },
+        { "type": "user", "content": [{ "type": "text", "text": "Build it" }] }
+      ],
+      "pending_tool_calls": [
+        { "id": "call_1", "tool": "build", "is_async": true, "input": {} }
+      ],
+      "usage": { "input": 10, "output": 2, "cache_read": 0, "cache_write": 0 }
+    }
+  }
+]
