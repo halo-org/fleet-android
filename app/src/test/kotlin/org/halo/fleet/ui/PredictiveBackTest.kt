@@ -47,8 +47,8 @@ import org.robolectric.annotation.Config
 
 /**
  * Going back with the gesture, which lifts the screen it would close off
- * what it reveals, toward the side away from the edge it started at, and
- * only dims a view that back switches in place.
+ * what it reveals, toward the right when it started at the left edge and in
+ * place from the right, and only dims a view that back switches in place.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w411dp-h891dp-xxhdpi")
@@ -127,13 +127,29 @@ class PredictiveBackTest {
     }
 
     @Test
-    fun `a gesture from the right moves the screen toward the left`() {
+    fun `a gesture from the right lifts the screen in place`() {
         show()
         val rest = bounds()
         swipe(BackEventCompat.EDGE_RIGHT, progress = 1f)
         val now = bounds()
         assertEquals(0.9f, now.width / rest.width, 0.005f)
-        assertEquals(-(rest.width / 20 - 8 * density), shift(rest, now).x, 1f)
+        assertEquals(0f, shift(rest, now).x, 1f)
+    }
+
+    @Test
+    fun `back from a button with a preview, which has no edge or touch, lifts the screen toward the right`() {
+        show()
+        val rest = bounds()
+        compose.runOnIdle { back.dispatchOnBackStarted(BackEventCompat(Float.NaN, Float.NaN, 0f, BackEventCompat.EDGE_NONE)) }
+        compose.runOnIdle { back.dispatchOnBackProgressed(BackEventCompat(Float.NaN, Float.NaN, 1f, BackEventCompat.EDGE_NONE)) }
+        compose.waitForIdle()
+        val now = bounds()
+        assertEquals(0.9f, now.width / rest.width, 0.005f)
+        assertEquals(rest.width / 20 - 8 * density, shift(rest, now).x, 1f)
+        assertEquals(0f, shift(rest, now).y, 1f)
+        compose.runOnIdle { back.onBackPressed() }
+        compose.waitForIdle()
+        assertEquals(listOf<Destination>(Destination.AgentList), backStack.toList())
     }
 
     @Test
@@ -183,7 +199,8 @@ class PredictiveBackTest {
         assertEquals(rest, bounds())
 
         swipe(BackEventCompat.EDGE_RIGHT, progress = 0.5f)
-        assertTrue(shift(rest, bounds()).x < 0f)
+        assertTrue(bounds().width < rest.width)
+        assertEquals(0f, shift(rest, bounds()).x, 1f)
         compose.runOnIdle { back.onBackPressed() }
         compose.waitForIdle()
         assertEquals(listOf<Destination>(Destination.AgentList), backStack.toList())
@@ -192,7 +209,7 @@ class PredictiveBackTest {
 
     @Test
     @Config(qualifiers = "w1280dp-h800dp-xhdpi")
-    fun `beside the list the screen below shows set back in the pane and settles into place as back plays out`() {
+    fun `beside the list the screen below shows set back to the left in the pane and settles into place as back plays out`() {
         val child = Destination.Agent(SampleAgents.STALLED)
         backStack.add(child)
         show()
@@ -202,8 +219,8 @@ class PredictiveBackTest {
         repeat(2) { compose.mainClock.advanceTimeByFrame() }
         val leaving = bounds(child.id)
         val below = bounds()
-        assertTrue("the screen below is set back, ${below.width / rest.width}", below.width / rest.width in 0.94f..0.99f)
-        assertTrue("toward the gesture's edge", shift(rest, below).x < 0f)
+        // The pane clips the screen below on the left, so its right edge shows where it is drawn.
+        assertEquals("the screen below shrinks with the one leaving, 96 dp to the left", rest.center.x + leaving.width / 2 - 96 * density, below.right, 1f)
 
         compose.runOnIdle { back.onBackPressed() }
         compose.mainClock.advanceTimeByFrame()
@@ -229,7 +246,8 @@ class PredictiveBackTest {
         compose.mainClock.autoAdvance = true
         compose.waitForIdle()
         val settled = compose.onNodeWithText("Release checklist for 2.4").fetchSemanticsNode().boundsInRoot
-        assertTrue("the list starts set back and toward the start, $list then $settled", list.width < settled.width && list.left < settled.left)
+        assertTrue("the list starts toward the start, $list then $settled", list.left < settled.left)
+        assertEquals("at full size", settled.width, list.width, 1f)
         compose.onNodeWithTag(SCREEN).assertDoesNotExist()
     }
 
@@ -262,7 +280,7 @@ class PredictiveBackTest {
         swipe(BackEventCompat.EDGE_RIGHT, progress = 1f)
         compose.mainClock.advanceTimeByFrame()
         assertEquals(0.9f, bounds().width / rest.width, 0.005f)
-        assertTrue(shift(rest, bounds()).x < 0f)
+        assertEquals(0f, shift(rest, bounds()).x, 1f)
 
         compose.runOnIdle { back.onBackPressed() }
         compose.mainClock.advanceTimeByFrame()

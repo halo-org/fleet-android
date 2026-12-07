@@ -229,8 +229,9 @@ class TransitionsTest {
         val listRest = row()
         compose.runOnIdle { backStack.add(agent) }
         compose.waitForIdle()
-        compose.runOnIdle { back.dispatchOnBackStarted(BackEventCompat(0f, 800f, 0f, BackEventCompat.EDGE_LEFT)) }
-        compose.runOnIdle { back.dispatchOnBackProgressed(BackEventCompat(0f, 800f, 0.5f, BackEventCompat.EDGE_LEFT)) }
+        // A slow swipe, half way over half a second.
+        compose.runOnIdle { back.dispatchOnBackStarted(BackEventCompat(0f, 800f, 0f, BackEventCompat.EDGE_LEFT, 1_000)) }
+        compose.runOnIdle { back.dispatchOnBackProgressed(BackEventCompat(0f, 800f, 0.5f, BackEventCompat.EDGE_LEFT, 1_500)) }
         compose.waitForIdle()
         val setBack = row()
         assertTrue("the list sits set back under the gesture", setBack.width < listRest.width)
@@ -239,7 +240,10 @@ class TransitionsTest {
         var last = setBack
         repeat(30) {
             val now = row()
-            assertTrue("the list only grows back toward its place", now.width >= last.width - 0.5f && now.width <= listRest.width + 0.5f)
+            assertTrue(
+                "the list grows back toward its place, dipping no more than a little as the release bounces",
+                now.width >= last.width - 0.02f * listRest.width && now.width <= listRest.width + 0.5f,
+            )
             last = now
             advance(FRAME)
         }

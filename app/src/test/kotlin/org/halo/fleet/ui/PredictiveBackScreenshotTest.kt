@@ -27,6 +27,7 @@ import org.halo.fleet.ui.actions.statusMenu
 import org.halo.fleet.ui.agents.LocalClock
 import org.halo.fleet.ui.agents.Section
 import org.halo.fleet.ui.back.BackPreview
+import org.halo.fleet.ui.back.LIGHT_SCRIM
 import org.halo.fleet.ui.back.backPreview
 import org.halo.fleet.ui.back.backReveal
 import org.halo.fleet.ui.conversation.ChatState
@@ -106,7 +107,7 @@ class PredictiveBackScreenshotTest {
         show {
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
                 Box(Modifier.fillMaxSize().backReveal { preview }) { AgentWithTrace(listOf(Destination.AgentList, parent)) }
-                Box(Modifier.fillMaxSize().backPreview(scrim = true) { preview }) {
+                Box(Modifier.fillMaxSize().backPreview(scrim = LIGHT_SCRIM) { preview }) {
                     AgentWithTrace(listOf(Destination.AgentList, parent, Destination.Agent(SampleTrace.AUTH)))
                 }
             }
@@ -179,7 +180,7 @@ class PredictiveBackScreenshotTest {
         show {
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
                 Box(Modifier.fillMaxSize().backReveal { preview }) { Navigation(open = false) }
-                Box(Modifier.fillMaxSize().backPreview(scrim = true) { preview }) { Navigation() }
+                Box(Modifier.fillMaxSize().backPreview(scrim = LIGHT_SCRIM) { preview }) { Navigation() }
             }
         }
         compose.onRoot().captureRoboImage("src/test/screenshots/$screen.png")

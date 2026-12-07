@@ -14,7 +14,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLayoutDirection
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -35,7 +34,6 @@ class BackPreviewState internal constructor(
     private val scope: CoroutineScope,
     private val resolver: ContentResolver,
     private val replaces: Boolean,
-    private val startEdge: Int,
 ) {
     /** The gesture's preview, from its start until back has taken effect or the surface has settled back. */
     var preview: BackPreview? by mutableStateOf(null)
@@ -68,8 +66,7 @@ class BackPreviewState internal constructor(
         if (startY.isNaN()) startY = event.touchY
         if (animated) {
             velocity.add(event.progress, event.frameTimeMillis)
-            val edge = event.swipeEdge.takeIf { it != BackEventCompat.EDGE_NONE } ?: startEdge
-            last = BackPreview(event.progress, edge, event.touchY - startY).also { preview = it }
+            last = BackPreview(event.progress, event.swipeEdge, drag(startY, event.touchY)).also { preview = it }
         }
     }
 
@@ -98,7 +95,7 @@ class BackPreviewState internal constructor(
         }
         committed = true
         settling = scope.launch {
-            playOut(from, velocity.current()) { preview = it }
+            playOut(from, velocity.currentEased()) { preview = it }
             if (replaces) {
                 // The content below already shows in place: it takes over, and the preview ends once it has.
                 val handedOver = CompletableDeferred<Unit>().also { handOver = it }
@@ -123,8 +120,7 @@ class BackPreviewState internal constructor(
 fun rememberBackPreviewState(replaces: Boolean): BackPreviewState {
     val scope = rememberCoroutineScope()
     val resolver = LocalContext.current.contentResolver
-    val edge = startEdge(LocalLayoutDirection.current)
-    return remember(scope, resolver, replaces, edge) { BackPreviewState(scope, resolver, replaces, edge) }
+    return remember(scope, resolver, replaces) { BackPreviewState(scope, resolver, replaces) }
 }
 
 /** Handles back while [enabled], previewing it on [state]'s surface and then calling [onBack]. */

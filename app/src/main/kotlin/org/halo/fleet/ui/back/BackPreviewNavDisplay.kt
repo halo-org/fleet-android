@@ -19,7 +19,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.util.lerp
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavEntryDecorator
@@ -45,14 +44,14 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
- * A [NavDisplay] whose back follows Android's predictive back design
- * rather than Navigation 3's default, which shrinks the screen evenly toward
- * the middle. The gesture lifts the current screen off the one below, which
- * shows set back a little under a scrim. When the gesture commits, both
- * carry on from where it left them: the leaving screen fades as it goes and
- * the one below settles into place. When cancelled they spring back. Back
- * without a gesture plays the same way from the start. Other changes of
- * scene use [transitionSpec].
+ * A [NavDisplay] whose back looks like the system's default back between
+ * activities rather than Navigation 3's default, which shrinks the screen
+ * evenly toward the middle. The gesture lifts the current screen off the
+ * one below, which waits to the left under a scrim. When the gesture
+ * commits, both carry on from where it left them: the leaving screen moves
+ * on and fades as the one below slides into place. When cancelled they
+ * spring back. Back without a gesture plays the same way from the start.
+ * Other changes of scene use [transitionSpec].
  *
  * NavDisplay plays a committed gesture out by finishing its transition from
  * where the gesture left it, which leaves nothing to play after a long
@@ -91,7 +90,6 @@ fun <T : Any> BackPreviewNavDisplay(
             again = { again.backCompleted() },
         )
     }
-    back.startEdge = startEdge(LocalLayoutDirection.current)
     val decorators = remember(back) { listOf(BackPreviewSceneDecorator<T>(back)) }
     val scenes = rememberSceneState(entries, sceneStrategies, decorators, onBack = onBack)
     latestScenes.value = scenes
@@ -159,9 +157,6 @@ private class SceneBack(
     /** Whether the last change of entries went back without a gesture. */
     var popping = false
 
-    /** The edge back without one moves as if from, which a gesture that starts at no edge moves from too. */
-    var startEdge = BackEventCompat.EDGE_LEFT
-
     private var keys: List<Any>? = null
     private var tracking = false
     private var startY = 0f
@@ -194,18 +189,16 @@ private class SceneBack(
         if (!animationsOn(resolver)) return
         following = true
         last = event
-        preview = BackPreview(event.progress, edge(event))
+        preview = BackPreview(event.progress, event.swipeEdge.toBackEdge())
         input.backStarted(event)
     }
 
     private fun move(event: NavigationEvent) {
         velocity.add(event.progress, event.frameTimeMillis)
         last = event
-        preview = BackPreview(event.progress, edge(event), event.touchY - startY)
+        preview = BackPreview(event.progress, event.swipeEdge.toBackEdge(), drag(startY, event.touchY))
         input.backProgressed(event)
     }
-
-    private fun edge(event: NavigationEvent): Int = event.swipeEdge.toBackEdge().takeIf { it != BackEventCompat.EDGE_NONE } ?: startEdge
 
     fun cancel() {
         if (!tracking) return
@@ -236,7 +229,7 @@ private class SceneBack(
                         goBack(to)
                     },
                 ) {
-                    playOut(from, velocity.current()) {
+                    playOut(from, velocity.currentEased()) {
                         preview = it
                         val progress = lerp(from.progress, 1f, it.exit).coerceIn(0f, 1f)
                         input.backProgressed(NavigationEvent(event.swipeEdge, progress, event.touchX, event.touchY))

@@ -112,21 +112,28 @@ class BackReleaseTest {
         assertTrue("the revealed page is drawn under the gesture", gestureBelow != null)
         assertTrue("the revealed page starts smaller, ${gestureBelow!!.scale}", gestureBelow.scale < 0.99f)
         assertTrue("the leaving page is still drawn after release", frames[1].first != null)
+        val firstMoved = frames.drop(1).first { it != frames[0] }
+        assertTrue("the leaving page sets off from where the gesture left it", abs(firstMoved.first!!.shiftX - gestureTop!!.shiftX) <= 0.01f * window.width)
+        assertTrue("the revealed page too", abs(firstMoved.second!!.shiftX - gestureBelow.shiftX) <= 0.01f * window.width)
         frames.zipWithNext().forEachIndexed { frame, (before, after) ->
             if (after.first != null) assertNoJump("leaving, frame $frame", before.first!!, after.first!!)
             assertNoJump("revealed, frame $frame", before.second!!, after.second!!)
         }
-        assertTrue("the leaving page moves on", gestureTop!!.shiftX < frames.mapNotNull { it.first }.last().shiftX)
+        assertTrue("the leaving page moves on", gestureTop.shiftX < frames.mapNotNull { it.first }.last().shiftX)
         val settled = frames.last().second!!
         assertEquals(1f, settled.scale, 0.001f)
         assertEquals(0f, settled.shiftX, 0.5f)
         assertEquals(listOf(ROOT, BELOW), backStack.toList())
     }
 
-    /** Within a frame a page moves smoothly: by less than a twentieth of its scale, or of the window's width. */
+    /**
+     * Within a frame a page moves no further than the system's easing
+     * carries it at its fastest, under half of the way in a frame of the
+     * 450 ms play-out, nor than a release's bounce shrinks it.
+     */
     private fun assertNoJump(what: String, before: Pose, after: Pose) {
-        assertTrue("$what: scale jumps from ${before.scale} to ${after.scale}", abs(after.scale - before.scale) <= 0.02f)
-        assertTrue("$what: shift jumps from ${before.shiftX} to ${after.shiftX}", abs(after.shiftX - before.shiftX) <= 0.05f * window.width)
+        assertTrue("$what: scale jumps from ${before.scale} to ${after.scale}", abs(after.scale - before.scale) <= 0.04f)
+        assertTrue("$what: shift jumps from ${before.shiftX} to ${after.shiftX}", abs(after.shiftX - before.shiftX) <= 0.1f * window.width)
     }
 
     @Test
@@ -136,9 +143,11 @@ class BackReleaseTest {
     }
 
     @Test
-    fun `a quick swipe released early still plays out smoothly`() {
+    fun `a quick swipe released early still plays out smoothly, the pages dipping a little and bouncing back`() {
         swipe(progress = 0.1f, millis = 40)
-        assertContinuous(release())
+        val frames = release()
+        assertContinuous(frames)
+        assertTrue("the revealed page dips", frames.minOf { it.second!!.scale } < frames[0].second!!.scale - 0.01f)
     }
 
     @Test
