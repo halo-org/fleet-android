@@ -60,6 +60,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
@@ -101,6 +102,8 @@ fun AgentListPane(
     modifier: Modifier = Modifier,
     rowMenu: RowMenu? = null,
     handlesBack: Boolean = true,
+    /** Whether the list is the home screen on its own, as on a phone, rather than a pane beside the open screen. */
+    titled: Boolean = true,
 ) {
     // Each section opens at its top.
     val listState = rememberSaveable(section, saver = LazyListState.Saver) { LazyListState() }
@@ -125,18 +128,20 @@ fun AgentListPane(
             .fillMaxSize()
             .semantics { paneTitle = title },
         topBar = {
-            // The navigation bar names the section, so the bar holds only its buttons, and room for the list toggle over it.
+            // On a phone the list is the home screen, titled Agents in every section. Beside the open screen the bar holds
+            // only its buttons, with room for the list toggle over it, and the navigation bar names the section.
             val toggleSlot = LocalListToggleFocus.current != null
             TopAppBar(
-                title = {},
+                title = {
+                    if (titled) Text(stringResource(R.string.agents_title), Modifier.semantics { heading() })
+                },
                 navigationIcon = { AfterListToggle {} },
                 actions = {
                     IconButton(onClick = onOpenSettings, modifier = Modifier.focusRequester(settingsFocus)) {
                         Icon(painterResource(R.drawable.ic_settings), contentDescription = stringResource(R.string.settings))
                     }
                 },
-                expandedHeight = if (toggleSlot) TopAppBarDefaults.TopAppBarExpandedHeight else BUTTONS_ONLY_BAR_HEIGHT,
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = barColor),
+                                colors = TopAppBarDefaults.topAppBarColors(containerColor = barColor),
             )
         },
         bottomBar = {
@@ -439,7 +444,6 @@ private val EmptyText.text: Int
 private val LIST_TOP = 4.dp
 
 /** A top bar with no title, only Settings, needs no more height than its button. */
-private val BUTTONS_ONLY_BAR_HEIGHT = 48.dp
 private const val EMPTY_HEIGHT = 0.8f
 
 /** The pane width from which the navigation bar's items put their names beside their icons. */

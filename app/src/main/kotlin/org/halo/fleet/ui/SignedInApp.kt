@@ -392,6 +392,7 @@ fun AgentNavigation(
                     entry<Destination.AgentList>(metadata = ListDetailSceneStrategy.listPane(detailPlaceholder = { paneTransitions.Placeholder() })) {
                         CompositionLocalProvider(LocalListToggleFocus provides toggleFocus.takeIf { showToggle }) {
                             AgentListPane(
+                                titled = LocalListDetailSceneScope.current == null,
                                 content = content,
                                 section = section,
                                 openAgent = openAgent,
