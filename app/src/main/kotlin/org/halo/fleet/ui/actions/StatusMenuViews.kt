@@ -47,8 +47,8 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.IntrinsicMeasurable
 import androidx.compose.ui.layout.IntrinsicMeasureScope
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasurePolicy
@@ -239,16 +239,19 @@ internal fun MenuContent(menu: StatusMenu, focusFirst: Boolean, onClose: () -> U
     }
     val forward = if (LocalLayoutDirection.current == LayoutDirection.Ltr) Key.DirectionRight else Key.DirectionLeft
     val backward = if (forward == Key.DirectionRight) Key.DirectionLeft else Key.DirectionRight
-    // Each turn fades through: the old page fades out, then the new one fades in as it grows into place from the corner
-    // the menu opened at, inside a window that keeps its size, so nothing reaches past its edges.
+    // Each turn moves along a shared horizontal axis, as going into and back out of a level does: the old page slides
+    // toward one side as it fades out, then the new one slides in from the other as it fades in. The window keeps its
+    // size, and a page is all but faded by the time it reaches its edge.
     val turnSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     val progress = remember(turns) { Animatable(if (turns == 0) 1f else 0f) }
     LaunchedEffect(progress) {
         if (coroutineContext[MotionDurationScale]?.scaleFactor == 0f) progress.snapTo(1f) else progress.animateTo(1f, turnSpec)
     }
+    // Into Snooze the pages move toward the start, the new one coming from the end; back out of it, the other way.
     val ltr = LocalLayoutDirection.current == LayoutDirection.Ltr
+    val shift = with(LocalDensity.current) { TURN_SHIFT.toPx() } * (if (page == MenuPage.Snooze) 1 else -1) * (if (ltr) 1 else -1)
     val menuPosition = LocalMenuPosition.current
-    val placement = remember(page, previous, progress, ltr, menuPosition) { PagePlacement(page, previous, progress, ltr, menuPosition) }
+    val placement = remember(page, previous, progress, shift, menuPosition) { PagePlacement(page, previous, progress, shift, menuPosition) }
     Layout(
         content = {
             pages.keys.filter { it == MenuPage.Main || menu.snooze }.forEach { eachPage ->
@@ -323,15 +326,15 @@ internal fun MenuContent(menu: StatusMenu, focusFirst: Boolean, onClose: () -> U
 /**
  * Lays out the menu's pages as large as the largest, so that turning a page
  * changes neither the size nor the place of the menu's window, and shows
- * only [page], faded by [fade], against the edge [position] keeps: its top,
+ * only [page], moved and faded by [progress], against the edge [position] keeps: its top,
  * or its bottom when the menu opened above its anchor.
  */
 private class PagePlacement(
     private val page: MenuPage,
     private val previous: MenuPage?,
     private val progress: Animatable<Float, AnimationVector1D>,
-    /** Whether the menu's end, where it hangs from its anchor, is on the right. */
-    private val ltr: Boolean,
+    /** How far, in pixels and to which side, the new page comes from and the old one goes the other way. */
+    private val shift: Float,
     private val position: AnchoredMenuPosition?,
 ) : MeasurePolicy {
 
@@ -354,18 +357,16 @@ private class PagePlacement(
             // Read here so that the old page, invisible by then, is no longer placed to take taps once the turn ends.
             if (leaving != null && progress.value < 1f) {
                 // The old page goes over the first part of the turn.
-                leaving.placeWithLayer(0, top(leaving)) { alpha = (1f - progress.value / LEAVE_SHARE).coerceIn(0f, 1f) }
+                leaving.placeWithLayer(0, top(leaving)) {
+                    alpha = (1f - progress.value / LEAVE_SHARE).coerceIn(0f, 1f)
+                    translationX = -shift * progress.value
+                }
             }
             val y = top(shown)
             bounds = IntRect(0, y, width, y + shown.height)
-            val above = position?.opensAbove == true
             shown.placeWithLayer(0, y) {
-                val arrived = ((progress.value - ARRIVE_DELAY) / (1f - ARRIVE_DELAY)).coerceIn(0f, 1f)
-                alpha = arrived
-                val scale = TURN_SCALE + (1f - TURN_SCALE) * arrived
-                scaleX = scale
-                scaleY = scale
-                transformOrigin = TransformOrigin(if (ltr) 1f else 0f, if (above) 1f else 0f)
+                alpha = ((progress.value - ARRIVE_DELAY) / (1f - ARRIVE_DELAY)).coerceIn(0f, 1f)
+                translationX = shift * (1f - progress.value)
             }
         }
     }
@@ -462,8 +463,8 @@ fun snoozeTime(until: Long): String {
 }
 
 
-/** The size a turned page grows from, as Material's fade through has it. */
-private const val TURN_SCALE = 0.92f
+/** How far a turned page moves, as Material's shared axis has it. */
+private val TURN_SHIFT = 30.dp
 
 /**
  * The share of a turn over which the old page fades out. The new page fades in over the rest, so the two never

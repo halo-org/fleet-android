@@ -92,21 +92,24 @@ class StatusMenuTurnTest {
     }
 
     @Test
-    fun `a turn fades the new page in as it grows from the menu's anchored corner, long enough to see`() {
+    fun `a turn moves along a shared axis, long enough to see`() {
         openFromTopEnd(idle)
         clock.advanceTimeBy(SETTLE_MILLIS)
-        val settled = compose.onNodeWithText("Settle").fetchSemanticsNode().boundsInWindow
+        val settle = compose.onNodeWithText("Settle").fetchSemanticsNode().boundsInWindow
 
         turn("Snooze")
+        clock.advanceTimeBy(VISIBLE_MILLIS)
+        // Into Snooze the new page comes in from the end, and is still on its way.
+        val hour = compose.onNodeWithText("For an hour").fetchSemanticsNode().boundsInWindow
         clock.advanceTimeBy(SETTLE_MILLIS)
+        val settledHour = compose.onNodeWithText("For an hour").fetchSemanticsNode().boundsInWindow
+        assertTrue("For an hour comes from the end", hour.left > settledHour.left)
+
+        // Back out of it, the main page comes in from the start.
         turn("Snooze")
         clock.advanceTimeBy(VISIBLE_MILLIS)
-        val now = compose.onNodeWithText("Settle").fetchSemanticsNode().boundsInWindow
         assertTrue("Settle is still fading in", alpha("Settle") < 0.9f)
-        assertTrue("Settle is still growing, ${now.width} wide of ${settled.width}", now.width < settled.width)
-        // It grows from the top end, where the menu hangs from its button, so it never reaches past the window.
-        assertTrue("Settle starts no further left than it ends", now.left >= settled.left)
-        assertTrue("Settle starts no lower than it ends", now.top <= settled.top + 0.5f)
+        assertTrue("Settle comes from the start", compose.onNodeWithText("Settle").fetchSemanticsNode().boundsInWindow.left < settle.left)
     }
 
     @Test
