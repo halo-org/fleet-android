@@ -69,4 +69,41 @@ class PageLoaderTest {
         advanceUntilIdle()
         assertEquals(PageLoad.Loaded("first"), loader.state)
     }
+
+    @Test
+    fun `a page loaded on an earlier visit shows at once and loads again behind`() = runTest {
+        val pages = PageCache()
+        val first = PageLoader(this, pages = pages, key = "role:reviewer") { "first" }
+        first.load()
+        advanceUntilIdle()
+
+        var next: () -> String = { "second" }
+        val visit = PageLoader(this, pages = pages, key = "role:reviewer") { delay(1_000); next() }
+        assertEquals(PageLoad.Loaded("first"), visit.state)
+        visit.load()
+        advanceUntilIdle()
+        assertEquals(PageLoad.Loaded("second"), visit.state)
+
+        next = { throw IOException("offline") }
+        val offline = PageLoader(this, pages = pages, key = "role:reviewer") { next() }
+        offline.load()
+        advanceUntilIdle()
+        assertEquals(PageLoad.Loaded("second"), offline.state)
+    }
+
+    @Test
+    fun `a page from an earlier visit gives way when it is missing now`() = runTest {
+        val pages = PageCache()
+        PageLoader(this, pages = pages, key = "role:reviewer") { "role" }.load()
+        advanceUntilIdle()
+
+        val visit = PageLoader<String>(this, { roleLoadError("reviewer", it) }, pages, "role:reviewer") {
+            throw ApiError(404, "role_not_found", "Role not found")
+        }
+        visit.load()
+        advanceUntilIdle()
+
+        assertEquals(PageLoad.Failed(missing = true, detail = null), visit.state)
+        assertEquals(PageLoad.Loading(), PageLoader(this, pages = pages, key = "role:reviewer") { "role" }.state)
+    }
 }

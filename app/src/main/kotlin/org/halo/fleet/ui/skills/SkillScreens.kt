@@ -16,6 +16,7 @@ import kotlinx.coroutines.launch
 import org.halo.fleet.skills.SKILL_FILE
 import org.halo.fleet.skills.SkillStore
 import org.halo.fleet.ui.Destination
+import org.halo.fleet.ui.roles.PageCache
 import org.halo.fleet.ui.roles.closeEditor
 
 /**
@@ -25,12 +26,12 @@ import org.halo.fleet.ui.roles.closeEditor
  * storage permission.
  */
 @Composable
-fun SkillDestination(destination: Destination, store: SkillStore, backStack: NavBackStack<Destination>) {
+fun SkillDestination(destination: Destination, store: SkillStore, pages: PageCache, backStack: NavBackStack<Destination>) {
     val back: () -> Unit = { backStack.removeLastOrNull() }
     val resolver = LocalContext.current.contentResolver
     when (destination) {
         Destination.Skills -> {
-            val model = viewModel { SkillListModel(store) }
+            val model = viewModel { SkillListModel(store, pages = pages) }
             var from by rememberSaveable { mutableStateOf<String?>(null) }
             LaunchedEffect(Unit) { model.load() }
             val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -68,7 +69,7 @@ fun SkillDestination(destination: Destination, store: SkillStore, backStack: Nav
         }
         is Destination.Skill -> {
             val name = destination.name
-            val model = viewModel { SkillPageModel(name, store) }
+            val model = viewModel { SkillPageModel(name, store, pages = pages) }
             val scope = rememberCoroutineScope()
             LaunchedEffect(Unit) { model.load() }
             val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -80,7 +81,9 @@ fun SkillDestination(destination: Destination, store: SkillStore, backStack: Nav
                 backStack.add(Destination.EditSkillFile(name, path))
             }
             LaunchedEffect(model.deletion.done) {
-                if (model.deletion.done) backStack.closeEditor(Destination.Skills)
+                if (!model.deletion.done) return@LaunchedEffect
+                pages.forget(SKILLS_PAGE, skillPage(name))
+                backStack.closeEditor(Destination.Skills)
             }
             SkillPageScreen(
                 name = name,

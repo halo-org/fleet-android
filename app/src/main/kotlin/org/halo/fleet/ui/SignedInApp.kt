@@ -227,7 +227,7 @@ fun SignedInApp(signedIn: SignedInSession, container: AppContainer) {
         },
         roleScreen = { destination -> RoleDestination(destination, signedIn, newAgent, backStack) },
         providerScreen = { destination -> ProviderDestination(destination, signedIn.providers, signedIn.signIns, backStack) },
-        skillScreen = { destination -> SkillDestination(destination, signedIn.skills, backStack) },
+        skillScreen = { destination -> SkillDestination(destination, signedIn.skills, signedIn.pages, backStack) },
         settingsScreen = {
             SettingsRoute(
                 signedIn = signedIn,

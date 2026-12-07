@@ -29,6 +29,7 @@ import org.halo.fleet.api.upload
 import org.halo.fleet.notifications.AgentNotifications
 import org.halo.fleet.notifications.DeviceNotifications
 import org.halo.fleet.roles.RoleDrafts
+import org.halo.fleet.ui.roles.PageCache
 import org.halo.fleet.session.Session
 import org.halo.fleet.skills.SkillStore
 import org.halo.fleet.sync.AgentCollection
@@ -37,6 +38,7 @@ import org.halo.fleet.sync.KnownAgents
 import org.halo.fleet.sync.Roles
 import org.halo.fleet.ui.actions.AgentActions
 import org.halo.fleet.ui.conversation.BlobImages
+import org.halo.fleet.ui.conversation.ConversationCache
 import org.halo.fleet.ui.conversation.ReadingPositions
 import org.halo.fleet.ui.composer.Composer
 import org.halo.fleet.ui.composer.DraftStore
@@ -73,6 +75,9 @@ class SignedInSession(
 
     /** Connection writes and OAuth sign-ins, which continue while the user moves around. */
     val signIns = SignIns(providers, openWebPage)
+
+    /** Role and skill pages as last loaded, shown at once on the next visit. */
+    val pages = PageCache()
 
     /** Fleet's skills and their files. */
     val skills = SkillStore(
@@ -114,6 +119,15 @@ class SignedInSession(
 
     /** Where each agent was left, for when it opens again this session. */
     val positions = ReadingPositions()
+
+    /** Conversations kept as they were left, so that returning to an agent shows it at once. */
+    val conversations = ConversationCache(
+        // Dispatched, so that a stream handed over as the app stops never connects.
+        CoroutineScope(scope.coroutineContext + Dispatchers.Main),
+        follow = { path, after -> api.subscribe(session, path, after) },
+        agents = agents,
+        positions = positions,
+    )
 
     /** The status menu's writes and dialogs. */
     val actions = AgentActions(
@@ -174,6 +188,7 @@ class SignedInSession(
         // Returning gets a fresh chance to reconnect before a problem is reported.
         connection.restart()
         agents.start()
+        conversations.start()
         scope.launch { roles.load() }
         device.sync(session)
     }
@@ -181,6 +196,7 @@ class SignedInSession(
     fun stop() {
         started = false
         agents.stop()
+        conversations.stop()
     }
 
     /** Reads [path] from Fleet. */

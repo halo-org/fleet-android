@@ -39,6 +39,7 @@ import org.halo.fleet.skills.skillTemplate
 import org.halo.fleet.ui.conversation.MarkdownBlock
 import org.halo.fleet.ui.conversation.parseMarkdown
 import org.halo.fleet.ui.roles.PageLoad
+import org.halo.fleet.ui.roles.PageCache
 import org.halo.fleet.ui.roles.PageLoader
 import java.text.Collator
 
@@ -46,9 +47,19 @@ import java.text.Collator
 private fun skillLoadError(e: Exception): PageLoad.Failed =
     if (e is ApiError && e.status == 404) PageLoad.Failed(missing = true, detail = null) else PageLoad.Failed(missing = false, skillFailure(e))
 
+/** The skill list's key in a [PageCache]. */
+const val SKILLS_PAGE = "skills"
+
+/** Skill [name]'s key in a [PageCache]. */
+fun skillPage(name: String) = "skill:$name"
+
 /** The skills, by name, or null when this Fleet stores none. Archives are read on [work]. */
-class SkillListModel(private val store: SkillStore, private val work: CoroutineDispatcher = Dispatchers.Default) : ViewModel() {
-    private val loader = PageLoader(viewModelScope) {
+class SkillListModel(
+    private val store: SkillStore,
+    private val work: CoroutineDispatcher = Dispatchers.Default,
+    pages: PageCache? = null,
+) : ViewModel() {
+    private val loader = PageLoader(viewModelScope, pages = pages, key = SKILLS_PAGE) {
         store.list()?.let { skills ->
             val collator = Collator.getInstance()
             skills.sortedWith { a, b -> collator.compare(a.name, b.name) }
@@ -198,8 +209,9 @@ class SkillPageModel(
     val name: String,
     private val store: SkillStore,
     private val work: CoroutineDispatcher = Dispatchers.Default,
+    pages: PageCache? = null,
 ) : ViewModel() {
-    private val loader = PageLoader(viewModelScope, ::skillLoadError) {
+    private val loader = PageLoader(viewModelScope, ::skillLoadError, pages, skillPage(name)) {
         coroutineScope {
             val skill = async { store.skill(name) }
             val file = async { store.file(name, SKILL_FILE) }

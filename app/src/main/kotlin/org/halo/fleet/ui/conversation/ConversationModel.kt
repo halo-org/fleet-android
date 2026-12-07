@@ -37,6 +37,7 @@ import org.halo.fleet.sync.AgentDetails
 import org.halo.fleet.sync.AgentSummary
 import org.halo.fleet.sync.AgentUpdate
 import org.halo.fleet.sync.Conversation
+import org.halo.fleet.sync.ConversationState
 import org.halo.fleet.sync.Event
 import org.halo.fleet.sync.FleetJson
 import org.halo.fleet.sync.KnownAgents
@@ -52,6 +53,7 @@ import org.halo.fleet.sync.stallNotice
 import org.halo.fleet.ui.actions.AgentRead
 import org.halo.fleet.sync.compareDecimal
 import org.halo.fleet.sync.minimumDecimal
+import org.halo.fleet.ui.trace.RenderedTrace
 import org.halo.fleet.ui.trace.TraceRenderer
 import org.halo.fleet.ui.trace.TraceState
 import org.halo.fleet.ui.trace.update
@@ -66,10 +68,14 @@ import kotlin.time.Duration.Companion.seconds
  * agent's children are read into [agents], once for each rebuild of the
  * collection.
  *
- * It follows Fleet between [start] and [stop], which the screen ties to the
- * activity being started. Starting again resumes the update stream after the
+ * The conversation and its revision belong to [cache], so an agent this
+ * session already holds shows at once, as it was last drawn, and is not read
+ * again. It follows Fleet between [start] and [stop], which the screen ties
+ * to the activity being started, and the cache may keep its update stream
+ * running once it stops. Starting again resumes the update stream after the
  * last revision applied. A 404 reset means the agent was deleted, and its
- * tree leaves [agents]. Any other reset reloads the conversation. Each of
+ * tree leaves [agents]. Any other reset reloads the conversation, keeping
+ * what it showed in view until the new one is ready. Each of
  * [retries], such as **Retry now** or a regained network, reloads a
  * conversation that has not loaded.
  *
@@ -102,6 +108,8 @@ class ConversationModel(
     private val known: KnownAgents = KnownAgents(),
     private val decoding: CoroutineDispatcher = Dispatchers.Default,
     private val slowAfter: Duration = 1.seconds,
+    /** Conversations kept for the session, which this one comes from and goes back to. */
+    private val cache: ConversationCache = ConversationCache(scope, follow, agents, positions, decoding),
 ) : ViewModel(scope) {
 
     private val saved = positions[agent]
@@ -110,12 +118,14 @@ class ConversationModel(
 
     val trace = TraceState()
 
-    private var conversation = Conversation()
+    private val cached = cache.take(agent)
 
-    /** The last agent revision applied, or null until the conversation has loaded. */
-    private var revision: String? = null
-    private var oldest: String? = null
-    private var hasOlder = false
+    private var conversation by cached::conversation
+
+    /** The last agent revision applied, or null until the conversation has loaded and after a reset. */
+    private var revision by cached::revision
+    private var oldest by cached::oldest
+    private var hasOlder by cached::hasOlder
     private var started = false
     private var running: Job? = null
     private var rendering: Job? = null
@@ -123,7 +133,7 @@ class ConversationModel(
     private var loadingOlder: Job? = null
 
     /** How far back a conversation reloaded after a reset loads, to keep the history the reader had. */
-    private var reloadTo: String? = null
+    private var reloadTo by cached::reloadTo
 
     /** The collection's generation that the children were read into, or null to read them again. */
     private var childrenRead: Int? = null
@@ -156,6 +166,7 @@ class ConversationModel(
             trace.selected = "tool:$call"
             trace.restore = ReadingPosition(end = false, key = "tool:$call", focusRow = true)
         }
+        if (cached.loaded) showCached()
         viewModelScope.launch {
             retries.collect { if (started && revision == null && chat.load != LoadState.Deleted) reload() }
         }
@@ -178,6 +189,7 @@ class ConversationModel(
 
     /** Starts following Fleet, loading the conversation first if it has not loaded. */
     fun start() {
+        if (!started) cache.attach(cached)
         started = true
         if (running == null && chat.load != LoadState.Deleted) running = viewModelScope.launch { run() }
         if (trace.showing) loadChildren()
@@ -186,6 +198,7 @@ class ConversationModel(
 
     /** Stops following Fleet. The chat keeps what it shows, apart from a response in progress. */
     fun stop() {
+        if (started) cache.detach(cached)
         started = false
         running?.cancel()
         running = null
@@ -357,6 +370,9 @@ class ConversationModel(
     }
 
     override fun onCleared() {
+        if (started) cache.detach(cached)
+        started = false
+        cache.release(cached)
         onStreamStatus(null)
         onStallHeld(null)
     }
@@ -370,8 +386,7 @@ class ConversationModel(
             } catch (reset: StreamReset) {
                 // The stream of a deleted agent ends, and reconnecting finds it gone.
                 if (reset.status == 404) return deleted()
-                reloadTo = if (hasOlder) oldest else "0"
-                revision = null
+                cached.mustReload()
             }
         }
     }
@@ -408,17 +423,21 @@ class ConversationModel(
             log.loadActivity(events.activity, activity.revisionOrZero)
             resume.reloaded(activity.revisionOrZero)
             log.loadToolCalls(events.tools, tools.revisionOrZero)
-            oldest = events.history.lastOrNull()?.cursor
-            hasOlder = events.history.size == PAGE_SIZE
+            // Kept apart until ready, since the cache may still show the conversation this replaces.
+            var first = events.history.lastOrNull()?.cursor
+            var more = events.history.size == PAGE_SIZE
             val saved = reloadTo ?: positions[agent]?.oldest
-            while (hasOlder && (saved != null && compareDecimal(oldest!!, saved) > 0 || call != null && !log.hasToolCall(call))) {
-                val cursor = oldest!!
+            while (more && (saved != null && compareDecimal(first!!, saved) > 0 || call != null && !log.hasToolCall(call))) {
+                val cursor = first!!
                 val page = readEvents(cursor)
                 log.eventPage(page.events, page.revision, cursor)
-                oldest = page.events.lastOrNull()?.cursor
-                hasOlder = page.events.size == PAGE_SIZE
+                first = page.events.lastOrNull()?.cursor
+                more = page.events.size == PAGE_SIZE
             }
+            oldest = first
+            hasOlder = more
             reloadTo = null
+            cached.loaded = true
             revision = minimumDecimal(listOf(details, history, messages, activity, tools).map { it.revisionOrZero })
             chat.older = if (hasOlder) OlderHistory.Available else OlderHistory.None
             show(log)
@@ -440,31 +459,8 @@ class ConversationModel(
     }
 
     private suspend fun followAgent(): Unit = coroutineScope {
-        val log = conversation
-        val preview = launch { followPreview(log) }
-        follow("/agents/$agent/subscription", revision)
-            .mapNotNull { update ->
-                when (update) {
-                    is SubscriptionUpdate.Status, is SubscriptionUpdate.Reset -> update
-                    is ServerSentEvent ->
-                        if (update.type != "update" || update.id == null) {
-                            null
-                        } else {
-                            Revised(update.id, FleetJson.decodeFromString(AgentUpdate.serializer(), update.data))
-                        }
-                }
-            }
-            .flowOn(decoding)
-            .collect { update ->
-                when (update) {
-                    is SubscriptionUpdate.Status -> onStreamStatus(update.status)
-                    is SubscriptionUpdate.Reset -> throw StreamReset(update.status)
-                    is Revised -> {
-                        log.update(update.update, update.revision)
-                        revision = update.revision
-                    }
-                }
-            }
+        val preview = launch { followPreview(conversation) }
+        cached.followUpdates(follow, decoding, onStreamStatus)
         // The stream ends without a reset only when Fleet refused the token, which ends the session.
         preview.cancel()
     }
@@ -490,6 +486,7 @@ class ConversationModel(
     private fun deleted() {
         val removed = agents.deleteTree(agent, conversation.metadata?.parent?.agent)
         positions.forget(removed + agent)
+        cache.forget(removed + agent)
         chat.load = LoadState.Deleted
         chat.stall = null
         onStreamStatus(null)
@@ -508,18 +505,8 @@ class ConversationModel(
                 .flowOn(decoding)
                 .conflate()
                 .collect { (state, rendered) ->
-                    chat.metadata = state.metadata
-                    nameParent(state.metadata)
-                    chat.activity = state.activity
-                    chat.working = state.activity.turn == Turn.ACTIVE || state.pendingToolCalls.isNotEmpty()
-                    chat.history = rendered.history
-                    chat.preview = rendered.preview
-                    chat.pending = rendered.pending
-                    chat.status = rendered.status
-                    chat.rising = rendered.rising
-                    chat.turn = rendered.turn
-                    chat.queued = rendered.queued
-                    chat.load = LoadState.Ready
+                    if (log === conversation) cached.chat = state to rendered
+                    showChat(state, rendered)
                 }
         }
         stalling?.cancel()
@@ -536,8 +523,55 @@ class ConversationModel(
                 .map { (state, preview, agents) -> traceRenderer.render(state, preview, agents) }
                 .flowOn(decoding)
                 .conflate()
-                .collect { rendered -> trace.update(rendered) }
+                .collect { rendered ->
+                    if (log === conversation) cached.trace = rendered
+                    trace.update(rendered)
+                }
         }
+    }
+
+    private fun showChat(state: ConversationState, rendered: RenderedChat) {
+        chat.metadata = state.metadata
+        nameParent(state.metadata)
+        chat.activity = state.activity
+        chat.working = state.activity.turn == Turn.ACTIVE || state.pendingToolCalls.isNotEmpty()
+        chat.history = rendered.history
+        chat.preview = rendered.preview
+        chat.pending = rendered.pending
+        chat.status = rendered.status
+        chat.rising = rendered.rising
+        chat.turn = rendered.turn
+        chat.queued = rendered.queued
+        chat.load = LoadState.Ready
+    }
+
+    /**
+     * Shows the conversation as this session last drew it, at once, then
+     * draws it as it is now. A response in progress then is left out, since
+     * the preview stream starts afresh.
+     */
+    private fun showCached() {
+        cached.chat?.let { (state, rendered) ->
+            showChat(state, RenderedChat(rendered.history, null, rendered.pending, rendered.status, emptySet(), rendered.turn, rendered.queued))
+        }
+        cached.trace?.let { rendered ->
+            trace.update(
+                RenderedTrace(
+                    rendered.rows,
+                    emptyList(),
+                    rendered.pending,
+                    rendered.indicator,
+                    rendered.running,
+                    rendered.empty,
+                    latest = rendered.latest,
+                    responding = rendered.responding,
+                ),
+            )
+        }
+        chat.older = if (hasOlder) OlderHistory.Available else OlderHistory.None
+        show(conversation)
+        val call = call
+        if (call != null && revision != null && !conversation.hasToolCall(call)) showCall(call)
     }
 
     /** Shows the stall notice for the conversation as it is, held in place while a retry settles. */
@@ -700,11 +734,6 @@ class ConversationModel(
     )
 
     private class EventPage(val events: List<Event>, val revision: String)
-
-    private class Revised(val revision: String, val update: AgentUpdate)
-
-    /** Fleet cannot resume the stream, with this status. */
-    private class StreamReset(val status: Int) : Exception()
 
     private companion object {
         const val PAGE_SIZE = 100

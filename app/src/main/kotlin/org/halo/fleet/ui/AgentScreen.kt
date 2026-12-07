@@ -154,6 +154,7 @@ fun AgentScreen(
             onMessage = { signedIn.composer.messages.show(it, agent = agent.id) },
             onStallHeld = { signedIn.holdStall(owner, it) },
             known = signedIn.knownAgents,
+            cache = signedIn.conversations,
         )
     }
     val knownAgents by signedIn.knownAgents.state.collectAsStateWithLifecycle()

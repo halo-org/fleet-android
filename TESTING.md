@@ -101,6 +101,14 @@ For each, swipe back slowly, cancel, then swipe again and complete. → The pred
 - [ ] Open a large tool result in Trace. → It shows on demand without a hitch.
 - [ ] Drag past the top and bottom of the agent list, a chat and Trace. → Each stretches on its own; nothing refreshes or moves the screen around it.
 
+## Moving between agents
+
+- [ ] Open four agents in turn from the list, then go back and forth between them quickly. → Each opens at once with its conversation and place, without “Loading…” or a blank flash.
+- [ ] Open agent A, then B, and send A a message from Fleet Web. Go back to A. → The message and its answer are already there.
+- [ ] With an agent open, go to the home screen for a minute, then return. → The conversation catches up without reloading, and nothing shows twice.
+- [ ] Turn on airplane mode, switch between two cached agents, then turn it off. → Both show their content offline; once back, the pill clears and both catch up.
+- [ ] Leave an agent cached for longer than Fleet keeps update history (or restart an in-memory Fleet), then open it. → It shows what it had at once, then reloads to the current conversation without a blank flash.
+
 ## Motion, animations and haptics
 
 - [ ] Open and close the agent actions menu on a phone and a tablet, turn it to **Snooze** and back, and open **Rename…**. → Each moves quickly and smoothly with Material's motion, without stutter; the menu stays anchored to ⋮ as it turns.

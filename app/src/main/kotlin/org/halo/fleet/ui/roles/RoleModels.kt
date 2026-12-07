@@ -40,19 +40,48 @@ sealed interface PageLoad<out T> {
 }
 
 /**
+ * Pages as this session last loaded them, the most recent [limit] of them,
+ * to show at once on the next visit while they load again. Use it from the
+ * main thread.
+ */
+class PageCache(private val limit: Int = 32) {
+    private val pages = LinkedHashMap<String, PageLoad.Loaded<*>>(16, 0.75f, true)
+
+    @Suppress("UNCHECKED_CAST")
+    internal fun <T> get(key: String): PageLoad.Loaded<T>? = pages[key] as PageLoad.Loaded<T>?
+
+    internal fun put(key: String, page: PageLoad.Loaded<*>) {
+        pages[key] = page
+        if (pages.size > limit) pages.remove(pages.keys.first())
+    }
+
+    /** Forgets the pages a write changed, such as a deleted role's. */
+    fun forget(vararg keys: String) {
+        for (key in keys) pages.remove(key)
+    }
+}
+
+/**
  * Loads a page's content with [fetch], saying so only after [SLOW_MILLIS],
  * and why it did not load as [failure] says. Loading again keeps what was
  * loaded in view until the new content arrives, and keeps it if that fails.
+ * With [pages], a page loaded on an earlier visit shows at once and loads
+ * again behind, giving way only to a failure that says it is [missing][PageLoad.Failed.missing].
  */
 internal class PageLoader<T>(
     private val scope: CoroutineScope,
     private val failure: (Exception) -> PageLoad.Failed = { PageLoad.Failed(missing = false, failureMessage(it)) },
+    private val pages: PageCache? = null,
+    private val key: String = "",
     private val fetch: suspend () -> T,
 ) {
-    var state: PageLoad<T> by mutableStateOf(PageLoad.Loading())
+    var state: PageLoad<T> by mutableStateOf(pages?.get<T>(key) ?: PageLoad.Loading())
         private set
 
     private var job: Job? = null
+
+    /** Whether what shows was loaded on this visit rather than an earlier one. */
+    private var current = false
 
     fun load() {
         job?.cancel()
@@ -64,11 +93,20 @@ internal class PageLoader<T>(
                 state = PageLoad.Loading(slow = true)
             } else null
             state = try {
-                PageLoad.Loaded(fetch())
+                PageLoad.Loaded(fetch()).also {
+                    current = true
+                    pages?.put(key, it)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                shown ?: failure(e)
+                val failed = failure(e)
+                if (shown == null || !current && failed.missing) {
+                    pages?.forget(key)
+                    failed
+                } else {
+                    shown
+                }
             } finally {
                 slow?.cancel()
             }
@@ -81,8 +119,8 @@ internal class PageLoader<T>(
 }
 
 /** Every role, hidden ones included, sorted by title as the list shows them. */
-class RoleListModel(private val read: suspend (path: String) -> ApiResponse) : ViewModel() {
-    private val loader = PageLoader(viewModelScope, { roleLoadError(null, it) }) {
+class RoleListModel(private val read: suspend (path: String) -> ApiResponse, pages: PageCache? = null) : ViewModel() {
+    private val loader = PageLoader(viewModelScope, { roleLoadError(null, it) }, pages, ROLES_PAGE) {
         val roles = FleetJson.decodeFromJsonElement(ListSerializer(RoleSummary.serializer()), read("/roles").data!!)
         sortedRoles(roles)
     }
@@ -91,6 +129,12 @@ class RoleListModel(private val read: suspend (path: String) -> ApiResponse) : V
 
     fun load() = loader.load()
 }
+
+/** The role list's key in a [PageCache]. */
+const val ROLES_PAGE = "roles"
+
+/** Role [name]'s key in a [PageCache]. */
+fun rolePage(name: String) = "role:$name"
 
 /** Roles by title, or by name when there is none, in the order of the device's language. */
 fun sortedRoles(roles: List<RoleSummary>): List<RoleSummary> {
@@ -103,8 +147,12 @@ fun sortedRoles(roles: List<RoleSummary>): List<RoleSummary> {
  * looked up when their details are first opened, each provider once for as
  * long as the page is in the back stack.
  */
-class RolePageModel(private val name: String, private val read: suspend (path: String) -> ApiResponse) : ViewModel() {
-    private val loader = PageLoader(viewModelScope, { roleLoadError(name, it) }) {
+class RolePageModel(
+    private val name: String,
+    pages: PageCache? = null,
+    private val read: suspend (path: String) -> ApiResponse,
+) : ViewModel() {
+    private val loader = PageLoader(viewModelScope, { roleLoadError(name, it) }, pages, rolePage(name)) {
         val role = read("/roles/${pathSegment(name)}").data as JsonObject
         withContext(Dispatchers.Default) { RolePage(role) }
     }

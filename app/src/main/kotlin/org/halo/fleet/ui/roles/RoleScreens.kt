@@ -28,7 +28,7 @@ fun RoleDestination(
     val back: () -> Unit = { backStack.removeLastOrNull() }
     when (destination) {
         Destination.Roles -> {
-            val model = viewModel { RoleListModel(signedIn::read) }
+            val model = viewModel { RoleListModel(signedIn::read, signedIn.pages) }
             var from by rememberSaveable { mutableStateOf<String?>(null) }
             LaunchedEffect(Unit) { model.load() }
             RoleListScreen(
@@ -44,7 +44,7 @@ fun RoleDestination(
             )
         }
         is Destination.Role -> {
-            val model = viewModel { RolePageModel(destination.name, signedIn::read) }
+            val model = viewModel { RolePageModel(destination.name, signedIn.pages, signedIn::read) }
             LaunchedEffect(Unit) { model.load() }
             RolePageScreen(
                 name = destination.name,
@@ -67,8 +67,14 @@ fun RoleDestination(
             LaunchedEffect(model.exit) {
                 when (val exit = model.exit) {
                     null -> Unit
-                    is EditorExit.Saved -> backStack.closeEditor(Destination.Role(exit.name))
-                    EditorExit.Deleted -> backStack.closeEditor(Destination.Roles, deleted = destination.name)
+                    is EditorExit.Saved -> {
+                        signedIn.pages.forget(ROLES_PAGE, rolePage(exit.name))
+                        backStack.closeEditor(Destination.Role(exit.name))
+                    }
+                    EditorExit.Deleted -> {
+                        destination.name?.let { signedIn.pages.forget(ROLES_PAGE, rolePage(it)) }
+                        backStack.closeEditor(Destination.Roles, deleted = destination.name)
+                    }
                     EditorExit.Discarded -> backStack.removeLastOrNull()
                 }
             }
