@@ -8,7 +8,6 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.material3.CheckableDropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -48,7 +47,9 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.IntrinsicMeasurable
 import androidx.compose.ui.layout.IntrinsicMeasureScope
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasurePolicy
 import androidx.compose.ui.layout.MeasureResult
@@ -241,22 +242,27 @@ internal fun MenuContent(menu: StatusMenu, focusFirst: Boolean, onClose: () -> U
         }
     }
     var turns by remember { mutableIntStateOf(0) }
+    // The page turned away from, which leaves as the new one comes in.
+    var previous by remember { mutableStateOf<MenuPage?>(null) }
     fun turn(to: MenuPage) {
         if (focused != null) focusAfterTurn = if (to == MenuPage.Snooze) MenuAction.SnoozeHour else OpenSnooze
         focused = null
+        previous = page
         chosenPage = to
         turns++
     }
     val forward = if (LocalLayoutDirection.current == LayoutDirection.Ltr) Key.DirectionRight else Key.DirectionLeft
     val backward = if (forward == Key.DirectionRight) Key.DirectionLeft else Key.DirectionRight
-    // Each turn fades the new page in, and the menu takes its size at once.
-    val fadeSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
-    val fade = remember(turns) { Animatable(if (turns == 0) 1f else 0f) }
-    LaunchedEffect(fade) {
-        if (coroutineContext[MotionDurationScale]?.scaleFactor == 0f) fade.snapTo(1f) else fade.animateTo(1f, fadeSpec)
+    // Each turn fades through: the old page fades out, then the new one fades in as it grows into place from the corner
+    // the menu opened at, inside a window that keeps its size, so nothing reaches past its edges.
+    val turnSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    val progress = remember(turns) { Animatable(if (turns == 0) 1f else 0f) }
+    LaunchedEffect(progress) {
+        if (coroutineContext[MotionDurationScale]?.scaleFactor == 0f) progress.snapTo(1f) else progress.animateTo(1f, turnSpec)
     }
+    val ltr = LocalLayoutDirection.current == LayoutDirection.Ltr
     val menuPosition = LocalMenuPosition.current
-    val placement = remember(page, fade, menuPosition) { PagePlacement(page, fade, menuPosition) }
+    val placement = remember(page, previous, progress, ltr, menuPosition) { PagePlacement(page, previous, progress, ltr, menuPosition) }
     Layout(
         content = {
             pages.keys.filter { it == MenuPage.Main || menu.snooze }.forEach { eachPage ->
@@ -278,7 +284,6 @@ internal fun MenuContent(menu: StatusMenu, focusFirst: Boolean, onClose: () -> U
                                         item,
                                         position,
                                         items.size,
-                                        pinned = menu.pinned,
                                         modifier = Modifier
                                             .focusRequester(focus.getValue(item.key))
                                             .onFocusChanged {
@@ -337,7 +342,10 @@ internal fun MenuContent(menu: StatusMenu, focusFirst: Boolean, onClose: () -> U
  */
 private class PagePlacement(
     private val page: MenuPage,
-    private val fade: Animatable<Float, AnimationVector1D>,
+    private val previous: MenuPage?,
+    private val progress: Animatable<Float, AnimationVector1D>,
+    /** Whether the menu's end, where it hangs from its anchor, is on the right. */
+    private val ltr: Boolean,
     private val position: AnchoredMenuPosition?,
 ) : MeasurePolicy {
 
@@ -354,10 +362,25 @@ private class PagePlacement(
         val placeables = measurables.map { it.measure(constraints.copy(minWidth = width, maxWidth = width, minHeight = 0)) }
         val height = placeables.maxOf { it.height }.coerceIn(constraints.minHeight, constraints.maxHeight)
         return layout(width, height) {
+            fun top(placeable: Placeable) = if (position?.opensAbove == true) height - placeable.height else 0
             val shown = placeables[measurables.indexOfFirst { it.layoutId == page }.coerceAtLeast(0)]
-            val y = if (position?.opensAbove == true) height - shown.height else 0
+            val leaving = previous?.takeIf { it != page }?.let { left -> placeables.getOrNull(measurables.indexOfFirst { it.layoutId == left }) }
+            // Read here so that the old page, invisible by then, is no longer placed to take taps once the turn ends.
+            if (leaving != null && progress.value < 1f) {
+                // The old page goes over the first part of the turn.
+                leaving.placeWithLayer(0, top(leaving)) { alpha = (1f - progress.value / LEAVE_SHARE).coerceIn(0f, 1f) }
+            }
+            val y = top(shown)
             bounds = IntRect(0, y, width, y + shown.height)
-            shown.placeWithLayer(0, y) { alpha = fade.value }
+            val above = position?.opensAbove == true
+            shown.placeWithLayer(0, y) {
+                val arrived = ((progress.value - ARRIVE_DELAY) / (1f - ARRIVE_DELAY)).coerceIn(0f, 1f)
+                alpha = arrived
+                val scale = TURN_SCALE + (1f - TURN_SCALE) * arrived
+                scaleX = scale
+                scaleY = scale
+                transformOrigin = TransformOrigin(if (ltr) 1f else 0f, if (above) 1f else 0f)
+            }
         }
     }
 
@@ -374,24 +397,9 @@ private class PagePlacement(
         measurables.maxOf { it.maxIntrinsicHeight(width) }
 }
 
-/** [item], at [index] of the [count] in its group. **Pin** is checked while the agent is [pinned]. */
+/** [item], at [index] of the [count] in its group. */
 @Composable
-private fun MenuItem(item: Item, index: Int, count: Int, pinned: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    if (item.key == MenuAction.Pin) {
-        MenuItemSpacing {
-            CheckableDropdownMenuItem(
-                checked = pinned,
-                onCheckedChange = { onClick() },
-                text = { Text(stringResource(item.label)) },
-                shapes = menuItemShapes(index, count),
-                leadingIcon = { Icon(painterResource(item.icon), contentDescription = null) },
-                checkedLeadingIcon = { Icon(painterResource(R.drawable.ic_push_pin_filled), contentDescription = null) },
-                contentPadding = MenuItemPadding,
-                modifier = modifier,
-            )
-        }
-        return
-    }
+private fun MenuItem(item: Item, index: Int, count: Int, modifier: Modifier, onClick: () -> Unit) {
     MenuItem(
         text = stringResource(item.label),
         onClick = onClick,
@@ -412,7 +420,9 @@ private fun MenuItem(item: Item, index: Int, count: Int, pinned: Boolean, modifi
 private fun mainGroups(menu: StatusMenu): List<List<Item>> = listOf(
     listOfNotNull(
         Item(MenuAction.Rename, R.string.action_rename, R.drawable.ic_edit).takeIf { menu.rename },
-        Item(MenuAction.Pin, R.string.action_pin, R.drawable.ic_push_pin).takeIf { menu.pin },
+        // An action to take rather than a state to read, so nothing in the menu is highlighted.
+        (if (menu.pinned) Item(MenuAction.Pin, R.string.action_unpin, R.drawable.ic_keep_off) else Item(MenuAction.Pin, R.string.action_pin, R.drawable.ic_push_pin))
+            .takeIf { menu.pin },
     ),
     listOfNotNull(
         Item(
@@ -465,6 +475,16 @@ fun snoozeTime(until: Long): String {
     }
 }
 
+
+/** The size a turned page grows from, as Material's fade through has it. */
+private const val TURN_SCALE = 0.92f
+
+/**
+ * The share of a turn over which the old page fades out. The new page fades in over the rest, so the two never
+ * show through each other.
+ */
+private const val LEAVE_SHARE = 0.3f
+private const val ARRIVE_DELAY = LEAVE_SHARE
 
 /** Lines the label up with the items' text. */
 private val GROUP_LABEL_PADDING = PaddingValues(horizontal = 16.dp)

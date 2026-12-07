@@ -135,7 +135,7 @@ class ActionsScreenshotTest(private val appearance: Appearance) {
         }) { Agent(SampleAgents.READY) }
     }
 
-    /** **Pin** checked, in each color scheme and with large text. */
+    /** **Unpin** for a pinned agent, in each color scheme and with large text. */
     @Test
     fun menuPinned() = captureMenu("status_menu_pinned", PINNED, only = PINNED_APPEARANCES)
 
@@ -360,7 +360,7 @@ class ActionsScreenshotTest(private val appearance: Appearance) {
         private const val MINUTE = 60_000L
         private const val HOUR = 60 * MINUTE
         private const val SETTLE_MILLIS = 2_000L
-        private const val TURNING_MILLIS = 80L
+        private const val TURNING_MILLIS = 180L
         private val MENU_APPEARANCES = setOf(Appearance.PhoneLight, Appearance.PhoneDark, Appearance.TabletLight)
         private val PINNED_APPEARANCES = setOf(Appearance.PhoneLight, Appearance.PhoneDark, Appearance.PhoneWallpaper, Appearance.PhoneLargeFont)
         private const val PINNED = "100000000000000000000000000000000012"

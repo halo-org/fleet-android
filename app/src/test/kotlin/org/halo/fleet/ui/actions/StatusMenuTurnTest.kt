@@ -92,6 +92,24 @@ class StatusMenuTurnTest {
     }
 
     @Test
+    fun `a turn fades the new page in as it grows from the menu's anchored corner, long enough to see`() {
+        openFromTopEnd(idle)
+        clock.advanceTimeBy(SETTLE_MILLIS)
+        val settled = compose.onNodeWithText("Settle").fetchSemanticsNode().boundsInWindow
+
+        turn("Snooze")
+        clock.advanceTimeBy(SETTLE_MILLIS)
+        turn("Snooze")
+        clock.advanceTimeBy(VISIBLE_MILLIS)
+        val now = compose.onNodeWithText("Settle").fetchSemanticsNode().boundsInWindow
+        assertTrue("Settle is still fading in", alpha("Settle") < 0.9f)
+        assertTrue("Settle is still growing, ${now.width} wide of ${settled.width}", now.width < settled.width)
+        // It grows from the top end, where the menu hangs from its button, so it never reaches past the window.
+        assertTrue("Settle starts no further left than it ends", now.left >= settled.left)
+        assertTrue("Settle starts no lower than it ends", now.top <= settled.top + 0.5f)
+    }
+
+    @Test
     fun `the menu's window keeps its size and place as the page turns`() {
         openFromTopEnd(idle)
         val main = window()
@@ -198,6 +216,9 @@ class StatusMenuTurnTest {
     private companion object {
         /** A few frames into a page's fade. */
         const val FADING_FRAMES = 3
+
+        /** Long enough for a turn too quick to see to have ended. */
+        const val VISIBLE_MILLIS = 100L
         const val SETTLE_MILLIS = 1_000L
         const val PRESS = "press"
     }

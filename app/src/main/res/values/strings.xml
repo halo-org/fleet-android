@@ -324,6 +324,7 @@
     <string name="inbox_status_pinned">%1$s, pinned</string>
     <string name="action_rename">Rename…</string>
     <string name="action_pin">Pin</string>
+    <string name="action_unpin">Unpin</string>
     <string name="action_restore">Restore</string>
     <string name="action_wake_now">Wake now</string>
     <string name="action_settle">Settle</string>
