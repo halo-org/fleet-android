@@ -1,6 +1,7 @@
 package org.halo.fleet.ui
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -65,13 +66,16 @@ fun GroupedMenu(
     DropdownMenuPopup(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
-        modifier = Modifier.verticalScroll(rememberScrollState()).padding(MenuShadowRoom),
+        modifier = Modifier.verticalScroll(rememberScrollState()),
         popupPositionProvider = position,
         properties = properties,
     ) {
         // Each time the menu opens, it chooses its side afresh.
         DisposableEffect(position) { onDispose { position.forget() } }
-        CompositionLocalProvider(LocalMenuPosition provides position) { content() }
+        // Inside the layer that fades the menu in and out, which would otherwise cut the shadows off square.
+        Column(Modifier.menuShadowRoom()) {
+            CompositionLocalProvider(LocalMenuPosition provides position) { content() }
+        }
     }
 }
 
@@ -238,5 +242,25 @@ fun Modifier.menuGroupPadding(): Modifier = layout { measurable, constraints ->
 private val PlainMenuPadding = 8.dp
 private val MenuGroupPadding = 2.dp
 
-/** Room around the groups for their shadows, which the menu's window would otherwise cut off. */
+/**
+ * Room around a [GroupedMenu]'s groups for their shadows, which the
+ * menu's window would otherwise cut off. A translucent layer, as one that
+ * fades its content does, cuts off whatever is drawn outside its bounds,
+ * so that a layer the size of the groups alone would cut their shadows off
+ * square. The menu keeps this room inside the layer it fades in with.
+ */
+fun Modifier.menuShadowRoom(): Modifier = padding(MenuShadowRoom)
+
+/**
+ * For content of a [GroupedMenu] that fades in layers of its own, such as
+ * pages that turn: lays it out over the room the menu keeps around its
+ * groups, so that each layer, padded with [menuShadowRoom], has room for
+ * the shadows too.
+ */
+fun Modifier.overMenuShadowRoom(): Modifier = layout { measurable, constraints ->
+    val room = MenuShadowRoom.roundToPx()
+    val placeable = measurable.measure(constraints.offset(2 * room, 2 * room))
+    layout(placeable.width - 2 * room, placeable.height - 2 * room) { placeable.place(-room, -room) }
+}
+
 private val MenuShadowRoom = 4.dp

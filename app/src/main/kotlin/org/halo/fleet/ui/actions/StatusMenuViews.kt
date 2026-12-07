@@ -79,6 +79,8 @@ import org.halo.fleet.ui.MenuItem
 import org.halo.fleet.ui.MenuItemPadding
 import org.halo.fleet.ui.MenuItemSpacing
 import org.halo.fleet.ui.menuItemShapes
+import org.halo.fleet.ui.menuShadowRoom
+import org.halo.fleet.ui.overMenuShadowRoom
 import org.halo.fleet.ui.agents.LocalClock
 import java.time.Instant
 import java.time.format.DateTimeFormatter
@@ -260,7 +262,7 @@ internal fun MenuContent(menu: StatusMenu, focusFirst: Boolean, onClose: () -> U
                     val until = menu.until?.takeIf { eachPage == MenuPage.Main }
                     val labelled = groups.indexOfFirst { group -> group.any { it.key == MenuAction.Restore } }.coerceAtLeast(0)
                     // The page not shown is measured but not placed: it takes no touches or focus, and it is hidden from accessibility.
-                    Column(Modifier.layoutId(eachPage).then(if (eachPage == page) Modifier else Modifier.clearAndSetSemantics {})) {
+                    Column(Modifier.layoutId(eachPage).menuShadowRoom().then(if (eachPage == page) Modifier else Modifier.clearAndSetSemantics {})) {
                         groups.forEachIndexed { index, items ->
                             MenuGroup(index, groups.size) {
                                 if (until != null && index == labelled) {
@@ -296,7 +298,9 @@ internal fun MenuContent(menu: StatusMenu, focusFirst: Boolean, onClose: () -> U
                 }
             }
         },
+        // Each page fades in a layer of its own, which keeps its groups' shadows.
         modifier = Modifier
+            .overMenuShadowRoom()
             .pointerInput(placement) {
                 // A touch beside a shorter page is outside the menu, as it looks.
                 awaitEachGesture {
