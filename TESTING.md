@@ -39,7 +39,7 @@ behavior they belong to.
 - [ ] Use gesture navigation, then 3-button navigation, on the agent list, a chat with the keyboard up, Trace and Settings. → Content draws edge to edge behind the bars, nothing is hidden under the status bar, navigation bar or keyboard, and the list's last item scrolls clear of the floating toolbar.
 - [ ] Turn on themed icons in the launcher. → Fleet's icon is tinted like the others.
 - [ ] Long-press the launcher icon and tap **New agent**. Also drag the shortcut to the home screen and open it. → Each opens the new-agent page.
-- [ ] Open Fleet on a tablet or an unfolded foldable, in landscape and portrait. → The list sits beside the agent; **Hide agent list** and **Show agent list** work, and the choice is kept after reopening the app.
+- [ ] Open Fleet on a tablet or an unfolded foldable, in landscape and portrait. → The list sits beside the agent; **Hide agent list** and **Show agent list** work, the button stays still while the list slides, and the choice is kept after reopening the app.
 - [ ] Turn on high-contrast text and the highest contrast level, then look at the list, a chat and Trace with a keyboard. → Text is legible and focus rings stay visible.
 
 ## Back and predictive back

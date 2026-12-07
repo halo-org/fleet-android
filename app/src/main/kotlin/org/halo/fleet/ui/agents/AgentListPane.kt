@@ -73,6 +73,8 @@ import org.halo.fleet.ui.back.viewBack
 import org.halo.fleet.ui.itemMotion
 import org.halo.fleet.ui.rememberTransitions
 import org.halo.fleet.ui.EmptyState
+import org.halo.fleet.ui.AfterListToggle
+import org.halo.fleet.ui.LocalListToggleFocus
 import org.halo.fleet.ui.connection.ConnectionPill
 import org.halo.fleet.ui.connection.ConnectionPillState
 
@@ -98,7 +100,6 @@ fun AgentListPane(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
     rowMenu: RowMenu? = null,
-    onHideList: (() -> Unit)? = null,
     handlesBack: Boolean = true,
 ) {
     // Each section opens at its top.
@@ -124,22 +125,17 @@ fun AgentListPane(
             .fillMaxSize()
             .semantics { paneTitle = title },
         topBar = {
-            // The navigation bar names the section, so the bar holds only its buttons. Hiding the list sits where showing it does.
+            // The navigation bar names the section, so the bar holds only its buttons, and room for the list toggle over it.
+            val toggleSlot = LocalListToggleFocus.current != null
             TopAppBar(
                 title = {},
-                navigationIcon = {
-                    if (onHideList != null) {
-                        IconButton(onClick = onHideList) {
-                            Icon(painterResource(R.drawable.ic_left_panel_close), contentDescription = stringResource(R.string.hide_agent_list))
-                        }
-                    }
-                },
+                navigationIcon = { AfterListToggle {} },
                 actions = {
                     IconButton(onClick = onOpenSettings, modifier = Modifier.focusRequester(settingsFocus)) {
                         Icon(painterResource(R.drawable.ic_settings), contentDescription = stringResource(R.string.settings))
                     }
                 },
-                expandedHeight = if (onHideList != null) TopAppBarDefaults.TopAppBarExpandedHeight else BUTTONS_ONLY_BAR_HEIGHT,
+                expandedHeight = if (toggleSlot) TopAppBarDefaults.TopAppBarExpandedHeight else BUTTONS_ONLY_BAR_HEIGHT,
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = barColor),
             )
         },

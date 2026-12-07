@@ -11,7 +11,22 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSerializable
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.unit.DpRect
+import org.halo.fleet.R
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -31,6 +46,7 @@ import org.halo.fleet.ui.trace.WithTraceDetails
 import org.halo.fleet.ui.trace.input
 import org.halo.fleet.ui.trace.traceRows
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
@@ -103,7 +119,12 @@ class ListToggleTest {
                                 live = chrome.live,
                                 onBack = chrome.onBack,
                                 onRetryConnection = chrome.onRetryConnection,
-                                onShowList = chrome.onShowList,
+                                // A subagent's own way up, as its screen has.
+                                navigationIcon = if (agent.id == SUBAGENT) {
+                                    { IconButton(onClick = {}) { Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Back to parent") } }
+                                } else {
+                                    null
+                                },
                             )
                         }
                     },
@@ -155,16 +176,93 @@ class ListToggleTest {
     @Config(qualifiers = WIDE_TABLET)
     fun `the list hides and shows beside an open agent on a wide tablet`() = hideAndShowTwice(Destination.Agent(SampleAgents.READY))
 
+    /** The one toggle, whichever way it points. */
+    private fun toggleBounds(): DpRect {
+        compose.onAllNodesWithContentDescription("agent list", substring = true).assertCountEquals(1)
+        return compose.onNodeWithContentDescription("agent list", substring = true).getBoundsInRoot()
+    }
+
+    /** Where the open screen's title and the list's Settings button are, while they show. */
+    private fun panes(): List<Any> = listOf(
+        compose.onNodeWithText("Agent ${SampleAgents.READY}").getBoundsInRoot(),
+        compose.onAllNodesWithContentDescription("Settings").fetchSemanticsNodes().map { it.boundsInRoot },
+    )
+
+    /** Taps the toggle and checks that it stays put while the panes are partway through sliding. */
+    private fun tapMidSlide(description: String, at: DpRect) {
+        val before = panes()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription(description, substring = true).performClick()
+        repeat(PARTWAY_FRAMES) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+        }
+        assertEquals(at, toggleBounds())
+        val partway = panes()
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        assertNotEquals("the panes have moved", before, partway)
+        assertNotEquals("the panes are still moving", panes(), partway)
+    }
+
     @Test
     @Config(qualifiers = WIDE_TABLET)
-    fun `the list is hidden and shown again from the same place`() {
+    fun `one toggle stays put while the list slides away and back`() {
         show(Destination.Agent(SampleAgents.READY))
         compose.waitForIdle()
-        val hide = compose.onNodeWithContentDescription("Hide agent list").getBoundsInRoot()
+        val shown = toggleBounds()
 
+        tapMidSlide("Hide agent list", shown)
+        assertListHidden()
+        assertEquals(shown, toggleBounds())
+
+        tapMidSlide("Show agent list", shown)
+        assertListShowing()
+        assertEquals(shown, toggleBounds())
+    }
+
+    @Test
+    @Config(qualifiers = WIDE_TABLET)
+    fun `a screen's own way back sits beside the toggle while the list is hidden`() {
+        show(Destination.Agent(SampleAgents.READY), Destination.Agent(SUBAGENT))
+        compose.waitForIdle()
         tap("Hide agent list")
-        val showList = compose.onNodeWithContentDescription("Show agent list", substring = true).getBoundsInRoot()
-        assertEquals(hide, showList)
+
+        val toggle = toggleBounds()
+        val up = compose.onNodeWithContentDescription("Back to parent").assertIsDisplayed().getBoundsInRoot()
+        assertEquals(toggle.left + ListToggleSlotWidth, up.left)
+        assertEquals(toggle.right - toggle.left, up.right - up.left)
+        assertEquals(toggle.top, up.top)
+        assertEquals(toggle.bottom, up.bottom)
+        // The toggle lines up with the bar's title.
+        val title = compose.onNodeWithText("Agent $SUBAGENT").getBoundsInRoot()
+        assertEquals(((toggle.top + toggle.bottom) / 2).value, ((title.top + title.bottom) / 2).value, 0.5f)
+    }
+
+    @Test
+    @Config(qualifiers = WIDE_TABLET)
+    fun `the toggle comes first to the keyboard, then the list`() {
+        show(Destination.Agent(SampleAgents.READY))
+        compose.waitForIdle()
+        val toggle = compose.onNodeWithContentDescription("Hide agent list")
+        toggle.performSemanticsAction(SemanticsActions.RequestFocus)
+        toggle.assertIsFocused()
+
+        toggle.performKeyInput { pressKey(Key.Tab) }
+        compose.onNodeWithContentDescription("Settings").assertIsFocused()
+        compose.onNode(isFocused()).performKeyInput {
+            withKeyDown(Key.ShiftLeft) { pressKey(Key.Tab) }
+        }
+        toggle.assertIsFocused()
+    }
+
+    @Test
+    @Config(qualifiers = PHONE)
+    fun `phones have no toggle, only the way back`() {
+        show(Destination.Agent(SampleAgents.READY))
+        compose.waitForIdle()
+        compose.onAllNodesWithContentDescription("agent list", substring = true).assertCountEquals(0)
+        compose.onNodeWithContentDescription("Back to agents", substring = true).assertIsDisplayed()
     }
 
     @Test
@@ -262,3 +360,10 @@ class ListToggleTest {
 private const val LANDSCAPE_PHONE = "w915dp-h412dp-land-xxhdpi"
 private const val SMALL_LANDSCAPE = "w780dp-h360dp-land"
 private const val WIDE_TABLET = "w1280dp-h800dp-xhdpi"
+private const val PHONE = "w411dp-h891dp-xxhdpi"
+
+/** Any agent's screen with its own way up, as a subagent's has. */
+private const val SUBAGENT = "100000000000000000000000000000000099"
+
+/** Partway through the panes' slide. */
+private const val PARTWAY_FRAMES = 8

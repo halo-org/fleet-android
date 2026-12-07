@@ -114,8 +114,6 @@ class DetailChrome(
     val onLeftInbox: (id: String) -> Unit = {},
     /** Opens a role's page over the agent. */
     val onOpenRole: (name: String) -> Unit = {},
-    /** Shows the agent list again where it was hidden on a wide window, or null. */
-    val onShowList: (() -> Unit)? = null,
     /** The list shows beside the screen, and steps aside while Trace details show beside it. */
     val listMakesRoom: Boolean = false,
     /** Hears when Trace details start or stop showing beside the screen. */
@@ -465,8 +463,7 @@ fun AgentScreenContent(
         onRetryConnection = chrome.onRetryConnection,
         titleState = titleState,
         subtitle = subtitle,
-        onShowList = chrome.onShowList,
-        navigationIcon = if (inTrace && (parent != null || (!chrome.listShowing && chrome.onShowList == null))) {
+        navigationIcon = if (inTrace && (parent != null || !chrome.listShowing)) {
             {
                 // The same as system back, which closes open details before Trace.
                 IconButton(onClick = { backDispatcher?.onBackPressed() }) {

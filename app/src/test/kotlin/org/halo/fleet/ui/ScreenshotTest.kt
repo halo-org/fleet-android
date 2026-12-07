@@ -183,11 +183,24 @@ class ScreenshotTest(private val appearance: Appearance) {
     @Test
     fun conversationEnd() = captureConversation("conversation_end", SampleConversation.reading().apply { restore = null })
 
-    /** A tablet with the list hidden, which a button in the open agent's top bar shows again. */
+    /** A tablet with the list hidden, which the toggle over the open agent's top bar shows again. */
     @Test
     fun agentListHidden() {
         assumeTrue(appearance == Appearance.TabletLight)
         captureAgents("agent_list_hidden", listHidden = true)
+    }
+
+    /** A subagent with the list hidden, whose way up to its parent sits after the toggle. */
+    @Test
+    fun agentListHiddenSubagent() {
+        assumeTrue(appearance == Appearance.TabletLight)
+        captureAgents(
+            "agent_list_hidden_subagent",
+            agents = SampleAgents.all + SampleTrace.children,
+            open = Destination.Agent(SampleTrace.QUERIES),
+            under = listOf(Destination.Agent(SampleAgents.READY)),
+            listHidden = true,
+        )
     }
 
     @Test

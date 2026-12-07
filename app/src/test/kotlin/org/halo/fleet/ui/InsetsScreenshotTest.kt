@@ -123,6 +123,8 @@ class InsetsScreenshotTest(private val device: Device) {
             onLoadSettled = {},
             onRetryConnection = {},
             newAgent = { SampleNewAgent() },
+            // On a tablet the list toggle sits inside the insets over the top bars.
+            onToggleList = {},
             agentScreen = { agent, chrome ->
                 AgentScreenContent(chat, trace ?: remember { TraceState() }, agent.id, list.agents, SampleAgents.roleTitles, chrome, onShowTrace = {}, menu = statusMenu(list.agents[agent.id], null)) {
                     WithComposer(showComposer = true, composer = { Composer() }) {

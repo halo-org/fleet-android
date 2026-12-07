@@ -1,6 +1,8 @@
 package org.halo.fleet.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.material3.adaptive.navigation.BackNavigationBehavior
@@ -70,6 +72,7 @@ import androidx.compose.material3.adaptive.layout.calculatePaneScaffoldDirective
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.zIndex
 import androidx.core.content.edit
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
@@ -327,14 +330,18 @@ fun AgentNavigation(
     LaunchedEffect(listHidden) {
         if (!listHidden) detailsInTheWay?.close()
     }
-    val onShowList = onToggleList?.takeIf { listHidden }
+    val twoPane = directive.maxHorizontalPartitions > 1
+    // On a wide window one toggle stays over the top bars' navigation slot at the window's start as the panes slide under it.
+    val showToggle = twoPane && onToggleList != null
+    val toggleFocus = remember { FocusRequester() }
+    // Where the list stepped aside for details, bringing it back closes them.
+    val onToggle: () -> Unit = { if (steppedAside) detailsInTheWay?.close?.invoke() else onToggleList?.invoke() }
     val content = remember(list, section, roleTitles, heldStall) { agentListContent(list, section, roleTitles, heldStall) }
     val pill = connectionPill(connection, listLive = list.status == SubscriptionStatus.Live)
     val live = connection.stage == Connectivity.Stage.Live
     val connectionDown = connection.stage == Connectivity.Stage.Lost || connection.stage == Connectivity.Stage.Offline
     // Subagents open over their parents, so the list marks the agent at the bottom of that stack.
     val openAgent = (backStack.lastOrNull() as? Destination.Agent)?.let { backStack.firstNotNullOfOrNull { it as? Destination.Agent }?.id }
-    val twoPane = directive.maxHorizontalPartitions > 1
     val newAgentScreen: @Composable () -> Unit = {
         DetailScreen(
             title = stringResource(R.string.new_agent),
@@ -344,7 +351,6 @@ fun AgentNavigation(
             live = live,
             onBack = { backStack.removeLastOrNull() },
             onRetryConnection = onRetryConnection,
-            onShowList = onShowList,
             content = newAgent,
         )
     }
@@ -357,99 +363,105 @@ fun AgentNavigation(
         val below = backStack.getOrNull(backStack.lastIndex - 1)
         // Back previews the pane alone where it returns to another screen in the pane, beside the list or not.
         val stayInPane = LocalListDetailSceneScope.current != null && below != null && (!hidden || below != Destination.AgentList)
-        DetailPane(paneBack, previewsBack = top && key != null && stayInPane, onBack = { backStack.removeLastOrNull() }, content = content)
+        val toggleOver = showToggle && hidden && LocalListDetailSceneScope.current != null
+        CompositionLocalProvider(LocalListToggleFocus provides toggleFocus.takeIf { toggleOver }) {
+            DetailPane(paneBack, previewsBack = top && key != null && stayInPane, onBack = { backStack.removeLastOrNull() }, content = content)
+        }
     }
     val newAgentPane = rememberUpdatedState<@Composable () -> Unit> { pane(null) { newAgentScreen() } }
     val paneTransitions = remember(paneBack, newAgentPane) { DetailPaneTransitions(paneBack, newAgentPane) }
     CompositionLocalProvider(LocalAppFocused provides { appFocused }) {
-        BackPreviewNavDisplay(
-            backStack = backStack,
-            modifier = Modifier
-                .background(MaterialTheme.colorScheme.surface)
-                .onFocusChanged { appFocused = it.hasFocus },
-            onBack = { backStack.removeLastOrNull() },
-            entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator(), rememberViewModelStoreNavEntryDecorator()),
-            sceneStrategies = listOf(listDetailStrategy(hidden, paneTransitions)),
-            // A screen opened over another comes forward along the shared axis, and one that replaces it, such as the
-            // next agent, fades through. Back moves as the predictive back gesture does, with or without one.
-            transitionSpec = {
-                val opened = targetState.previousEntries.lastOrNull()?.contentKey == initialState.entries.lastOrNull()?.contentKey
-                if (opened) transitions.sharedAxisX() else transitions.fadeThrough()
-            },
-            entryProvider = entryProvider {
-                entry<Destination.AgentList>(metadata = ListDetailSceneStrategy.listPane(detailPlaceholder = { paneTransitions.Placeholder() })) {
-                    AgentListPane(
-                        content = content,
-                        section = section,
-                        openAgent = openAgent,
-                        connection = pill,
-                        live = live,
-                        onChooseSection = onChooseSection,
-                        onOpenAgent = { backStack.show(Destination.Agent(it)) },
-                        onNewAgent = {
-                            if (backStack.newAgentBesideList(twoPane)) onFocusNewAgent() else backStack.show(Destination.NewAgent)
-                        },
-                        onLoadSettled = onLoadSettled,
-                        onRetryConnection = onRetryConnection,
-                        onOpenSettings = { backStack.show(Destination.Settings) },
-                        rowMenu = rowMenu,
-                        onHideList = onToggleList?.takeIf { !listHidden },
-                        handlesBack = backStack.size == 1,
-                    )
-                }
-                entry<Destination.Agent>(metadata = DetailPaneMetadata) { key ->
-                    val listShowing = LocalListDetailSceneScope.current != null && !hidden
-                    val chrome = DetailChrome(
-                        listShowing = listShowing,
-                        onTop = backStack.lastOrNull() == key,
-                        stalled = content.stalled,
-                        connection = pill,
-                        live = live,
-                        connectionDown = connectionDown,
-                        onBack = { backStack.removeLastOrNull() },
-                        onRetryConnection = onRetryConnection,
-                        onOpenSubagent = { id -> backStack.add(Destination.Agent(id)) },
-                        onOpenRole = { backStack.add(Destination.Role(it)) },
-                        // Where the list stepped aside for details, bringing it back closes them.
-                        onShowList = onShowList ?: detailsInTheWay?.takeIf { steppedAside }?.close,
-                        listMakesRoom = listMakesRoom && LocalListDetailSceneScope.current != null,
-                        onDetailsBeside = { details, open ->
-                            if (open) besideDetails = details else if (besideDetails === details) besideDetails = null
-                        },
-                        onOpenParent = { parent ->
-                            // Back to the parent where it is below, which keeps its selected row and place.
-                            val below = backStack.getOrNull(backStack.lastIndex - 1)
-                            if (below is Destination.Agent && below.id == parent.id) {
-                                backStack.removeLastOrNull()
-                            } else {
-                                backStack[backStack.lastIndex] = parent
-                            }
-                        },
-                        onLeftInbox = { id -> backStack.leftInbox(id, list.agents, listShowing) },
-                    )
-                    pane(key) { agentScreen(key, chrome) }
-                }
-                entry<Destination.NewAgent>(metadata = DetailPaneMetadata) { pane(it) { newAgentScreen() } }
-                // Role pages open over the page they were opened from, beside the list where it shows.
-                entry<Destination.Roles>(metadata = DetailPaneMetadata) { pane(it) { roleScreen(it) } }
-                entry<Destination.Role>(metadata = DetailPaneMetadata) { pane(it) { roleScreen(it) } }
-                entry<Destination.EditRole>(metadata = DetailPaneMetadata) { pane(it) { roleScreen(it) } }
-                // Skill pages open the same way, as do provider and plugin pages.
-                entry<Destination.Skills>(metadata = DetailPaneMetadata) { pane(it) { skillScreen(it) } }
-                entry<Destination.Skill>(metadata = DetailPaneMetadata) { pane(it) { skillScreen(it) } }
-                entry<Destination.SkillFile>(metadata = DetailPaneMetadata) { pane(it) { skillScreen(it) } }
-                entry<Destination.EditSkillFile>(metadata = DetailPaneMetadata) { pane(it) { skillScreen(it) } }
-                entry<Destination.Providers>(metadata = DetailPaneMetadata) { pane(it) { providerScreen(it) } }
-                entry<Destination.Provider>(metadata = DetailPaneMetadata) { pane(it) { providerScreen(it) } }
-                entry<Destination.EditProvider>(metadata = DetailPaneMetadata) { pane(it) { providerScreen(it) } }
-                entry<Destination.NewProvider>(metadata = DetailPaneMetadata) { pane(it) { providerScreen(it) } }
-                entry<Destination.Plugins>(metadata = DetailPaneMetadata) { pane(it) { providerScreen(it) } }
-                entry<Destination.Plugin>(metadata = DetailPaneMetadata) { pane(it) { providerScreen(it) } }
-                entry<Destination.UpgradePlugin>(metadata = DetailPaneMetadata) { pane(it) { providerScreen(it) } }
-                entry<Destination.AddPlugin>(metadata = DetailPaneMetadata) { pane(it) { providerScreen(it) } }
-                entry<Destination.Settings>(metadata = DetailPaneMetadata) { pane(it) { settingsScreen() } }
-            },
-        )
+        Box(Modifier.fillMaxSize().onFocusChanged { appFocused = it.hasFocus }) {
+            // Composed first, so that keyboards reach it before the panes, and drawn over them.
+            if (showToggle) ListToggleOverlay(hidden, content.stalled, toggleFocus, onToggle, Modifier.zIndex(1f))
+            BackPreviewNavDisplay(
+                backStack = backStack,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.surface),
+                onBack = { backStack.removeLastOrNull() },
+                entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator(), rememberViewModelStoreNavEntryDecorator()),
+                sceneStrategies = listOf(listDetailStrategy(hidden, paneTransitions)),
+                // A screen opened over another comes forward along the shared axis, and one that replaces it, such as the
+                // next agent, fades through. Back moves as the predictive back gesture does, with or without one.
+                transitionSpec = {
+                    val opened = targetState.previousEntries.lastOrNull()?.contentKey == initialState.entries.lastOrNull()?.contentKey
+                    if (opened) transitions.sharedAxisX() else transitions.fadeThrough()
+                },
+                entryProvider = entryProvider {
+                    entry<Destination.AgentList>(metadata = ListDetailSceneStrategy.listPane(detailPlaceholder = { paneTransitions.Placeholder() })) {
+                        CompositionLocalProvider(LocalListToggleFocus provides toggleFocus.takeIf { showToggle }) {
+                            AgentListPane(
+                                content = content,
+                                section = section,
+                                openAgent = openAgent,
+                                connection = pill,
+                                live = live,
+                                onChooseSection = onChooseSection,
+                                onOpenAgent = { backStack.show(Destination.Agent(it)) },
+                                onNewAgent = {
+                                    if (backStack.newAgentBesideList(twoPane)) onFocusNewAgent() else backStack.show(Destination.NewAgent)
+                                },
+                                onLoadSettled = onLoadSettled,
+                                onRetryConnection = onRetryConnection,
+                                onOpenSettings = { backStack.show(Destination.Settings) },
+                                rowMenu = rowMenu,
+                                handlesBack = backStack.size == 1,
+                            )
+                        }
+                    }
+                    entry<Destination.Agent>(metadata = DetailPaneMetadata) { key ->
+                        val listShowing = LocalListDetailSceneScope.current != null && !hidden
+                        val chrome = DetailChrome(
+                            listShowing = listShowing,
+                            onTop = backStack.lastOrNull() == key,
+                            stalled = content.stalled,
+                            connection = pill,
+                            live = live,
+                            connectionDown = connectionDown,
+                            onBack = { backStack.removeLastOrNull() },
+                            onRetryConnection = onRetryConnection,
+                            onOpenSubagent = { id -> backStack.add(Destination.Agent(id)) },
+                            onOpenRole = { backStack.add(Destination.Role(it)) },
+                            listMakesRoom = listMakesRoom && LocalListDetailSceneScope.current != null,
+                            onDetailsBeside = { details, open ->
+                                if (open) besideDetails = details else if (besideDetails === details) besideDetails = null
+                            },
+                            onOpenParent = { parent ->
+                                // Back to the parent where it is below, which keeps its selected row and place.
+                                val below = backStack.getOrNull(backStack.lastIndex - 1)
+                                if (below is Destination.Agent && below.id == parent.id) {
+                                    backStack.removeLastOrNull()
+                                } else {
+                                    backStack[backStack.lastIndex] = parent
+                                }
+                            },
+                            onLeftInbox = { id -> backStack.leftInbox(id, list.agents, listShowing) },
+                        )
+                        pane(key) { agentScreen(key, chrome) }
+                    }
+                    entry<Destination.NewAgent>(metadata = DetailPaneMetadata) { pane(it) { newAgentScreen() } }
+                    // Role pages open over the page they were opened from, beside the list where it shows.
+                    entry<Destination.Roles>(metadata = DetailPaneMetadata) { pane(it) { roleScreen(it) } }
+                    entry<Destination.Role>(metadata = DetailPaneMetadata) { pane(it) { roleScreen(it) } }
+                    entry<Destination.EditRole>(metadata = DetailPaneMetadata) { pane(it) { roleScreen(it) } }
+                    // Skill pages open the same way, as do provider and plugin pages.
+                    entry<Destination.Skills>(metadata = DetailPaneMetadata) { pane(it) { skillScreen(it) } }
+                    entry<Destination.Skill>(metadata = DetailPaneMetadata) { pane(it) { skillScreen(it) } }
+                    entry<Destination.SkillFile>(metadata = DetailPaneMetadata) { pane(it) { skillScreen(it) } }
+                    entry<Destination.EditSkillFile>(metadata = DetailPaneMetadata) { pane(it) { skillScreen(it) } }
+                    entry<Destination.Providers>(metadata = DetailPaneMetadata) { pane(it) { providerScreen(it) } }
+                    entry<Destination.Provider>(metadata = DetailPaneMetadata) { pane(it) { providerScreen(it) } }
+                    entry<Destination.EditProvider>(metadata = DetailPaneMetadata) { pane(it) { providerScreen(it) } }
+                    entry<Destination.NewProvider>(metadata = DetailPaneMetadata) { pane(it) { providerScreen(it) } }
+                    entry<Destination.Plugins>(metadata = DetailPaneMetadata) { pane(it) { providerScreen(it) } }
+                    entry<Destination.Plugin>(metadata = DetailPaneMetadata) { pane(it) { providerScreen(it) } }
+                    entry<Destination.UpgradePlugin>(metadata = DetailPaneMetadata) { pane(it) { providerScreen(it) } }
+                    entry<Destination.AddPlugin>(metadata = DetailPaneMetadata) { pane(it) { providerScreen(it) } }
+                    entry<Destination.Settings>(metadata = DetailPaneMetadata) { pane(it) { settingsScreen() } }
+                },
+            )
+        }
     }
 }
 

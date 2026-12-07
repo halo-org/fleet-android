@@ -57,6 +57,7 @@ import org.halo.fleet.R
 import org.halo.fleet.form.FocusRequest
 import org.halo.fleet.ui.roles.PageStatus
 import org.halo.fleet.ui.roles.RoleContentWidth
+import org.halo.fleet.ui.AfterListToggle
 
 /**
  * A full-screen form: Close and its [action] in the top app bar, its
@@ -91,8 +92,10 @@ fun FormScaffold(
             TopAppBar(
                 title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
-                    IconButton(onClick = { if (changed) askingDiscard = true else onClose() }) {
-                        Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.cancel))
+                    AfterListToggle {
+                        IconButton(onClick = { if (changed) askingDiscard = true else onClose() }) {
+                            Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.cancel))
+                        }
                     }
                 },
                 actions = {

@@ -55,6 +55,7 @@ import org.halo.fleet.ui.form.FocusedContentWidth
 import org.halo.fleet.ui.roles.PageLoad
 import org.halo.fleet.ui.roles.PageStatus
 import org.halo.fleet.ui.trace.monospace
+import org.halo.fleet.ui.AfterListToggle
 
 /** What the file editor does, for its owner to carry out. */
 class SkillEditorActions(
@@ -95,8 +96,10 @@ fun SkillEditorScreen(
             TopAppBar(
                 title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() }) },
                 navigationIcon = {
-                    IconButton(onClick = close) {
-                        Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.cancel))
+                    AfterListToggle {
+                        IconButton(onClick = close) {
+                            Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.cancel))
+                        }
                     }
                 },
                 actions = { editing?.let { SaveButton(it, create, actions.onSave) } },

@@ -72,6 +72,7 @@ import org.halo.fleet.ui.form.SwitchRow
 import org.halo.fleet.ui.form.TextEditorPage
 import org.halo.fleet.ui.form.TextValueDialog
 import org.halo.fleet.ui.trace.monospace
+import org.halo.fleet.ui.AfterListToggle
 
 /** What the editor screen does, for its owner to carry out. */
 class RoleEditorActions(
@@ -138,8 +139,10 @@ fun RoleEditorScreen(
             TopAppBar(
                 title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
-                    IconButton(onClick = close) {
-                        Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.cancel))
+                    AfterListToggle {
+                        IconButton(onClick = close) {
+                            Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.cancel))
+                        }
                     }
                 },
                 actions = {
