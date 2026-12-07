@@ -3,47 +3,55 @@ package org.halo.fleet.ui.back
 import android.content.ContentResolver
 import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.util.lerp
+import androidx.compose.ui.platform.LocalLayoutDirection
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
  * A surface that back closes, previewed as the gesture goes: drawn with
- * [backPreview] from [preview]. When the gesture commits the surface plays
- * out and fades, and then back takes effect. Where the surface stays to show
- * what replaces it, [replaces], that fades in; otherwise back must remove the
- * surface. A cancelled gesture springs it back.
+ * [backPreview] from [preview]. When the gesture commits the surface
+ * carries on from where it was and fades, and then back takes effect. Where
+ * back [replaces] the surface's content with what was below, which shows
+ * under it with [backReveal] meanwhile, the new content takes its place
+ * still; otherwise back must remove the surface. A cancelled gesture springs
+ * it back.
  */
 @Stable
 class BackPreviewState internal constructor(
     private val scope: CoroutineScope,
     private val resolver: ContentResolver,
     private val replaces: Boolean,
+    private val startEdge: Int,
 ) {
+    /** The gesture's preview, from its start until back has taken effect or the surface has settled back. */
     var preview: BackPreview? by mutableStateOf(null)
         private set
+
+    /** Whether there is a [preview], which changes far less often than the preview itself. */
+    val previewing: Boolean by derivedStateOf { preview != null }
+
+    private var handOver: CompletableDeferred<Unit>? = null
 
     private var settling: Job? = null
     private var committed = false
     private var animated = true
     private var startY = Float.NaN
     private var last: BackPreview? = null
+    private val velocity = GestureVelocity()
 
     /** Whether a gesture starting now is followed: not while a committed one plays out, nor after one removed the surface. */
     internal fun begin(): Boolean {
@@ -52,18 +60,31 @@ class BackPreviewState internal constructor(
         animated = animationsOn(resolver)
         startY = Float.NaN
         last = null
+        velocity.reset()
         return true
     }
 
     internal fun move(event: BackEventCompat) {
         if (startY.isNaN()) startY = event.touchY
         if (animated) {
-            last = BackPreview(event.progress, event.swipeEdge, event.touchY - startY).also { preview = it }
+            velocity.add(event.progress, event.frameTimeMillis)
+            val edge = event.swipeEdge.takeIf { it != BackEventCompat.EDGE_NONE } ?: startEdge
+            last = BackPreview(event.progress, edge, event.touchY - startY).also { preview = it }
         }
     }
 
     internal fun cancel() {
-        last?.let { from -> settling = scope.launch { springBack(from) } }
+        last?.let { from ->
+            settling = scope.launch {
+                springBack(from, velocity.current()) { preview = it }
+                preview = null
+            }
+        }
+    }
+
+    /** Hears that the content below has taken the surface's place after back, so the preview can end. */
+    internal fun handedOver() {
+        handOver?.complete(Unit)
     }
 
     /** Plays the surface out, then goes back with [onBack]. */
@@ -77,38 +98,33 @@ class BackPreviewState internal constructor(
         }
         committed = true
         settling = scope.launch {
-            animate(0f, 1f, animationSpec = tween(EXIT_MILLIS, easing = ExitEasing)) { t, _ ->
-                preview = from.copy(progress = lerp(from.progress, 1f, t), exit = t)
-            }
-            onBack()
+            playOut(from, velocity.current()) { preview = it }
             if (replaces) {
-                committed = false
-                animate(1f, 0f, animationSpec = tween(ENTER_MILLIS, easing = LinearOutSlowInEasing)) { exit, _ ->
-                    preview = BackPreview(progress = 0f, exit = exit)
-                }
+                // The content below already shows in place: it takes over, and the preview ends once it has.
+                val handedOver = CompletableDeferred<Unit>().also { handOver = it }
+                onBack()
+                repeat(HAND_OVER_FRAMES) { if (!handedOver.isCompleted) withFrameNanos {} }
+                handOver = null
                 preview = null
+                committed = false
+            } else {
+                onBack()
             }
         }
-    }
-
-    private suspend fun springBack(from: BackPreview) {
-        animate(from.progress, 0f, animationSpec = spring(dampingRatio = 0.9f, stiffness = 1400f)) { progress, _ ->
-            preview = from.copy(progress = progress)
-        }
-        preview = null
     }
 }
 
 /**
- * Remembers a [BackPreviewState]. Where the surface [replaces] itself, as
- * when back returns a screen to an earlier view, it stays and shows the new
- * view; otherwise back removes it.
+ * Remembers a [BackPreviewState]. Where back [replaces] the surface's
+ * content, as when it returns a pane to an earlier screen, the surface stays
+ * and shows the new content; otherwise back removes it.
  */
 @Composable
 fun rememberBackPreviewState(replaces: Boolean): BackPreviewState {
     val scope = rememberCoroutineScope()
     val resolver = LocalContext.current.contentResolver
-    return remember(scope, resolver, replaces) { BackPreviewState(scope, resolver, replaces) }
+    val edge = startEdge(LocalLayoutDirection.current)
+    return remember(scope, resolver, replaces, edge) { BackPreviewState(scope, resolver, replaces, edge) }
 }
 
 /** Handles back while [enabled], previewing it on [state]'s surface and then calling [onBack]. */
@@ -127,8 +143,5 @@ fun BackPreviewHandler(state: BackPreviewState, enabled: Boolean = true, onBack:
     }
 }
 
-/** The system's own easing for a surface leaving after back commits. */
-private val ExitEasing = CubicBezierEasing(0.1f, 0.1f, 0f, 1f)
-
-private const val EXIT_MILLIS = 250
-private const val ENTER_MILLIS = 200
+/** The most frames a pane waits for the content below to take its place after back, should it never hear. */
+private const val HAND_OVER_FRAMES = 30

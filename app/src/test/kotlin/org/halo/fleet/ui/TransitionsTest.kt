@@ -223,20 +223,28 @@ class TransitionsTest {
     }
 
     @Test
-    fun `back after a gesture plays out the gesture's preview alone`() {
-        val backStack = NavBackStack<Destination>(Destination.AgentList, agent)
+    fun `back after a gesture carries the gesture's preview on, the list settling into place`() {
+        val backStack = NavBackStack<Destination>(Destination.AgentList)
         show(backStack)
+        val listRest = row()
+        compose.runOnIdle { backStack.add(agent) }
+        compose.waitForIdle()
         compose.runOnIdle { back.dispatchOnBackStarted(BackEventCompat(0f, 800f, 0f, BackEventCompat.EDGE_LEFT)) }
         compose.runOnIdle { back.dispatchOnBackProgressed(BackEventCompat(0f, 800f, 0.5f, BackEventCompat.EDGE_LEFT)) }
         compose.waitForIdle()
-        val listRest = row()
+        val setBack = row()
+        assertTrue("the list sits set back under the gesture", setBack.width < listRest.width)
 
         during { back.onBackPressed() }
+        var last = setBack
         repeat(30) {
-            assertEquals("the list stays put", listRest, row())
+            val now = row()
+            assertTrue("the list only grows back toward its place", now.width >= last.width - 0.5f && now.width <= listRest.width + 0.5f)
+            last = now
             advance(FRAME)
         }
         settle()
+        assertEquals(listRest, row())
         assertEquals(listOf<Destination>(Destination.AgentList), backStack.toList())
     }
 

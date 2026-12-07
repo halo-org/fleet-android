@@ -83,12 +83,13 @@ import org.halo.fleet.ui.sheetCatchPoint
  * while Trace shows: in a pane beside the screen where it is at least
  * 720 dp wide or the agent list will make room ([listMakesRoom]), and
  * otherwise in a bottom sheet. Back closes the pane before it reaches the
- * screen. [onBeside] hears whether the pane shows.
+ * screen. [onBeside] hears whether the pane shows while the screen is on top.
  *
  * The sheet is a window over every screen, so it shows only while the
  * screen is [onTop]. Over a screen opened from it, or as back previews the
  * screen, it would cover the other screen and take the back gesture. The
- * row stays selected, so the sheet opens again on return.
+ * row stays selected, so the sheet opens again on return. For the same
+ * reason the pane handles back and takes focus only while on top.
  */
 @Composable
 fun WithTraceDetails(
@@ -127,7 +128,7 @@ fun WithTraceDetails(
                 paneRow?.let { key ->
                     // Each time the pane shows it is closed afresh. Opened after the screen's own handlers, back closes it first.
                     val back = rememberBackPreviewState(replaces = false)
-                    BackPreviewHandler(back, enabled = inPane, onBack = onClose)
+                    BackPreviewHandler(back, enabled = inPane && onTop, onBack = onClose)
                     DetailsPane(
                         trace,
                         key,
@@ -135,6 +136,7 @@ fun WithTraceDetails(
                         roleTitles,
                         onOpenAgent,
                         onClose,
+                        onTop,
                         // The pane's surface rounds its own corners.
                         Modifier
                             .width(paneWidth)
@@ -146,7 +148,7 @@ fun WithTraceDetails(
         if (open && !beside && onTop) {
             trace.selected?.let { key -> DetailsSheet(trace, key, images, roleTitles, onOpenAgent, onClose) }
         }
-        if (inPane) {
+        if (inPane && onTop) {
             val currentBeside by rememberUpdatedState(onBeside)
             DisposableEffect(Unit) {
                 currentBeside(true)
@@ -165,13 +167,14 @@ private fun DetailsPane(
     roleTitles: Map<String, String>,
     onOpenAgent: (String) -> Unit,
     onClose: () -> Unit,
+    onTop: Boolean,
     modifier: Modifier,
 ) {
     val row = trace.row(key) ?: return
     val title = detailsTitle(row)
     val close = remember { FocusRequester() }
-    // Opening details from the keyboard moves focus into them. A preview row committing keeps them as they are.
-    LaunchedEffect(row.identity) { runCatching { close.requestFocus() } }
+    // Opening details from the keyboard moves focus into them, once their screen is on top. A preview row committing keeps them as they are.
+    LaunchedEffect(row.identity, onTop) { if (onTop) runCatching { close.requestFocus() } }
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         shape = MaterialTheme.shapes.extraLarge,

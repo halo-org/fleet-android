@@ -5,8 +5,10 @@ import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
@@ -26,6 +28,7 @@ import org.halo.fleet.ui.agents.LocalClock
 import org.halo.fleet.ui.agents.Section
 import org.halo.fleet.ui.back.BackPreview
 import org.halo.fleet.ui.back.backPreview
+import org.halo.fleet.ui.back.backReveal
 import org.halo.fleet.ui.conversation.ConversationBody
 import org.halo.fleet.ui.newagent.SampleNewAgent
 import org.halo.fleet.ui.theme.FleetTheme
@@ -42,10 +45,11 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * Halfway through a back gesture: the agent lifted off the list on a phone,
- * from either edge, and the agent's pane alone beside the list on a tablet.
+ * from either edge, with the list set back under it, and on a tablet the
+ * agent's pane alone lifted off the new-agent page beside the list.
  *
- * On a phone the agent is drawn as the navigation draws a leaving screen,
- * from the first frame. A live gesture moves it as [PredictiveBackTest]
+ * On a phone the agent and the list are drawn as the navigation draws a
+ * leaving and a revealed screen, from the first frame. A live gesture moves it as [PredictiveBackTest]
  * shows, but captured after another test in the same run, a phone's window
  * can show the frame from before the gesture.
  */
@@ -86,10 +90,11 @@ class PredictiveBackScreenshotTest {
 
     /** The agent over the list, halfway through a gesture from [edge] with the finger a little lower than it started. */
     private fun captureLifted(screen: String, edge: Int) {
+        val preview = BackPreview(0.5f, edge, dragY = 200f)
         show {
-            Box(Modifier.fillMaxSize()) {
-                Navigation(open = false)
-                Box(Modifier.fillMaxSize().backPreview(scrim = true) { BackPreview(0.5f, edge, dragY = 200f) }) { Navigation() }
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+                Box(Modifier.fillMaxSize().backReveal { preview }) { Navigation(open = false) }
+                Box(Modifier.fillMaxSize().backPreview(scrim = true) { preview }) { Navigation() }
             }
         }
         compose.onRoot().captureRoboImage("src/test/screenshots/$screen.png")

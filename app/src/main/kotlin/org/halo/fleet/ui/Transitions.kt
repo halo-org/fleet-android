@@ -1,8 +1,6 @@
 package org.halo.fleet.ui
 
 import androidx.compose.animation.ContentTransform
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.AnimationVector
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.TwoWayConverter
@@ -33,17 +31,14 @@ import androidx.compose.ui.unit.dp
 class Transitions internal constructor(private val motion: MotionScheme, private val towardEnd: Int) {
 
     /**
-     * Shared axis on x, for moving through a hierarchy. Going [forward], the
-     * new screen slides in a short way from the end side as the old one
-     * slides toward the start; going back, both move the other way.
+     * Shared axis on x, for moving deeper into a hierarchy: the new screen
+     * slides in a short way from the end side as the old one slides toward
+     * the start. Going back moves as the predictive back gesture does.
      */
-    fun sharedAxisX(forward: Boolean): ContentTransform {
-        val shift = if (forward) towardEnd else -towardEnd
-        return ContentTransform(
-            slideInHorizontally(motion.defaultSpatialSpec()) { shift } + fadeIn(motion.defaultEffectsSpec<Float>().after(OUTGOING_FADE_MILLIS)),
-            slideOutHorizontally(motion.defaultSpatialSpec()) { -shift } + fadeOut(motion.fastEffectsSpec()),
-        )
-    }
+    fun sharedAxisX(): ContentTransform = ContentTransform(
+        slideInHorizontally(motion.defaultSpatialSpec()) { towardEnd } + fadeIn(motion.defaultEffectsSpec<Float>().after(OUTGOING_FADE_MILLIS)),
+        slideOutHorizontally(motion.defaultSpatialSpec()) { -towardEnd } + fadeOut(motion.fastEffectsSpec()),
+    )
 
     /**
      * Fade through, between places that are not one inside the other: the
@@ -60,11 +55,6 @@ class Transitions internal constructor(private val motion: MotionScheme, private
      * sections or chat and Trace, where nothing moves or grows.
      */
     fun crossfade(): ContentTransform = ContentTransform(fadeIn(motion.fastEffectsSpec()), fadeOut(motion.fastEffectsSpec()))
-
-    companion object {
-        /** No transition, where something else already shows the change, such as a back gesture's preview. */
-        val None = ContentTransform(EnterTransition.None, ExitTransition.None)
-    }
 }
 
 /** The [Transitions] for the theme, the density and the layout direction. */

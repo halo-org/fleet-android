@@ -35,9 +35,7 @@ import androidx.navigation3.scene.SceneStrategy
 import org.halo.fleet.ui.back.BackPreviewNavDisplay
 import org.halo.fleet.ui.back.BackPreviewState
 import org.halo.fleet.ui.back.BackPreviewHandler
-import org.halo.fleet.ui.back.backPreview
 import org.halo.fleet.ui.back.rememberBackPreviewState
-import androidx.compose.foundation.layout.Box
 import org.halo.fleet.R
 import org.halo.fleet.SignedInSession
 import org.halo.fleet.api.ConnectionState
@@ -352,7 +350,6 @@ fun AgentNavigation(
     }
     var appFocused by remember { mutableStateOf(false) }
     val paneBack = rememberBackPreviewState(replaces = true)
-    val paneTransitions = remember(paneBack) { DetailPaneTransitions(paneBack) }
     val transitions = rememberTransitions()
     // A screen in the detail pane, which [key] is on the back stack, or with none, the new-agent page beside the list.
     val pane: @Composable (key: Destination?, content: @Composable () -> Unit) -> Unit = { key, content ->
@@ -360,8 +357,10 @@ fun AgentNavigation(
         val below = backStack.getOrNull(backStack.lastIndex - 1)
         // Back previews the pane alone where it returns to another screen in the pane, beside the list or not.
         val stayInPane = LocalListDetailSceneScope.current != null && below != null && (!hidden || below != Destination.AgentList)
-        DetailPane(paneBack, top = top, previewsBack = top && key != null && stayInPane, onBack = { backStack.removeLastOrNull() }, content = content)
+        DetailPane(paneBack, previewsBack = top && key != null && stayInPane, onBack = { backStack.removeLastOrNull() }, content = content)
     }
+    val newAgentPane = rememberUpdatedState<@Composable () -> Unit> { pane(null) { newAgentScreen() } }
+    val paneTransitions = remember(paneBack, newAgentPane) { DetailPaneTransitions(paneBack, newAgentPane) }
     CompositionLocalProvider(LocalAppFocused provides { appFocused }) {
         BackPreviewNavDisplay(
             backStack = backStack,
@@ -372,14 +371,13 @@ fun AgentNavigation(
             entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator(), rememberViewModelStoreNavEntryDecorator()),
             sceneStrategies = listOf(listDetailStrategy(hidden, paneTransitions)),
             // A screen opened over another comes forward along the shared axis, and one that replaces it, such as the
-            // next agent, fades through. Back without a gesture goes back along the axis.
+            // next agent, fades through. Back moves as the predictive back gesture does, with or without one.
             transitionSpec = {
                 val opened = targetState.previousEntries.lastOrNull()?.contentKey == initialState.entries.lastOrNull()?.contentKey
-                if (opened) transitions.sharedAxisX(forward = true) else transitions.fadeThrough()
+                if (opened) transitions.sharedAxisX() else transitions.fadeThrough()
             },
-            popTransitionSpec = { transitions.sharedAxisX(forward = false) },
             entryProvider = entryProvider {
-                entry<Destination.AgentList>(metadata = ListDetailSceneStrategy.listPane(detailPlaceholder = { paneTransitions.Placeholder { pane(null) { newAgentScreen() } } })) {
+                entry<Destination.AgentList>(metadata = ListDetailSceneStrategy.listPane(detailPlaceholder = { paneTransitions.Placeholder() })) {
                     AgentListPane(
                         content = content,
                         section = section,
@@ -458,12 +456,12 @@ fun AgentNavigation(
 /**
  * A screen in the list-detail scaffold's detail pane. Where back goes to
  * another screen in the pane, [previewsBack], the gesture previews this pane
- * leaving while the list stays put, and the screen that replaces it fades in.
+ * leaving over the screen below while the list stays put.
  */
 @Composable
-private fun DetailPane(state: BackPreviewState, top: Boolean, previewsBack: Boolean, onBack: () -> Unit, content: @Composable () -> Unit) {
+private fun DetailPane(state: BackPreviewState, previewsBack: Boolean, onBack: () -> Unit, content: @Composable () -> Unit) {
     BackPreviewHandler(state, enabled = previewsBack, onBack = onBack)
-    Box(Modifier.backPreview(scrim = true) { state.preview.takeIf { top } }, propagateMinConstraints = true) { content() }
+    content()
 }
 
 /**

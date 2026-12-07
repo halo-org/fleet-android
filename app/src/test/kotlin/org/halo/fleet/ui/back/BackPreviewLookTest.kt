@@ -11,12 +11,18 @@ class BackPreviewLookTest {
     private val window = Size(1000f, 2000f)
     private val margin = 20f
     private val corner = 70f
+    private val travel = 60f
 
-    private fun look(preview: BackPreview) = preview.look(window, margin, corner)
+    private fun look(preview: BackPreview) = preview.look(window, margin, corner, travel)
+
+    private fun reveal(preview: BackPreview) = preview.revealLook(window, margin, corner, travel)
+
+    private val still = BackLook(scale = 1f, translationX = 0f, translationY = 0f, cornerRadius = 0f, alpha = 1f)
 
     @Test
     fun `before the gesture moves the surface is untouched`() {
-        assertEquals(BackLook(scale = 1f, translationX = 0f, translationY = 0f, cornerRadius = 0f, alpha = 1f), look(BackPreview(0f, BackEventCompat.EDGE_LEFT)))
+        assertEquals(still, look(BackPreview(0f, BackEventCompat.EDGE_LEFT)))
+        assertEquals(still, reveal(BackPreview(0f, BackEventCompat.EDGE_LEFT)))
         assertEquals(0f, BackPreview(0f, BackEventCompat.EDGE_LEFT).scrim)
     }
 
@@ -56,7 +62,51 @@ class BackPreviewLookTest {
     fun `the scrim lightens as the gesture goes on and a committed surface fades`() {
         assertEquals(true, BackPreview(0.8f).scrim < BackPreview(0.1f).scrim)
         assertEquals(0f, BackPreview(0.5f, exit = 1f).scrim)
-        val leaving = look(BackPreview(1f, exit = 0.75f))
-        assertEquals(0.25f, leaving.alpha, 0.001f)
+        assertEquals(1f, look(BackPreview(1f, exit = 0.25f)).alpha, 0.5f)
+        assertEquals(0f, look(BackPreview(1f, exit = 0.75f)).alpha, 0.001f)
+    }
+
+    @Test
+    fun `the revealed surface sits set back toward the gesture's edge`() {
+        val left = reveal(BackPreview(1f, BackEventCompat.EDGE_LEFT))
+        assertEquals(0.95f, left.scale, 0.001f)
+        assertEquals(-travel, left.translationX, 0.01f)
+        assertEquals(corner, left.cornerRadius, 0.01f)
+        assertEquals(travel, reveal(BackPreview(1f, BackEventCompat.EDGE_RIGHT)).translationX, 0.01f)
+    }
+
+    @Test
+    fun `as back plays out, both surfaces carry on from where the gesture left them`() {
+        for (progress in listOf(0.1f, 0.3f, 1f)) {
+            val gesture = BackPreview(progress, BackEventCompat.EDGE_LEFT, dragY = 300f)
+            val first = gesture.copy(exit = 0.002f)
+            assertClose(look(gesture), look(first))
+            assertClose(reveal(gesture), reveal(first))
+            assertEquals(gesture.scrim, first.scrim, 0.01f)
+        }
+    }
+
+    @Test
+    fun `once back has played out the closing surface is gone and the revealed one is in place`() {
+        val done = BackPreview(0.3f, BackEventCompat.EDGE_LEFT, dragY = 300f, exit = 1f)
+        assertEquals(0f, look(done).alpha)
+        assertEquals(still, reveal(done))
+        assertEquals(0f, done.scrim)
+    }
+
+    @Test
+    fun `back without a gesture starts from where nothing has moved, with the revealed surface set back`() {
+        val start = BackPreview(0f, BackEventCompat.EDGE_LEFT, gesture = false)
+        assertEquals(still, look(start))
+        assertEquals(0.95f, reveal(start).scale, 0.001f)
+        assertEquals(still, reveal(start.copy(exit = 1f)))
+    }
+
+    private fun assertClose(expected: BackLook, actual: BackLook) {
+        assertEquals(expected.scale, actual.scale, 0.005f)
+        assertEquals(expected.translationX, actual.translationX, 2f)
+        assertEquals(expected.translationY, actual.translationY, 2f)
+        assertEquals(expected.cornerRadius, actual.cornerRadius, 1f)
+        assertEquals(expected.alpha, actual.alpha, 0.05f)
     }
 }

@@ -453,7 +453,8 @@ fun AgentScreenContent(
         else -> null
     }
     val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
-    ViewBackHandler(backToChat, enabled = inTrace) { onShowTrace(false) }
+    // Not while back previews this screen under another, which has the next back.
+    ViewBackHandler(backToChat, enabled = inTrace && chrome.onTop) { onShowTrace(false) }
     DetailScreen(
         title = title,
         listShowing = chrome.listShowing,

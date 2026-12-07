@@ -92,7 +92,9 @@ class PredictiveBackTest {
             onChooseSection = {},
             onLoadSettled = {},
             onRetryConnection = {},
-            agentScreen = { _, _ -> Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).testTag(SCREEN)) },
+            agentScreen = { key, _ ->
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).testTag(if (key == agent) SCREEN else key.id))
+            },
         )
     }
 
@@ -186,6 +188,49 @@ class PredictiveBackTest {
         compose.waitForIdle()
         assertEquals(listOf<Destination>(Destination.AgentList), backStack.toList())
         assertEquals(row, compose.onNodeWithText("Release checklist for 2.4").fetchSemanticsNode().boundsInRoot)
+    }
+
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-xhdpi")
+    fun `beside the list the screen below shows set back in the pane and settles into place as back plays out`() {
+        val child = Destination.Agent(SampleAgents.STALLED)
+        backStack.add(child)
+        show()
+        val rest = bounds(child.id)
+        compose.mainClock.autoAdvance = false
+        swipe(BackEventCompat.EDGE_LEFT, progress = 0.4f)
+        repeat(2) { compose.mainClock.advanceTimeByFrame() }
+        val leaving = bounds(child.id)
+        val below = bounds()
+        assertTrue("the screen below is set back, ${below.width / rest.width}", below.width / rest.width in 0.94f..0.99f)
+        assertTrue("toward the gesture's edge", shift(rest, below).x < 0f)
+
+        compose.runOnIdle { back.onBackPressed() }
+        compose.mainClock.advanceTimeByFrame()
+        assertEquals(leaving.width, bounds(child.id).width, 0.02f * rest.width)
+        assertEquals(below.width, bounds().width, 0.02f * rest.width)
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        assertEquals(listOf(Destination.AgentList, agent), backStack.toList())
+        assertEquals(rest, bounds())
+        compose.onNodeWithTag(child.id).assertDoesNotExist()
+    }
+
+    @Test
+    fun `back without a gesture plays out as a released gesture does`() {
+        show()
+        compose.mainClock.autoAdvance = false
+        compose.runOnIdle { backStack.removeLastOrNull() }
+        repeat(4) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+        }
+        val list = compose.onNodeWithText("Release checklist for 2.4").fetchSemanticsNode().boundsInRoot
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        val settled = compose.onNodeWithText("Release checklist for 2.4").fetchSemanticsNode().boundsInRoot
+        assertTrue("the list starts set back and toward the start, $list then $settled", list.width < settled.width && list.left < settled.left)
+        compose.onNodeWithTag(SCREEN).assertDoesNotExist()
     }
 
     @Test

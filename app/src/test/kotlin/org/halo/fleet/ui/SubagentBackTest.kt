@@ -9,7 +9,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onFirst
@@ -144,7 +146,7 @@ class SubagentBackTest {
         }
         compose.waitForIdle()
         // The parent's details sheet would be a window over the gesture, taking it.
-        compose.onNodeWithText("Agents created").assertDoesNotExist()
+        compose.onAllNodes(isRoot()).assertCountEquals(1)
         compose.runOnIdle { back.onBackPressed() }
         compose.waitForIdle()
     }
