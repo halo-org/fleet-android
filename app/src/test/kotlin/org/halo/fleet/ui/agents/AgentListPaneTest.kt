@@ -1,5 +1,6 @@
 package org.halo.fleet.ui.agents
 
+import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.material3.lightColorScheme
@@ -93,6 +94,30 @@ class AgentListPaneTest {
         compose.runOnIdle { back.onBackPressed() }
         compose.waitForIdle()
 
+        assertEquals(Section.Ready, section)
+        item("Ready").assertIsSelected()
+    }
+
+    /** Starts a back gesture and moves it halfway. */
+    private fun swipe() {
+        compose.runOnIdle { back.dispatchOnBackStarted(BackEventCompat(0f, 400f, 0f, BackEventCompat.EDGE_LEFT)) }
+        compose.runOnIdle { back.dispatchOnBackProgressed(BackEventCompat(0f, 400f, 0.5f, BackEventCompat.EDGE_LEFT)) }
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun `a back gesture from another section returns to Ready, unless cancelled`() {
+        section = Section.Snoozed
+        show()
+
+        swipe()
+        compose.runOnIdle { back.dispatchOnBackCancelled() }
+        compose.waitForIdle()
+        assertEquals(Section.Snoozed, section)
+
+        swipe()
+        compose.runOnIdle { back.onBackPressed() }
+        compose.waitForIdle()
         assertEquals(Section.Ready, section)
         item("Ready").assertIsSelected()
     }

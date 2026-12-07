@@ -24,9 +24,10 @@ import androidx.compose.ui.unit.dp
 
 /**
  * Material's transitions between screens and views, timed by the theme's
- * motion scheme. In both the old content fades out before the new one fades
- * in, so the two never show through each other. The system's
- * remove-animations setting makes them instant.
+ * motion scheme. Between screens the old content fades out before the new
+ * one fades in, so the two never show through each other; views switched
+ * in place simply crossfade. The system's remove-animations setting makes
+ * them instant.
  */
 @Immutable
 class Transitions internal constructor(private val motion: MotionScheme, private val towardEnd: Int) {
@@ -53,6 +54,12 @@ class Transitions internal constructor(private val motion: MotionScheme, private
             scaleIn(motion.defaultSpatialSpec<Float>().after(OUTGOING_FADE_MILLIS), initialScale = FADE_THROUGH_SCALE),
         fadeOut(motion.fastEffectsSpec()),
     )
+
+    /**
+     * A short crossfade, for switching views in place, such as the list's
+     * sections or chat and Trace, where nothing moves or grows.
+     */
+    fun crossfade(): ContentTransform = ContentTransform(fadeIn(motion.fastEffectsSpec()), fadeOut(motion.fastEffectsSpec()))
 
     companion object {
         /** No transition, where something else already shows the change, such as a back gesture's preview. */

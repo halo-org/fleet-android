@@ -86,8 +86,8 @@ import org.halo.fleet.R
 import org.halo.fleet.ui.EmptyState
 import org.halo.fleet.ui.RetryButton
 import org.halo.fleet.ui.LocalHeaderFocus
-import org.halo.fleet.ui.Transitions
-import org.halo.fleet.ui.back.BackPreviewState
+import org.halo.fleet.ui.back.ViewBackState
+import org.halo.fleet.ui.back.viewBack
 import org.halo.fleet.ui.itemMotion
 import org.halo.fleet.ui.rememberTransitions
 import org.halo.fleet.sync.compareDecimal
@@ -95,10 +95,9 @@ import org.halo.fleet.sync.compareDecimal
 /**
  * An agent's conversation as chat: its messages oldest first, the response
  * in progress, steering messages not yet taken in, and what the agent is
- * doing, or as [trace] when that is given. Chat and Trace fade through
- * from one to the other, except where [traceBack], the back gesture from
- * Trace to chat, already showed the change. Loading, failure and deletion
- * take its place.
+ * doing, or as [trace] when that is given. Chat and Trace crossfade in
+ * place, and [traceBack], the back gesture from Trace to chat, dims Trace
+ * as it goes. Loading, failure and deletion take its place.
  *
  * [connectionDown] says that the connection status already reports Fleet
  * lost or offline, which “Loading…” gives way to.
@@ -113,7 +112,7 @@ fun ConversationBody(
     onLeave: (ReadingPosition) -> Unit,
     modifier: Modifier = Modifier,
     trace: (@Composable () -> Unit)? = null,
-    traceBack: BackPreviewState? = null,
+    traceBack: ViewBackState? = null,
 ) {
     // Trace keeps its last content while it fades out.
     var shownTrace by remember { mutableStateOf(trace) }
@@ -136,10 +135,15 @@ fun ConversationBody(
             LoadState.Ready -> AnimatedContent(
                 targetState = trace != null,
                 modifier = modifier,
-                transitionSpec = { if (traceBack?.preview != null) Transitions.None else transitions.fadeThrough() },
+                transitionSpec = { transitions.crossfade() },
                 label = "chat or trace",
             ) { showingTrace ->
-                if (showingTrace) Box { shownTrace?.invoke() } else ChatList(chat, images, onLoadOlder, onLeave)
+                if (showingTrace) {
+                    val dimming = traceBack?.let { Modifier.viewBack(it) } ?: Modifier
+                    Box(dimming) { shownTrace?.invoke() }
+                } else {
+                    ChatList(chat, images, onLoadOlder, onLeave)
+                }
             }
         }
     }

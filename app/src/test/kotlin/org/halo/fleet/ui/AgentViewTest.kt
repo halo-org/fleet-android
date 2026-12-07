@@ -1,5 +1,6 @@
 package org.halo.fleet.ui
 
+import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.material3.lightColorScheme
@@ -73,6 +74,28 @@ class AgentViewTest {
         assertTrue(trace.showing)
         compose.onNodeWithText("Trace").assertExists()
 
+        compose.runOnIdle { back.onBackPressed() }
+        compose.waitForIdle()
+        assertFalse(trace.showing)
+        compose.onNodeWithText("Trace").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a back gesture from Trace returns to chat, unless cancelled`() {
+        trace.showing = true
+        show(SampleAgents.READY)
+        fun swipe() {
+            compose.runOnIdle { back.dispatchOnBackStarted(BackEventCompat(0f, 400f, 0f, BackEventCompat.EDGE_RIGHT)) }
+            compose.runOnIdle { back.dispatchOnBackProgressed(BackEventCompat(0f, 400f, 0.5f, BackEventCompat.EDGE_RIGHT)) }
+            compose.waitForIdle()
+        }
+
+        swipe()
+        compose.runOnIdle { back.dispatchOnBackCancelled() }
+        compose.waitForIdle()
+        assertTrue(trace.showing)
+
+        swipe()
         compose.runOnIdle { back.onBackPressed() }
         compose.waitForIdle()
         assertFalse(trace.showing)

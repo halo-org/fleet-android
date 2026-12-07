@@ -18,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -27,6 +28,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.navigation3.runtime.NavBackStack
 import org.halo.fleet.api.ConnectionState
@@ -40,10 +42,8 @@ import org.halo.fleet.ui.agents.AgentListPane
 import org.halo.fleet.ui.agents.AgentRowModel
 import org.halo.fleet.ui.agents.LocalClock
 import org.halo.fleet.ui.agents.Section
-import org.halo.fleet.ui.back.BackPreviewHandler
-import org.halo.fleet.ui.back.BackPreviewState
-import org.halo.fleet.ui.back.backPreview
-import org.halo.fleet.ui.back.rememberBackPreviewState
+import org.halo.fleet.ui.back.ViewBackHandler
+import org.halo.fleet.ui.back.rememberViewBackState
 import org.halo.fleet.ui.conversation.ConversationBody
 import org.halo.fleet.ui.theme.FleetTheme
 import org.junit.Assert.assertEquals
@@ -59,8 +59,9 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * How screens and views replace one another: along the shared axis through
- * the hierarchy, fading through between peers, and at once with animations
- * removed or after a back gesture already showed the change.
+ * the hierarchy, fading through between peer screens, crossfading in place
+ * between views of one screen, and at once with animations removed or after
+ * a back gesture already showed the change.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -144,6 +145,15 @@ class TransitionsTest {
             clock.advanceTimeByFrame()
             compose.waitForIdle()
         }
+    }
+
+    /** Lets frames pass until [condition] holds, for at most half a second. */
+    private fun advanceUntil(condition: () -> Boolean) {
+        repeat(30) {
+            if (condition()) return
+            advance(FRAME)
+        }
+        throw AssertionError("still waiting after 30 frames")
     }
 
     private fun settle() {
@@ -287,73 +297,108 @@ class TransitionsTest {
         assertEquals(pane.left, bounds(NEW_AGENT).left, 1f)
     }
 
-    /** An agent's conversation, as chat or as a stand-in for Trace, with back from Trace previewed on [backToChat]. */
-    @Composable
-    private fun Conversation(showTrace: Boolean, backToChat: BackPreviewState) {
-        val chat = remember { SampleConversation.markdown() }
-        BackPreviewHandler(backToChat, enabled = showTrace) { traceShowing = false }
-        Box(Modifier.fillMaxSize().backPreview(scrim = true) { backToChat.preview }) {
-            ConversationBody(
-                chat = chat,
-                images = SampleConversation.images,
-                connectionDown = false,
-                onRetry = {},
-                onLoadOlder = {},
-                onLeave = {},
-                trace = if (showTrace) ({ Box(Modifier.fillMaxSize().testTag(TRACE)) }) else null,
-                traceBack = backToChat,
-            )
-        }
+    /** Starts a back gesture from the left edge and moves it to [progress]. */
+    private fun swipe(progress: Float) {
+        compose.runOnIdle { back.dispatchOnBackStarted(BackEventCompat(0f, 800f, 0f, BackEventCompat.EDGE_LEFT)) }
+        compose.runOnIdle { back.dispatchOnBackProgressed(BackEventCompat(0f, 800f, progress, BackEventCompat.EDGE_LEFT)) }
+        compose.waitForIdle()
     }
 
     private var traceShowing by mutableStateOf(false)
 
+    /** An agent's conversation on white, as chat or as a red stand-in for Trace, which back leaves. */
     private fun showConversation() {
         compose.setContent {
             back = LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher
-            FleetTheme(lightColorScheme()) { Conversation(traceShowing, rememberBackPreviewState(replaces = true)) }
+            FleetTheme(lightColorScheme()) {
+                val chat = remember { SampleConversation.markdown() }
+                val backToChat = rememberViewBackState()
+                ViewBackHandler(backToChat, enabled = traceShowing) { traceShowing = false }
+                Box(Modifier.fillMaxSize().background(Color.White)) {
+                    ConversationBody(
+                        chat = chat,
+                        images = SampleConversation.images,
+                        connectionDown = false,
+                        onRetry = {},
+                        onLoadOlder = {},
+                        onLeave = {},
+                        trace = if (traceShowing) ({ Box(Modifier.fillMaxSize().background(Color.Red).testTag(TRACE)) }) else null,
+                        traceBack = backToChat,
+                    )
+                }
+            }
         }
         compose.waitForIdle()
     }
 
+    /** Whether the window's top left corner shows Trace, which a rounded clip would leave bare. */
+    private fun cornerRed(): Boolean = compose.onRoot().captureToImage().toPixelMap()[0, 0].let { it.red - it.green > 0.2f }
+
     @Test
-    fun `chat and Trace fade through`() {
+    fun `chat and Trace crossfade in place`() {
         traceShowing = true
         showConversation()
         val rest = bounds(TRACE)
         compose.runOnIdle { traceShowing = false }
         compose.waitForIdle()
 
-        during(48) { traceShowing = true }
-        assertEquals(0.92f, bounds(TRACE).width / rest.width, 0.01f)
+        during { traceShowing = true }
+        advanceUntil { red() > 0.05f }
+        assertEquals("not scaled", rest, bounds(TRACE))
+        assertTrue("fading in, ${red()}", red() < 0.95f)
         settle()
         assertEquals(rest, bounds(TRACE))
+        assertTrue(red() > 0.95f)
     }
 
     @Test
-    fun `back from Trace after a gesture shows chat without another transition`() {
+    fun `a back gesture from Trace dims it in place, and cancelling restores it`() {
         traceShowing = true
         showConversation()
-        compose.runOnIdle { back.dispatchOnBackStarted(BackEventCompat(0f, 800f, 0f, BackEventCompat.EDGE_LEFT)) }
-        compose.runOnIdle { back.dispatchOnBackProgressed(BackEventCompat(0f, 800f, 0.5f, BackEventCompat.EDGE_LEFT)) }
-        compose.waitForIdle()
+        val rest = bounds(TRACE)
 
-        during { back.onBackPressed() }
-        while (traceShowing) advance(FRAME)
-        advance(2 * FRAME)
-        compose.onNodeWithTag(TRACE).assertDoesNotExist()
-        settle()
+        swipe(0.5f)
+        assertEquals("not scaled or moved", rest, bounds(TRACE))
+        assertTrue("corners not clipped", cornerRed())
+        assertTrue("dimmed, ${red()}", red() in 0.5f..0.95f)
+
+        compose.runOnIdle { back.dispatchOnBackCancelled() }
+        compose.waitForIdle()
+        assertTrue(traceShowing)
+        assertTrue(red() > 0.95f)
     }
 
     @Test
-    fun `switching sections fades the list through, under a bar that stays`() {
-        var section by mutableStateOf(Section.Ready)
+    fun `a committed back gesture from Trace crossfades to chat from where it dimmed`() {
+        traceShowing = true
+        showConversation()
+        swipe(1f)
+        val dimmed = red()
+
+        during { back.onBackPressed() }
+        assertTrue(!traceShowing)
+        var last = dimmed
+        repeat(4) {
+            val now = red()
+            assertTrue("fades from the dimmed view, $now after $last", now <= last + 0.01f)
+            last = now
+            advance(FRAME)
+        }
+        settle()
+        compose.onNodeWithTag(TRACE).assertDoesNotExist()
+    }
+
+    private var section by mutableStateOf(Section.Ready)
+
+    /** The list, whose rows are named for their section, such as “Working 1”. */
+    private fun showSections() {
         fun rows(label: String) = (1..5).map { AgentRowModel("$label$it", "$label $it", "Assistant", Inbox.PENDING, 0L) }
         fun content(label: String) = AgentListContent(
             pinned = emptyList(), agents = rows(label), empty = null, working = 0, snoozed = 0, stalled = 0,
             loadMore = false, loadingMore = false, settledFailed = false,
         )
         compose.setContent {
+            back = LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher
             FleetTheme(lightColorScheme()) {
                 AgentListPane(
                     content = content(section.name), section = section, openAgent = null, connection = null, live = true,
@@ -363,18 +408,94 @@ class TransitionsTest {
             }
         }
         compose.waitForIdle()
-        val rest = compose.onNodeWithText("Ready 1").fetchSemanticsNode().boundsInRoot
-        val bar = compose.onNodeWithText("Working").fetchSemanticsNode().boundsInRoot
+    }
 
-        during(48) { section = Section.Working }
-        val early = compose.onNodeWithText("Working 1").fetchSemanticsNode().boundsInRoot
-        assertTrue("grows from smaller, ${early.width / rest.width}", early.width / rest.width < 0.95f)
+    private fun textBounds(text: String): Rect = compose.onNodeWithText(text).fetchSemanticsNode().boundsInRoot
+
+    private fun capture(): PixelMap = compose.onRoot().captureToImage().toPixelMap()
+
+    private fun PixelMap.ink(point: IntOffset): Float = this[point.x, point.y].let { 1f - (it.red + it.green + it.blue) / 3f }
+
+    /** The points of the list's first five rows that are inked in [shown] and blank in [other], where only [shown]'s rows draw. */
+    private fun onlyIn(shown: PixelMap, other: PixelMap, rows: Rect): List<IntOffset> =
+        (rows.top.toInt() until rows.bottom.toInt()).flatMap { y ->
+            (0 until shown.width).map { x -> IntOffset(x, y) }
+        }.filter { shown.ink(it) > 0.3f && other.ink(it) < 0.02f }.also { assertTrue("no ink of its own", it.isNotEmpty()) }
+
+    /** How much of [shown]'s ink at [points] the window shows now, from 0 to 1. */
+    private fun shownInk(points: List<IntOffset>, shown: PixelMap): Float {
+        val now = capture()
+        return points.sumOf { now.ink(it).toDouble() }.toFloat() / points.sumOf { shown.ink(it).toDouble() }.toFloat()
+    }
+
+    /** Shows [first] and then [second] at rest, and gives what each looks like and where their rows are. */
+    private fun sections(first: Section, second: Section): Triple<PixelMap, PixelMap, Rect> {
+        section = first
+        showSections()
+        val firstLooks = capture()
+        val rows = Rect(0f, textBounds("${first.name} 1").top, 0f, textBounds("${first.name} 5").bottom)
+        compose.runOnIdle { section = second }
+        compose.waitForIdle()
+        return Triple(firstLooks, capture(), rows)
+    }
+
+    @Test
+    fun `switching sections crossfades the rows in place, under a bar that stays`() {
+        val (working, ready, rows) = sections(Section.Working, Section.Ready)
+        val restRow = textBounds("Ready 1")
+        val bar = textBounds("Working")
+        val workingOnly = onlyIn(working, ready, rows)
+
+        during { section = Section.Working }
+        advanceUntil { shownInk(workingOnly, working) > 0.05f }
+        assertEquals("not scaled or moved", restRow.topLeft, textBounds("Working 1").topLeft)
+        assertTrue("fading in, ${shownInk(workingOnly, working)}", shownInk(workingOnly, working) < 0.95f)
         compose.onNodeWithText("Ready 1").assertExists()
-        assertEquals(bar, compose.onNodeWithText("Working").fetchSemanticsNode().boundsInRoot)
+        assertEquals(bar, textBounds("Working"))
 
         settle()
-        assertEquals(rest, compose.onNodeWithText("Working 1").fetchSemanticsNode().boundsInRoot)
         compose.onNodeWithText("Ready 1").assertDoesNotExist()
+        assertEquals(1f, shownInk(workingOnly, working), 0.01f)
+    }
+
+    @Test
+    fun `a back gesture from a section dims its rows in place, and cancelling restores them`() {
+        val (ready, working, rows) = sections(Section.Ready, Section.Working)
+        val rest = textBounds("Working 1")
+        val bar = textBounds("Working")
+        val inked = onlyIn(working, ready, rows)
+
+        swipe(0.5f)
+        assertEquals("not scaled or moved", rest, textBounds("Working 1"))
+        assertEquals(bar, textBounds("Working"))
+        assertTrue("dimmed, ${shownInk(inked, working)}", shownInk(inked, working) in 0.4f..0.95f)
+
+        compose.runOnIdle { back.dispatchOnBackCancelled() }
+        compose.waitForIdle()
+        assertEquals(Section.Working, section)
+        assertEquals(1f, shownInk(inked, working), 0.01f)
+    }
+
+    @Test
+    fun `a committed back gesture from a section crossfades to Ready from where it dimmed`() {
+        val (ready, settled, rows) = sections(Section.Ready, Section.Settled)
+        val settledOnly = onlyIn(settled, ready, rows)
+        swipe(1f)
+        val dimmed = shownInk(settledOnly, settled)
+        assertTrue("dimmed, $dimmed", dimmed < 0.95f)
+
+        during { back.onBackPressed() }
+        assertEquals(Section.Ready, section)
+        var last = dimmed
+        repeat(4) {
+            val now = shownInk(settledOnly, settled)
+            assertTrue("fades from the dimmed rows, $now after $last", now <= last + 0.01f)
+            last = now
+            advance(FRAME)
+        }
+        settle()
+        compose.onNodeWithText("Settled 1").assertDoesNotExist()
+        assertTrue("faded out", shownInk(settledOnly, settled) < 0.05f)
     }
 }
 

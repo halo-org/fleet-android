@@ -67,10 +67,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import org.halo.fleet.R
-import org.halo.fleet.ui.back.BackPreviewHandler
-import org.halo.fleet.ui.back.backPreview
-import org.halo.fleet.ui.back.rememberBackPreviewState
-import org.halo.fleet.ui.Transitions
+import org.halo.fleet.ui.back.ViewBackHandler
+import org.halo.fleet.ui.back.rememberViewBackState
+import org.halo.fleet.ui.back.viewBack
 import org.halo.fleet.ui.itemMotion
 import org.halo.fleet.ui.rememberTransitions
 import org.halo.fleet.ui.EmptyState
@@ -118,8 +117,8 @@ fun AgentListPane(
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
     val sectionFocus = remember { Section.entries.associateWith { FocusRequester() } }
     val atTop by remember(listState) { derivedStateOf { listState.firstVisibleItemIndex == 0 } }
-    val backToReady = rememberBackPreviewState(replaces = true)
-    BackPreviewHandler(backToReady, enabled = handlesBack && section != Section.Ready) { onChooseSection(Section.Ready) }
+    val backToReady = rememberViewBackState()
+    ViewBackHandler(backToReady, enabled = handlesBack && section != Section.Ready) { onChooseSection(Section.Ready) }
     Scaffold(
         modifier = modifier
             .fillMaxSize()
@@ -175,16 +174,14 @@ fun AgentListPane(
                     top = padding.calculateTopPadding(),
                     start = padding.calculateStartPadding(direction),
                     end = padding.calculateEndPadding(direction),
-                )
-                // Going back to Ready lifts the section away under the finger, and Ready fades in.
-                .backPreview(scrim = true, color = MaterialTheme.colorScheme.background) { backToReady.preview },
+                ),
         ) {
             ConnectionPill(connection, live, onRetryConnection, settingsFocus)
             val transitions = rememberTransitions()
-            // Sections are peers, so one fades through to another, unless going back to Ready already showed it.
+            // Sections are views of one list, so only the rows crossfade, dimmed while a back gesture heads for Ready.
             AnimatedContent(
                 targetState = SectionList(section, content, listState),
-                transitionSpec = { if (backToReady.preview != null) Transitions.None else transitions.fadeThrough() },
+                transitionSpec = { transitions.crossfade() },
                 contentKey = { it.section },
                 label = "section",
             ) { shown ->
@@ -204,6 +201,7 @@ fun AgentListPane(
                     rowMenu = rowMenu,
                     // A focused row that moves to a section not showing takes focus to that section's item.
                     onFocusedRowLeft = { moved -> runCatching { sectionFocus.getValue(moved).requestFocus() } },
+                    modifier = Modifier.viewBack(backToReady),
                 )
             }
         }
@@ -229,6 +227,7 @@ internal fun AgentLazyList(
     onLoadSettled: () -> Unit,
     rowMenu: RowMenu?,
     onFocusedRowLeft: (Section) -> Unit,
+    modifier: Modifier = Modifier,
     // It captures nothing: a composable lambda that did would recompose every row whenever the list does.
     rowContent: @Composable (row: AgentRowModel, selected: Boolean, onClick: () -> Unit, modifier: Modifier, onLongClick: (() -> Unit)?) -> Unit =
         { row, selected, onClick, modifier, onLongClick -> AgentRow(row, selected, onClick, modifier, onLongClick) },
@@ -267,7 +266,7 @@ internal fun AgentLazyList(
     }
     LazyColumn(
         state = listState,
-        modifier = Modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize(),
         // Room below the last row for New agent.
         contentPadding = PaddingValues(top = LIST_TOP, bottom = bottom),
     ) {

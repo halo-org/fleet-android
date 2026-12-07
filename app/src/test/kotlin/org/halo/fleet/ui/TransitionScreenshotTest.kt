@@ -37,8 +37,8 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * Partway through two transitions on a phone: an agent coming forward over
- * the list along the shared axis, and the list fading through from Ready
- * to Working.
+ * the list along the shared axis, and the list's rows crossfading in place
+ * from Ready to Working.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -62,7 +62,7 @@ class TransitionScreenshotTest {
     fun openingAgent() = capture("transition_open_agent_phone_light", millis = 144) { backStack.add(Destination.Agent(SampleAgents.READY)) }
 
     @Test
-    fun switchingSection() = capture("transition_section_phone_light", millis = 176) { section = Section.Working }
+    fun switchingSection() = capture("transition_section_phone_light", millis = 48) { section = Section.Working }
 
     /** Shows the list, makes [change] and captures the screen [millis] after the frame that starts its transition. */
     private fun capture(screen: String, millis: Long, change: () -> Unit) {

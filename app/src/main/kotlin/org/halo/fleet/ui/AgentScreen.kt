@@ -76,10 +76,9 @@ import org.halo.fleet.ui.actions.StatusMenuButton
 import org.halo.fleet.ui.actions.perform
 import org.halo.fleet.ui.actions.statusMenu
 import org.halo.fleet.ui.agents.LocalClock
-import org.halo.fleet.ui.back.BackPreviewHandler
-import org.halo.fleet.ui.back.BackPreviewState
-import org.halo.fleet.ui.back.backPreview
-import org.halo.fleet.ui.back.rememberBackPreviewState
+import org.halo.fleet.ui.back.ViewBackHandler
+import org.halo.fleet.ui.back.ViewBackState
+import org.halo.fleet.ui.back.rememberViewBackState
 import org.halo.fleet.ui.conversation.StallNoticeBar
 import org.halo.fleet.ui.composer.AgentComposer
 import org.halo.fleet.ui.connection.ConnectionPillState
@@ -195,7 +194,7 @@ fun AgentScreen(
     }
     val clock = LocalClock.current
     val beside = remember(model) { BesideDetails(model::closeDetails) }
-    val backToChat = rememberBackPreviewState(replaces = true)
+    val backToChat = rememberViewBackState()
     WithTraceDetails(
         trace = trace,
         images = signedIn.images,
@@ -418,7 +417,7 @@ fun AgentScreenContent(
     chrome: DetailChrome,
     onShowTrace: (Boolean) -> Unit,
     /** The back gesture from Trace to chat. */
-    backToChat: BackPreviewState = rememberBackPreviewState(replaces = true),
+    backToChat: ViewBackState = rememberViewBackState(),
     /** Agents seen outside the list, which name a parent the list does not hold. */
     knownAgents: Map<String, AgentMetadata> = emptyMap(),
     menu: StatusMenu? = null,
@@ -454,7 +453,7 @@ fun AgentScreenContent(
         else -> null
     }
     val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
-    BackPreviewHandler(backToChat, enabled = inTrace) { onShowTrace(false) }
+    ViewBackHandler(backToChat, enabled = inTrace) { onShowTrace(false) }
     DetailScreen(
         title = title,
         listShowing = chrome.listShowing,
@@ -494,8 +493,7 @@ fun AgentScreenContent(
             }
         },
     ) {
-        // Going back from Trace lifts it away under the finger, and chat fades in.
-        Box(Modifier.backPreview(scrim = true, color = MaterialTheme.colorScheme.background) { backToChat.preview }) {
+        Box {
             content()
             if (metadata != null) ViewAnnouncement(trace.showing)
         }

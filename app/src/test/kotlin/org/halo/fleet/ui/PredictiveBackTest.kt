@@ -27,8 +27,12 @@ import org.halo.fleet.sync.AgentListState
 import org.halo.fleet.ui.agents.LocalClock
 import org.halo.fleet.ui.agents.Section
 import org.halo.fleet.ui.back.BackPreviewHandler
+import org.halo.fleet.ui.back.ViewBackHandler
+import org.halo.fleet.ui.back.ViewBackState
 import org.halo.fleet.ui.back.backPreview
 import org.halo.fleet.ui.back.rememberBackPreviewState
+import org.halo.fleet.ui.back.rememberViewBackState
+import org.halo.fleet.ui.back.viewBack
 import org.halo.fleet.ui.theme.FleetTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -43,7 +47,8 @@ import org.robolectric.annotation.Config
 
 /**
  * Going back with the gesture, which lifts the screen it would close off
- * what it reveals, toward the side away from the edge it started at.
+ * what it reveals, toward the side away from the edge it started at, and
+ * only dims a view that back switches in place.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w411dp-h891dp-xxhdpi")
@@ -195,7 +200,7 @@ class PredictiveBackTest {
         assertEquals(listOf<Destination>(Destination.AgentList), backStack.toList())
     }
 
-    /** A surface that back closes in place, such as Trace returning to chat. */
+    /** A surface that back closes in place, such as the detail pane beside the list. */
     @Composable
     private fun Closable(onBack: () -> Unit) {
         val state = rememberBackPreviewState(replaces = true)
@@ -243,6 +248,59 @@ class PredictiveBackTest {
         compose.mainClock.autoAdvance = false
         compose.runOnIdle { back.onBackPressed() }
         assertTrue(closed)
+    }
+
+    private lateinit var view: ViewBackState
+
+    /** A view that back switches in place, such as Trace returning to chat. */
+    @Composable
+    private fun SwitchedView(onBack: () -> Unit) {
+        view = rememberViewBackState()
+        ViewBackHandler(view, onBack = onBack)
+        Box(Modifier.fillMaxSize().viewBack(view).testTag(SCREEN))
+    }
+
+    @Test
+    fun `a gesture between views dims the view in place, and cancelling brightens it`() {
+        var switched = false
+        show { SwitchedView { switched = true } }
+        val rest = bounds()
+
+        swipe(BackEventCompat.EDGE_LEFT, progress = 0.5f)
+        assertEquals("no shrink or shift", rest, bounds())
+        assertTrue("dims, ${view.alpha}", view.alpha in 0.6f..0.95f)
+        compose.runOnIdle { back.dispatchOnBackProgressed(BackEventCompat(0f, 800f, 1f, BackEventCompat.EDGE_LEFT)) }
+        compose.waitForIdle()
+        assertEquals(0.6f, view.alpha, 0.001f)
+
+        compose.runOnIdle { back.dispatchOnBackCancelled() }
+        compose.waitForIdle()
+        assertEquals(1f, view.alpha)
+        assertFalse(switched)
+    }
+
+    @Test
+    fun `a committed gesture between views switches at once, leaving the next view undimmed`() {
+        var switched = false
+        show { SwitchedView { switched = true } }
+        compose.mainClock.autoAdvance = false
+        swipe(BackEventCompat.EDGE_RIGHT, progress = 1f)
+        assertTrue(view.alpha < 1f)
+
+        compose.runOnIdle { back.onBackPressed() }
+        assertTrue(switched)
+        assertEquals(1f, view.alpha)
+    }
+
+    @Test
+    fun `with animations removed a gesture between views leaves the view as it is`() {
+        animations(0f)
+        var switched = false
+        show { SwitchedView { switched = true } }
+        swipe(BackEventCompat.EDGE_LEFT, progress = 0.8f)
+        assertEquals(1f, view.alpha)
+        compose.runOnIdle { back.onBackPressed() }
+        assertTrue(switched)
     }
 }
 
