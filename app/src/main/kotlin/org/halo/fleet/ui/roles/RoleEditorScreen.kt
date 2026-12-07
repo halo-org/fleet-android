@@ -106,6 +106,8 @@ fun RoleEditorScreen(
     modifier: Modifier = Modifier,
     /** The role being edited, for saying when it is missing. */
     name: String = "",
+    /** The role's title as the role list gave it, shown until the role itself loads. */
+    knownTitle: String? = null,
 ) {
     val editing = (state as? PageLoad.Loaded)?.value
     val edit = editing?.edit
@@ -117,6 +119,7 @@ fun RoleEditorScreen(
     val title = when {
         isNew -> stringResource(R.string.new_role)
         editing?.title != null -> stringResource(R.string.edit_role_named, editing.title)
+        knownTitle != null -> stringResource(R.string.edit_role_named, knownTitle)
         else -> stringResource(R.string.edit_role)
     }
     // Keyboard focus that a field loses as the form locks, as while saving, goes to Save, or to Load current version during a conflict.

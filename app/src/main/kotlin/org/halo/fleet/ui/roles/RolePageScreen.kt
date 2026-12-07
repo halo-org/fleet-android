@@ -80,10 +80,12 @@ fun RolePageScreen(
     onRetry: () -> Unit,
     onNewRole: () -> Unit,
     modifier: Modifier = Modifier,
+    /** The role's title as the role list gave it, shown until the role itself loads, so the title does not change. */
+    knownTitle: String? = null,
 ) {
     val page = (state as? PageLoad.Loaded)?.value
     RoleScaffold(
-        title = page?.title ?: name,
+        title = page?.title ?: knownTitle ?: if (state is PageLoad.Loading) "" else name,
         subtitle = name,
         onBack = onBack,
         modifier = modifier,

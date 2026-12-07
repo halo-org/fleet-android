@@ -2,6 +2,7 @@ package org.halo.fleet.ui.roles
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -46,8 +47,10 @@ fun RoleDestination(
         is Destination.Role -> {
             val model = viewModel { RolePageModel(destination.name, signedIn.pages, signedIn::read) }
             LaunchedEffect(Unit) { model.load() }
+            val titles by signedIn.roles.titles.collectAsStateWithLifecycle()
             RolePageScreen(
                 name = destination.name,
+                knownTitle = titles[destination.name],
                 state = model.state,
                 open = model.open,
                 lookups = model.lookups,
@@ -78,9 +81,11 @@ fun RoleDestination(
                     EditorExit.Discarded -> backStack.removeLastOrNull()
                 }
             }
+            val titles by signedIn.roles.titles.collectAsStateWithLifecycle()
             RoleEditorScreen(
                 isNew = destination.name == null,
                 name = destination.name.orEmpty(),
+                knownTitle = destination.name?.let { titles[it] },
                 state = model.state,
                 actions = RoleEditorActions(
                     onEdit = model::edit,
