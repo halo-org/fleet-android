@@ -177,15 +177,12 @@
         <item quantity="other">%1$d attachments</item>
     </plurals>
 
-    <string name="view_trace">Trace</string>
-    <string name="view_trace_with">Trace · %1$s</string>
     <string name="action_show_trace">Show trace</string>
     <string name="action_show_chat">Show chat</string>
     <string name="showing_trace">Showing trace</string>
     <string name="showing_chat">Showing chat</string>
     <string name="back_to_parent">Back to %1$s’s trace</string>
     <string name="parent_fallback_title">Parent agent · %1$s</string>
-    <string name="subagent_of">Subagent of %1$s</string>
 
     <string name="trace_reasoning">Reasoning</string>
     <string name="trace_tool_call">Tool call</string>
@@ -320,7 +317,6 @@
     <string name="agent_actions">Agent actions</string>
     <string name="change_status">Change status</string>
     <string name="inbox_until">Until %1$s</string>
-    <string name="inbox_status_until">%1$s until %2$s</string>
     <string name="inbox_status_pinned">%1$s, pinned</string>
     <string name="action_rename">Rename…</string>
     <string name="action_pin">Pin</string>

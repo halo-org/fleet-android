@@ -100,20 +100,6 @@ enum class MenuAction {
 }
 
 /**
- * The agent's state for the line under its title, where the screen does not
- * already make it plain: when a snoozed agent wakes, or that it is settled.
- * Null for a ready or working agent, or while its place in the list is
- * unknown.
- */
-@Composable
-fun statusLineText(menu: StatusMenu): String? = when (menu.inbox) {
-    Inbox.SNOOZED -> menu.until?.let { stringResource(R.string.inbox_status_until, stringResource(R.string.section_snoozed), snoozeTime(it)) }
-        ?: stringResource(R.string.section_snoozed)
-    Inbox.SETTLED -> stringResource(R.string.section_settled)
-    else -> null
-}
-
-/**
  * The top app bar's way into the agent's actions: a menu anchored to the
  * button. [enabled] is false while an inbox or pin write runs. Choosing an
  * item closes the menu before acting, and closing it in any way returns

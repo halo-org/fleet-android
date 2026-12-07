@@ -69,11 +69,11 @@ class LabelsTest {
     }
 
     @Test
-    fun `a snoozed agent's title has when it wakes under it, and no pin`() {
+    fun `a snoozed agent's title stands alone, its state heard with it, and no pin`() {
         showAgent(Inbox.SNOOZED, until = SampleAgents.clock.millis() + 24 * 60 * 60_000L)
 
-        compose.onNodeWithText("Snoozed until ", substring = true).assertExists()
-        compose.onNode(hasText("Draft the notes") and SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription)).assertExists()
+        compose.onNodeWithText("Snoozed until ", substring = true).assertDoesNotExist()
+        compose.onNode(hasText("Draft the notes") and SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Snoozed")).assertExists()
         compose.onNode(hasText("pinned", substring = true, ignoreCase = true)).assertDoesNotExist()
     }
 

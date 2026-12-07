@@ -8,11 +8,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
@@ -20,13 +18,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import org.halo.fleet.ui.agents.BackToAgentsButton
 import org.halo.fleet.ui.connection.ConnectionPill
 import org.halo.fleet.ui.connection.ConnectionPillState
@@ -53,7 +49,6 @@ fun DetailScreen(
     modifier: Modifier = Modifier,
     /** The state screen readers hear with the title, where no line under it shows the state. */
     titleState: String? = null,
-    subtitle: (@Composable () -> Unit)? = null,
     navigationIcon: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
     content: @Composable () -> Unit = {},
@@ -92,21 +87,7 @@ fun DetailScreen(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (subtitle == null) {
-                TopAppBar(title = heading, modifier = barModifier, navigationIcon = navigation, actions = actions)
-            } else {
-                // Large text needs a taller bar for the title and the line under it.
-                val typography = MaterialTheme.typography
-                val lines = with(LocalDensity.current) { typography.titleLarge.lineHeight.toDp() + typography.labelMedium.lineHeight.toDp() }
-                TopAppBar(
-                    title = heading,
-                    subtitle = subtitle,
-                    modifier = barModifier,
-                    navigationIcon = navigation,
-                    actions = actions,
-                    expandedHeight = maxOf(TopAppBarDefaults.TopAppBarExpandedHeight, lines + BAR_PADDING),
-                )
-            }
+            TopAppBar(title = heading, modifier = barModifier, navigationIcon = navigation, actions = actions)
         },
     ) { padding ->
         Column(Modifier.padding(padding).consumeWindowInsets(padding)) {
@@ -116,4 +97,3 @@ fun DetailScreen(
     }
 }
 
-private val BAR_PADDING = 16.dp

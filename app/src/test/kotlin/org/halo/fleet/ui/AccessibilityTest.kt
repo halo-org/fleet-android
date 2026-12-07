@@ -160,7 +160,6 @@ class AccessibilityTest {
     fun `Trace and the list's sections say which is on, and rows say they open details and which is selected`() {
         show { Agents(ChatState(load = LoadState.Ready), SampleTrace.details()) }
 
-        compose.onNodeWithText("Trace").assertExists()
         // The list's navigation bar says which section shows, and gives the counts.
         val tab = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
         compose.onNode(hasText("Ready") and tab).assertIsSelected()

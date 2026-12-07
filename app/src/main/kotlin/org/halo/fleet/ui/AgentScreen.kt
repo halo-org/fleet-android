@@ -70,7 +70,6 @@ import org.halo.fleet.sync.roleTitle
 import org.halo.fleet.ui.actions.ActionDialogs
 import org.halo.fleet.ui.actions.MenuAction
 import org.halo.fleet.ui.actions.inboxLabel
-import org.halo.fleet.ui.actions.statusLineText
 import org.halo.fleet.ui.actions.StatusMenu
 import org.halo.fleet.ui.actions.StatusMenuButton
 import org.halo.fleet.ui.actions.perform
@@ -431,19 +430,10 @@ fun AgentScreenContent(
     }
     val title = metadata?.let { agentTitle(it, roleTitles.roleTitle(it.role)) }
         ?: stringResource(R.string.agent_fallback_title, agentId.takeLast(6))
-    val parentLine = parentTitle?.let { stringResource(R.string.subagent_of, it) }
     val inTrace = metadata != null && trace.showing
-    val traceLine = parentLine?.let { stringResource(R.string.view_trace_with, it) } ?: stringResource(R.string.view_trace)
-    val statusLine = menu?.let { statusLineText(it) }
-    val line = when {
-        inTrace -> traceLine
-        parentLine != null -> parentLine
-        else -> statusLine
-    }
-    val subtitle: (@Composable () -> Unit)? = line?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } }
-    // Ready and working show in the conversation itself, so only screen readers hear them, with the title.
-    val stateShown = statusLine != null && line == statusLine
-    val titleState = menu?.inbox?.takeUnless { stateShown }?.let { stringResource(inboxLabel(it)) }
+    // The bar shows the title alone: the menu has the agent's state and when a snooze ends, the content shows Trace and
+    // the back arrow names a subagent's parent. Screen readers hear the state with the title.
+    val titleState = menu?.inbox?.let { stringResource(inboxLabel(it)) }
     val shownMenu = when {
         metadata == null -> menu
         menu != null -> menu.copy(trace = trace.showing)
@@ -462,7 +452,6 @@ fun AgentScreenContent(
         onBack = chrome.onBack,
         onRetryConnection = chrome.onRetryConnection,
         titleState = titleState,
-        subtitle = subtitle,
         navigationIcon = if (inTrace && (parent != null || !chrome.listShowing)) {
             {
                 // The same as system back, which closes open details before Trace.

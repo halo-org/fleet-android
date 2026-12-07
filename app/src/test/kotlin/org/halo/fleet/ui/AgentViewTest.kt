@@ -67,17 +67,16 @@ class AgentViewTest {
     }
 
     @Test
-    fun `the agent's menu opens Trace, which the bar names and back leaves`() {
+    fun `the agent's menu opens Trace, with no line under the title, and back leaves`() {
         show(SampleAgents.READY)
 
         choose("Show trace")
         assertTrue(trace.showing)
-        compose.onNodeWithText("Trace").assertExists()
+        compose.onNodeWithText("Trace").assertDoesNotExist()
 
         compose.runOnIdle { back.onBackPressed() }
         compose.waitForIdle()
         assertFalse(trace.showing)
-        compose.onNodeWithText("Trace").assertDoesNotExist()
     }
 
     @Test
@@ -99,7 +98,6 @@ class AgentViewTest {
         compose.runOnIdle { back.onBackPressed() }
         compose.waitForIdle()
         assertFalse(trace.showing)
-        compose.onNodeWithText("Trace").assertDoesNotExist()
     }
 
     @Test
@@ -137,11 +135,11 @@ class AgentViewTest {
         val nested = ChatState(metadata = AgentDetails("31", role = "reviewer", parent = AgentParent("100000000000000000000000000000000077", "call_1")))
         val known = mutableStateMapOf<String, AgentMetadata>()
         show("31", nested, known)
-        compose.onNodeWithText("Subagent of Parent agent · 000077").assertExists()
+        compose.onNodeWithContentDescription("Back to Parent agent · 000077’s trace").assertExists()
 
         known["100000000000000000000000000000000077"] = AgentDetails("100000000000000000000000000000000077", title = "Check auth")
-        compose.onNodeWithText("Subagent of Check auth").assertExists()
         compose.onNodeWithContentDescription("Back to Check auth’s trace").assertExists()
+        compose.onNodeWithText("Subagent of", substring = true).assertDoesNotExist()
     }
 
     private companion object {
