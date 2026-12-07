@@ -5,6 +5,7 @@ import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -46,6 +47,8 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -88,8 +91,9 @@ import org.halo.fleet.ui.sheetCatchPoint
  * The sheet is a window over every screen, so it shows only while the
  * screen is [onTop]. Over a screen opened from it, or as back previews the
  * screen, it would cover the other screen and take the back gesture. The
- * row stays selected, so the sheet opens again on return. For the same
- * reason the pane handles back and takes focus only while on top.
+ * row stays selected, and the sheet comes back as it was left, without
+ * opening again. For the same reason the pane handles back and takes focus
+ * only while on top.
  */
 @Composable
 fun WithTraceDetails(
@@ -104,8 +108,12 @@ fun WithTraceDetails(
     onBeside: (Boolean) -> Unit = {},
     content: @Composable () -> Unit,
 ) {
-    // Only whether details are open is read here, so a streamed token recomposes the details alone.
-    val open by remember(trace) { derivedStateOf { trace.showing && trace.selected?.let(trace::row) != null } }
+    // Only which row's details are open is read here, so a streamed token recomposes the details alone.
+    val openRow by remember(trace) { derivedStateOf { trace.selected?.let(trace::row)?.identity?.takeIf { trace.showing } } }
+    val open = openRow != null
+    // The sheet's place, kept while it hides under another screen and dropped when its details close.
+    val sheetPlaces = rememberSaveableStateHolder()
+    var placedSheet by rememberSaveable { mutableStateOf<String?>(null) }
     BoxWithConstraints(modifier.fillMaxSize()) {
         val beside = listMakesRoom || maxWidth >= TraceBesideDetails
         val paneWidth = (maxWidth * PANE_SHARE).coerceIn(MIN_PANE, MAX_PANE)
@@ -145,8 +153,15 @@ fun WithTraceDetails(
                 }
             }
         }
-        if (open && !beside && onTop) {
-            trace.selected?.let { key -> DetailsSheet(trace, key, images, roleTitles, onOpenAgent, onClose) }
+        val sheetRow = openRow.takeIf { !beside }
+        if (sheetRow != placedSheet) {
+            placedSheet?.let(sheetPlaces::removeState)
+            placedSheet = sheetRow
+        }
+        if (sheetRow != null && onTop) {
+            sheetPlaces.SaveableStateProvider(sheetRow) {
+                trace.selected?.let { key -> DetailsSheet(trace, key, images, roleTitles, onOpenAgent, onClose) }
+            }
         }
         if (inPane && onTop) {
             val currentBeside by rememberUpdatedState(onBeside)
@@ -196,7 +211,7 @@ private fun DetailsPane(
                     Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.trace_close_details))
                 }
             }
-            DetailsBody(row, images, roleTitles, onOpenAgent)
+            DetailsBody(row, key(row.identity) { rememberScrollState() }, images, roleTitles, onOpenAgent)
         }
     }
 }
@@ -214,9 +229,11 @@ private fun DetailsSheet(
 ) {
     val row = trace.row(key) ?: return
     val title = detailsTitle(row)
+    // Outside the sheet's window, whose content saves its state apart, so the details keep their place while the sheet hides.
+    val scroll = rememberScrollState()
     ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(), modifier = Modifier.semantics { paneTitle = title }) {
         DetailsTitle(row, title, Modifier.fillMaxWidth().padding(horizontal = 16.dp))
-        DetailsBody(row, images, roleTitles, onOpenAgent)
+        DetailsBody(row, scroll, images, roleTitles, onOpenAgent)
     }
 }
 
@@ -247,19 +264,17 @@ private fun DetailsTitle(row: TraceRow, title: String, modifier: Modifier = Modi
 }
 
 /**
- * The row's details, scrolling on their own: the agents a call created,
- * its sections and **Raw events**. Another row starts at the top, and a
- * preview row that commits keeps its place.
+ * The row's details, scrolling on their own with [scroll]: the agents a
+ * call created, its sections and **Raw events**. Its caller gives another
+ * row a fresh [scroll], so it starts at the top, and keeps a preview row's
+ * when it commits.
  */
 @Composable
-private fun DetailsBody(row: TraceRow, images: BlobImages, roleTitles: Map<String, String>, onOpenAgent: (String) -> Unit) {
+private fun DetailsBody(row: TraceRow, scroll: ScrollState, images: BlobImages, roleTitles: Map<String, String>, onOpenAgent: (String) -> Unit) {
     var viewing by remember { mutableStateOf<String?>(null) }
     var raw by remember { mutableStateOf<TraceRow?>(null) }
-    key(row.identity) {
-        val scroll = rememberScrollState()
-        Column(Modifier.fillMaxWidth().sheetCatchPoint(scroll).verticalScroll(scroll)) {
-            RowDetails(row, images, roleTitles, onOpenAgent, { viewing = it }, { raw = it })
-        }
+    Column(Modifier.fillMaxWidth().sheetCatchPoint(scroll).verticalScroll(scroll)) {
+        RowDetails(row, images, roleTitles, onOpenAgent, { viewing = it }, { raw = it })
     }
     viewing?.let { ImageViewer(it, images, onClose = { viewing = null }) }
     raw?.let { shown -> RawEventsDialog(shown.rawEvents(), onClose = { raw = null }) }
