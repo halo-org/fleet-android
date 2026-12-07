@@ -1,11 +1,13 @@
 package org.halo.fleet.ui.trace
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -29,11 +31,15 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.BottomSheet
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Scrim
+import androidx.compose.material3.SheetState
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -46,34 +52,43 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import org.halo.fleet.R
+import org.halo.fleet.sync.EventPayload
 import org.halo.fleet.ui.back.BackPreviewHandler
 import org.halo.fleet.ui.back.backPreview
 import org.halo.fleet.ui.back.rememberBackPreviewState
-import org.halo.fleet.sync.EventPayload
 import org.halo.fleet.ui.conversation.BlobImage
 import org.halo.fleet.ui.conversation.BlobImages
 import org.halo.fleet.ui.conversation.CopyButton
@@ -85,15 +100,15 @@ import org.halo.fleet.ui.sheetCatchPoint
  * An agent's screen, [content], with the details of its selected Trace row
  * while Trace shows: in a pane beside the screen where it is at least
  * 720 dp wide or the agent list will make room ([listMakesRoom]), and
- * otherwise in a bottom sheet. Back closes the pane before it reaches the
- * screen. [onBeside] hears whether the pane shows while the screen is on top.
+ * otherwise in a bottom sheet. Back closes the pane or the sheet before it
+ * reaches the screen. [onBeside] hears whether the pane shows while the
+ * screen is on top.
  *
- * The sheet is a window over every screen, so it shows only while the
- * screen is [onTop]. Over a screen opened from it, or as back previews the
- * screen, it would cover the other screen and take the back gesture. The
- * row stays selected, and the sheet comes back as it was left, without
- * opening again. For the same reason the pane handles back and takes focus
- * only while on top.
+ * The sheet is part of the screen rather than a window over every screen,
+ * so it leaves with the screen when another opens over it, shows under
+ * that screen as back previews the way back, and is there as it was left
+ * once back has gone. Back and focus reach the pane and the sheet only
+ * while the screen is [onTop].
  */
 @Composable
 fun WithTraceDetails(
@@ -118,6 +133,7 @@ fun WithTraceDetails(
         val beside = listMakesRoom || maxWidth >= TraceBesideDetails
         val paneWidth = (maxWidth * PANE_SHARE).coerceIn(MIN_PANE, MAX_PANE)
         val inPane = open && beside
+        val sheetRow = openRow.takeIf { !beside }
         // The pane keeps its row while it leaves.
         var paneRow by remember { mutableStateOf<String?>(null) }
         if (inPane) paneRow = trace.selected
@@ -126,7 +142,8 @@ fun WithTraceDetails(
             Box(
                 Modifier
                     .weight(1f)
-                    .then(if (inPane) Modifier.consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.End)) else Modifier),
+                    .then(if (inPane) Modifier.consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.End)) else Modifier)
+                    .behindSheet(sheetRow != null),
             ) { content() }
             AnimatedVisibility(
                 visible = inPane,
@@ -153,14 +170,13 @@ fun WithTraceDetails(
                 }
             }
         }
-        val sheetRow = openRow.takeIf { !beside }
         if (sheetRow != placedSheet) {
             placedSheet?.let(sheetPlaces::removeState)
             placedSheet = sheetRow
         }
-        if (sheetRow != null && onTop) {
+        if (sheetRow != null) {
             sheetPlaces.SaveableStateProvider(sheetRow) {
-                trace.selected?.let { key -> DetailsSheet(trace, key, images, roleTitles, onOpenAgent, onClose) }
+                trace.selected?.let { key -> DetailsSheet(trace, key, images, roleTitles, onOpenAgent, onClose, onTop) }
             }
         }
         if (inPane && onTop) {
@@ -216,7 +232,13 @@ private fun DetailsPane(
     }
 }
 
-/** The details of the row [key] in a sheet that starts partway up and drags to full height. */
+/**
+ * The details of the row [key] in a modal sheet over the screen, drawn in
+ * the screen's own layout: it starts partway up and drags to full height,
+ * and a scrim over the screen closes it. It opens once, and when its saved
+ * place comes back, as on returning from another screen, it shows there at
+ * once. Opening it from the keyboard moves focus into it.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DetailsSheet(
@@ -226,16 +248,79 @@ private fun DetailsSheet(
     roleTitles: Map<String, String>,
     onOpenAgent: (String) -> Unit,
     onClose: () -> Unit,
+    onTop: Boolean,
 ) {
     val row = trace.row(key) ?: return
     val title = detailsTitle(row)
-    // Outside the sheet's window, whose content saves its state apart, so the details keep their place while the sheet hides.
+    @Suppress("DEPRECATION") // Its sheet starts halfway up only when its details are taller than that, as ModalBottomSheet's.
+    val state = rememberModalBottomSheetState()
     val scroll = rememberScrollState()
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(), modifier = Modifier.semantics { paneTitle = title }) {
-        DetailsTitle(row, title, Modifier.fillMaxWidth().padding(horizontal = 16.dp))
-        DetailsBody(row, scroll, images, roleTitles, onOpenAgent)
+    val scope = rememberCoroutineScope()
+    val currentClose by rememberUpdatedState(onClose)
+    val dismiss: () -> Unit = {
+        scope.launch { state.hide() }.invokeOnCompletion { if (!state.isVisible) currentClose() }
+    }
+    LaunchedEffect(state) { if (state.targetValue == SheetValue.Hidden) state.show() }
+    val focus = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(row.identity, onTop) {
+        if (onTop) {
+            // As a sheet's window would, it takes focus from the composer, which hides the keyboard.
+            focusManager.clearFocus()
+            // Focus enters the sheet once it is laid out, as it would enter a window.
+            withFrameNanos {}
+            runCatching { focus.requestFocus() }
+        }
+    }
+    val scrimShows by remember(state) { derivedStateOf { state.targetValue != SheetValue.Hidden } }
+    val scrimAlpha by animateFloatAsState(if (scrimShows) 1f else 0f, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "scrim")
+    Box(Modifier.fillMaxSize().semantics { isTraversalGroup = true }) {
+        Scrim(stringResource(R.string.trace_close_sheet), onClick = dismiss, alpha = { scrimAlpha }, color = BottomSheetDefaults.ScrimColor)
+        BottomSheet(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .consumeWindowInsets(remember(state) { SheetTopInsets(state) })
+                .semantics { paneTitle = title }
+                .onKeyEvent { event ->
+                    val escape = event.type == KeyEventType.KeyDown && event.key == Key.Escape
+                    if (escape) dismiss()
+                    escape
+                }
+                .focusRequester(focus)
+                .focusGroup(),
+            state = state,
+            onDismissRequest = onClose,
+            backHandlerEnabled = onTop,
+            tonalElevation = 0.dp,
+            contentWindowInsets = { BottomSheetDefaults.modalWindowInsets },
+        ) {
+            DetailsTitle(row, title, Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+            DetailsBody(row, scroll, images, roleTitles, onOpenAgent)
+        }
     }
 }
+
+/** The screen's top insets that a sheet's [state] leaves below its top, so its details reach under the status bar only once it does. */
+@OptIn(ExperimentalMaterial3Api::class)
+private class SheetTopInsets(private val state: SheetState) : WindowInsets {
+    override fun getTop(density: Density): Int = runCatching { state.requireOffset() }.getOrDefault(0f).toInt().coerceAtLeast(0)
+
+    override fun getLeft(density: Density, layoutDirection: LayoutDirection): Int = 0
+
+    override fun getRight(density: Density, layoutDirection: LayoutDirection): Int = 0
+
+    override fun getBottom(density: Density): Int = 0
+
+    override fun equals(other: Any?): Boolean = other is SheetTopInsets && other.state === state
+
+    override fun hashCode(): Int = state.hashCode()
+}
+
+/** The screen under the open details sheet, if it is [behind] one: hidden from accessibility services, and closed to keyboard focus. */
+private fun Modifier.behindSheet(behind: Boolean): Modifier =
+    then(if (behind) Modifier.semantics { hideFromAccessibility() } else Modifier)
+        .focusProperties { if (behind) onEnter = { cancelFocusChange() } }
+        .focusGroup()
 
 /** What the details are titled: the row's name, or its kind. */
 @Composable

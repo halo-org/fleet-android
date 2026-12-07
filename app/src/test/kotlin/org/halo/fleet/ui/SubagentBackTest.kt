@@ -8,6 +8,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -16,16 +17,17 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
-import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.navigation3.runtime.NavBackStack
 import org.halo.fleet.api.ConnectionState
@@ -50,6 +52,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import kotlin.math.abs
 
 /** Going back from a subagent opened from its parent's Trace, with the real navigation. */
 @RunWith(RobolectricTestRunner::class)
@@ -155,7 +158,7 @@ class SubagentBackTest {
             back.dispatchOnBackProgressed(BackEventCompat(200f, 400f, 0.5f, BackEventCompat.EDGE_LEFT))
         }
         compose.waitForIdle()
-        // The parent's details sheet would be a window over the gesture, taking it.
+        // Nothing is a window over the gesture, which would take it.
         compose.onAllNodes(isRoot()).assertCountEquals(1)
         if (!commit) return
         compose.runOnIdle { back.onBackPressed() }
@@ -192,11 +195,11 @@ class SubagentBackTest {
         compose.waitForIdle()
         val open = Sheet.read(compose)
         assertTrue("The first open slides up", opening.top > open.top)
-        assertTrue("The first open fades the scrim in", opening.scrim < open.scrim)
+        assertTrue("The first open fades the scrim in", opening.brightness > open.brightness)
 
         val returned = leaveAndReturn()
         assertEquals(open.top, returned.top, 0.5f)
-        assertEquals(open.scrim, returned.scrim, 0.01f)
+        assertEquals(open.brightness, returned.brightness, 0.01f)
     }
 
     @Test
@@ -217,13 +220,43 @@ class SubagentBackTest {
         assertEquals(left.scroll, returned.scroll, 0.5f)
     }
 
-    /** Opens the subagent from the sheet and goes back, reading the sheet on the first frame it shows in. */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `a back gesture from a subagent shows the parent's details sheet under it, where it was left`() {
+        show(selected = "tool:call_auth")
+        val open = Sheet.read(compose)
+        openChild("Check auth", SampleTrace.AUTH)
+
+        swipeBack(commit = false)
+        assertEquals(Destination.Agent(SampleTrace.AUTH), backStack.last())
+        compose.onNodeWithContentDescription("Drag handle").assertIsDisplayed()
+        compose.onNodeWithText("Agents created").assertIsDisplayed()
+        // Set back with the parent's screen, rather than in place over everything.
+        val previewed = compose.onNodeWithContentDescription("Drag handle").fetchSemanticsNode().boundsInWindow
+        assertTrue(previewed.top != open.top)
+    }
+
+    /**
+     * Opens the subagent from the sheet and goes back with a gesture, then
+     * reads the sheet once back has played out. The sheet shows under the
+     * subagent from the gesture's start and never opens again on the way.
+     */
     private fun leaveAndReturn(): Sheet {
+        val left = Sheet.read(compose)
         openChild("Check auth", SampleTrace.AUTH)
         swipeBack(commit = false)
         compose.mainClock.autoAdvance = false
         compose.runOnIdle { back.onBackPressed() }
-        return firstSheetFrame().also { compose.mainClock.autoAdvance = true }
+        val height = compose.onRoot().fetchSemanticsNode().boundsInWindow.height
+        repeat(PLAY_OUT_FRAMES) {
+            compose.mainClock.advanceTimeByFrame()
+            val top = compose.onNodeWithContentDescription("Drag handle").fetchSemanticsNode().boundsInWindow.top
+            assertTrue("The sheet stays near where it was left, at $top", abs(top - left.top) < height * 0.1f)
+        }
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        assertParentShowing()
+        return Sheet.read(compose)
     }
 
     /** Advances frame by frame, with the main clock paused, until the sheet is laid out. */
@@ -235,14 +268,14 @@ class SubagentBackTest {
         return Sheet.read(compose)
     }
 
-    /** Where the details sheet's top is, how far its details scroll and how dark its scrim is at the top of the screen. */
-    private data class Sheet(val top: Float, val scroll: Float, val scrim: Float) {
+    /** Where the details sheet's top is, how far its details scroll and how bright the scrim leaves the top of the screen. */
+    private data class Sheet(val top: Float, val scroll: Float, val brightness: Float) {
         companion object {
             fun read(compose: AndroidComposeTestRule<*, *>): Sheet {
                 val top = compose.onNodeWithContentDescription("Drag handle").fetchSemanticsNode().boundsInWindow.top
                 val scroll = compose.onNode(details).fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
-                val pixels = compose.onNode(isDialog()).captureToImage().toPixelMap()
-                return Sheet(top, scroll, pixels[pixels.width / 2, 8].alpha)
+                val pixels = compose.onRoot().captureToImage().toPixelMap()
+                return Sheet(top, scroll, pixels[pixels.width / 2, 8].luminance())
             }
         }
     }
@@ -275,7 +308,11 @@ class SubagentBackTest {
 
 private const val PHONE = "w411dp-h891dp-xxhdpi"
 /** The details in their sheet. */
-private val details = hasScrollAction() and hasAnyAncestor(isDialog())
+private val details = hasScrollAction() and
+    hasAnyAncestor(SemanticsMatcher.keyIsDefined(SemanticsProperties.PaneTitle) and hasAnyDescendant(hasContentDescription("Drag handle")))
+
+/** Frames enough for back to play out. */
+private const val PLAY_OUT_FRAMES = 60
 
 /** Short enough for the details sheet to expand and its details to scroll. */
 private const val SHORT_PHONE = "w411dp-h480dp-xxhdpi"

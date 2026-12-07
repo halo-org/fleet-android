@@ -24,6 +24,7 @@ import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
@@ -37,8 +38,8 @@ import org.halo.fleet.sync.AgentSummary
 import org.halo.fleet.sync.Inbox
 import org.halo.fleet.sync.StallNotice
 import org.halo.fleet.sync.StallStatus
-import org.halo.fleet.ui.actions.StatusMenu
 import org.halo.fleet.ui.actions.MenuContent
+import org.halo.fleet.ui.actions.StatusMenu
 import org.halo.fleet.ui.agents.AgentListContent
 import org.halo.fleet.ui.agents.AgentListPane
 import org.halo.fleet.ui.agents.AgentRowModel
@@ -278,6 +279,35 @@ class FocusTest {
         compose.onNodeWithContentDescription("Close details").assertIsFocused()
 
         compose.onNode(isFocused()).performKeyInput { pressKey(Key.Escape) }
+        compose.waitForIdle()
+        assertEquals(null, trace.selected)
+        row.assertIsFocused()
+    }
+
+    @Test
+    fun `on a phone, opening a row's details moves focus into their sheet, and closing it gives focus back to the row`() {
+        val trace = TraceState()
+        trace.rows = traceRows(listOf(response("2", call("a", path("a.txt"), tool = "fetch"))), listOf(pending("a")))
+        trace.showing = true
+        show {
+            WithTraceDetails(
+                trace = trace,
+                images = BlobImages(fetch = { error("No images") }, decoding = Dispatchers.Unconfined),
+                roleTitles = emptyMap(),
+                onOpenAgent = {},
+                onClose = { trace.selected = null },
+            ) { Trace(trace) }
+        }
+        val row = compose.onNode(hasContentDescription("Tool call · fetch", substring = true) and hasClickAction())
+        row.focus()
+
+        row.performKeyInput { pressKey(Key.Enter) }
+        compose.waitForIdle()
+        assertEquals("tool:a", trace.selected)
+        row.assertIsNotFocused()
+
+        // Escape reaches the sheet only from within it.
+        compose.onRoot().performKeyInput { pressKey(Key.Escape) }
         compose.waitForIdle()
         assertEquals(null, trace.selected)
         row.assertIsFocused()

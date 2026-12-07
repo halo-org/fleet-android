@@ -13,7 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.navigation3.runtime.NavBackStack
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
@@ -29,11 +29,15 @@ import org.halo.fleet.ui.agents.Section
 import org.halo.fleet.ui.back.BackPreview
 import org.halo.fleet.ui.back.backPreview
 import org.halo.fleet.ui.back.backReveal
+import org.halo.fleet.ui.conversation.ChatState
 import org.halo.fleet.ui.conversation.ConversationBody
+import org.halo.fleet.ui.conversation.LoadState
 import org.halo.fleet.ui.newagent.SampleNewAgent
 import org.halo.fleet.ui.theme.FleetTheme
 import org.halo.fleet.ui.theme.fleetColorScheme
+import org.halo.fleet.ui.trace.TraceList
 import org.halo.fleet.ui.trace.TraceState
+import org.halo.fleet.ui.trace.WithTraceDetails
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -46,7 +50,8 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * Halfway through a back gesture: the agent lifted off the list on a phone,
  * from either edge, with the list set back under it, and on a tablet the
- * agent's pane alone lifted off the new-agent page beside the list.
+ * agent's pane alone lifted off the new-agent page beside the list, and a
+ * subagent lifted off its parent, whose details sheet shows under it.
  *
  * On a phone the agent and the list are drawn as the navigation draws a
  * leaving and a revealed screen, from the first frame. A live gesture moves it as [PredictiveBackTest]
@@ -86,6 +91,86 @@ class PredictiveBackScreenshotTest {
         compose.runOnIdle { back.dispatchOnBackProgressed(BackEventCompat(0f, 1100f, 0.5f, BackEventCompat.EDGE_LEFT)) }
         compose.waitForIdle()
         compose.onRoot().captureRoboImage("src/test/screenshots/predictive_back_pane_tablet_light.png")
+    }
+
+    /**
+     * A subagent opened from its parent's Trace details, halfway through a
+     * gesture back: the parent shows set back under it with its details
+     * sheet still open, as part of its screen.
+     */
+    @Test
+    @Config(qualifiers = RobolectricDeviceQualifiers.Pixel7)
+    fun fromSubagentOverDetailsSheet() {
+        val preview = BackPreview(0.5f, BackEventCompat.EDGE_LEFT, dragY = 200f)
+        val parent = Destination.Agent(SampleAgents.READY)
+        show {
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+                Box(Modifier.fillMaxSize().backReveal { preview }) { AgentWithTrace(listOf(Destination.AgentList, parent)) }
+                Box(Modifier.fillMaxSize().backPreview(scrim = true) { preview }) {
+                    AgentWithTrace(listOf(Destination.AgentList, parent, Destination.Agent(SampleTrace.AUTH)))
+                }
+            }
+        }
+        compose.onRoot().captureRoboImage("src/test/screenshots/predictive_back_subagent_sheet_phone_light.png")
+    }
+
+    /** The agent last in [stack], with Trace showing and, for the parent, the details of the call that created the subagent. */
+    @Composable
+    private fun AgentWithTrace(stack: List<Destination>) {
+        val list = AgentListState(
+            AgentList().apply { page(SampleAgents.all + SampleTrace.children) }.snapshot,
+            complete = true,
+            status = SubscriptionStatus.Live,
+        )
+        val backStack = remember { NavBackStack(*stack.toTypedArray()) }
+        AgentNavigation(
+            backStack = backStack,
+            list = list,
+            roleTitles = SampleAgents.roleTitles,
+            connection = ConnectionState(Connectivity.Stage.Live, null),
+            section = Section.Ready,
+            onChooseSection = {},
+            onLoadSettled = {},
+            onRetryConnection = {},
+            agentScreen = { agent, chrome ->
+                val trace = remember { if (agent.id == SampleAgents.READY) SampleTrace.subagents() else TraceState().apply { showing = true } }
+                val chat = remember { ChatState(load = LoadState.Ready) }
+                WithTraceDetails(
+                    trace = trace,
+                    images = SampleConversation.images,
+                    roleTitles = SampleAgents.roleTitles,
+                    onOpenAgent = {},
+                    onClose = {},
+                    onTop = chrome.onTop,
+                ) {
+                    AgentScreenContent(chat, trace, agent.id, list.agents, SampleAgents.roleTitles, chrome, onShowTrace = {}) {
+                        ConversationBody(
+                            chat = chat,
+                            images = SampleConversation.images,
+                            connectionDown = false,
+                            onRetry = {},
+                            onLoadOlder = {},
+                            onLeave = {},
+                            trace = {
+                                TraceList(
+                                    trace = trace,
+                                    older = chat.older,
+                                    latestRequests = { 0 },
+                                    roleTitles = SampleAgents.roleTitles,
+                                    onSelectRow = {},
+                                    onOpenAgent = {},
+                                    onShowCall = {},
+                                    onRevealed = {},
+                                    onRetryChildren = {},
+                                    onLoadOlder = {},
+                                    onLeave = {},
+                                )
+                            },
+                        )
+                    }
+                }
+            },
+        )
     }
 
     /** The agent over the list, halfway through a gesture from [edge] with the finger a little lower than it started. */
