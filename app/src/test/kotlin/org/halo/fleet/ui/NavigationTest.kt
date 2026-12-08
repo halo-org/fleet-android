@@ -147,4 +147,30 @@ class NavigationTest {
         assertFalse(below.closeRemoved(listOf("1")) { false })
         assertEquals(listOf(Destination.AgentList, Destination.Settings), below.toList())
     }
+
+    @Test
+    fun `a deleted agent's list of subagents closes with it`() {
+        val stack = stack(Destination.Agent("1"), Destination.Subagents("1"))
+        assertTrue(stack.closeRemoved(listOf("1")) { false })
+        assertEquals(listOf(Destination.AgentList), stack.toList())
+
+        val nested = stack(Destination.Agent("1"), Destination.Subagents("1"), Destination.Agent("2"), Destination.Subagents("2"))
+        assertTrue(nested.closeRemoved(listOf("2")) { false })
+        assertEquals(listOf(Destination.AgentList, Destination.Agent("1"), Destination.Subagents("1")), nested.toList())
+    }
+
+    @Test
+    fun `up from a subagent returns to its parent below, and from over its list of subagents to the parent at the call`() {
+        val overParent = stack(Destination.Agent("1"), Destination.Agent("2"))
+        overParent.openParent(Destination.Agent("1", "call"))
+        assertEquals(listOf(Destination.AgentList, Destination.Agent("1")), overParent.toList())
+
+        val overList = stack(Destination.Agent("1"), Destination.Subagents("1"), Destination.Agent("2"))
+        overList.openParent(Destination.Agent("1", "call"))
+        assertEquals(listOf(Destination.AgentList, Destination.Agent("1", "call")), overList.toList())
+
+        val alone = stack(Destination.Agent("2"))
+        alone.openParent(Destination.Agent("1", "call"))
+        assertEquals(listOf(Destination.AgentList, Destination.Agent("1", "call")), alone.toList())
+    }
 }

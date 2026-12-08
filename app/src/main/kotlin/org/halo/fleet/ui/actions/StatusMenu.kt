@@ -34,10 +34,12 @@ data class StatusMenu(
     val delete: Boolean,
     /** Whether the agent shows Trace, which the menu offers to switch, or null when it offers no view. */
     val trace: Boolean? = null,
+    /** Whether the menu offers **Subagents**, which it does once the agent is known to have one. */
+    val subagents: Boolean = false,
 ) {
     companion object {
-        /** A subagent's menu, which only switches between chat and Trace. */
-        fun viewOnly(trace: Boolean) = StatusMenu(
+        /** A subagent's menu, which only switches between chat and Trace and opens its own subagents. */
+        fun viewOnly(trace: Boolean, subagents: Boolean = false) = StatusMenu(
             inbox = null,
             until = null,
             pinned = false,
@@ -49,6 +51,7 @@ data class StatusMenu(
             stopBackground = false,
             delete = false,
             trace = trace,
+            subagents = subagents,
         )
     }
 }

@@ -27,3 +27,20 @@ and detailed only where you ask for detail.
   primary color, and no field outlines on summary screens.
 - **Problems lead to their place.** A row with a problem says it in the
   error color, and the editor it opens focuses the field at fault.
+
+# Long lists
+
+Some lists can hold thousands of things, such as an agent's subagents.
+
+- **Peer views are tabs.** Two views of the same list, such as live and
+  ended subagents, are fixed tabs under the top bar. Choosing one
+  crossfades the rows in place, and each keeps its own scroll position.
+- **Pages load on demand.** A list reads its newest page first and offers
+  **Load more** at its end, disabled while a page loads, as Settled does.
+  Nothing reads every page ahead, and nothing loads by itself as the
+  reader scrolls, so the end of the list stays still and reachable.
+  Only a view left with no rows, as its rows move to the other view,
+  reads its next page by itself rather than show **Load more** alone.
+- **Counts only where the server keeps them.** Without a count from Fleet,
+  labels and menu items show none rather than counting what happens to be
+  loaded.

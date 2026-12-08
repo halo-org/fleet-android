@@ -21,6 +21,7 @@ import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.AlignmentLine
 import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.Layout
@@ -113,12 +114,16 @@ fun AgentLinks(
     }
 }
 
+/**
+ * How a subagent's state reads, as Fleet Web's `childStatus` words it: the
+ * [state], when the subagent entered it where that shows, and a stall's
+ * [reason]. [alert] says that the state is a stall here or below.
+ */
+@Immutable
+class SubagentStatus(val state: String, val since: Long?, val reason: String?, val alert: Boolean)
+
 @Composable
-private fun AgentLink(agent: ChildSummary, roleTitles: Map<String, String>, onOpenAgent: (String) -> Unit, running: Boolean) {
-    val focus = LocalTraceFocus.current
-    val link = TraceTarget.Link(agent.id, running)
-    val name = agentTitle(agent, roleTitles.roleTitle(agent.role))
-    val roleName = linkRole(agent, roleTitles)
+fun subagentStatus(agent: ChildSummary): SubagentStatus {
     val linkStatus = agentLinkStatus(agent)
     val state = when (linkStatus) {
         is AgentLinkStatus.Waiting -> {
@@ -136,7 +141,6 @@ private fun AgentLink(agent: ChildSummary, roleTitles: Map<String, String>, onOp
     // The time is how long the agent has been in its state, not since it stalled.
     val timed = linkStatus is AgentLinkStatus.Interrupting || linkStatus is AgentLinkStatus.Working ||
         linkStatus is AgentLinkStatus.Idle || linkStatus is AgentLinkStatus.Ended
-    val status = if (timed && agent.since != 0L) stringResource(R.string.agent_status_since, state, relativeTimeText(agent.since)) else state
     val resources = LocalResources.current
     val stalled = agent.stalled
     val reason = when {
@@ -145,6 +149,35 @@ private fun AgentLink(agent: ChildSummary, roleTitles: Map<String, String>, onOp
         linkStatus is AgentLinkStatus.Stalled -> stallReason(resources, stalled)
         else -> null
     }
+    return SubagentStatus(
+        state = state,
+        since = agent.since.takeIf { timed && it != 0L },
+        reason = reason,
+        alert = linkStatus is AgentLinkStatus.Stalled || linkStatus is AgentLinkStatus.StalledBelow,
+    )
+}
+
+/** The color of an agent link's dot. */
+@Composable
+fun AgentDot.color(): Color {
+    val colors = MaterialTheme.colorScheme
+    return when (this) {
+        AgentDot.Stalled -> colors.error
+        AgentDot.Busy -> colors.tertiary
+        AgentDot.Pending -> colors.primary
+        AgentDot.Ended -> colors.outlineVariant
+    }
+}
+
+@Composable
+private fun AgentLink(agent: ChildSummary, roleTitles: Map<String, String>, onOpenAgent: (String) -> Unit, running: Boolean) {
+    val focus = LocalTraceFocus.current
+    val link = TraceTarget.Link(agent.id, running)
+    val name = agentTitle(agent, roleTitles.roleTitle(agent.role))
+    val roleName = linkRole(agent, roleTitles)
+    val linkStatus = subagentStatus(agent)
+    val status = linkStatus.since?.let { stringResource(R.string.agent_status_since, linkStatus.state, relativeTimeText(it)) } ?: linkStatus.state
+    val reason = linkStatus.reason
     val open = stringResource(R.string.open_agent, name)
     val description = listOfNotNull(name, roleName, status, reason).joinToString(" · ")
     Row(
@@ -182,7 +215,7 @@ private fun AgentLink(agent: ChildSummary, roleTitles: Map<String, String>, onOp
             Text(
                 status,
                 style = MaterialTheme.typography.labelMedium,
-                color = if (linkStatus is AgentLinkStatus.Stalled || linkStatus is AgentLinkStatus.StalledBelow) {
+                color = if (linkStatus.alert) {
                     MaterialTheme.colorScheme.error
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
@@ -205,14 +238,7 @@ private fun AgentLink(agent: ChildSummary, roleTitles: Map<String, String>, onOp
 
 @Composable
 private fun Dot(dot: AgentDot) {
-    val colors = MaterialTheme.colorScheme
-    val color = when (dot) {
-        AgentDot.Stalled -> colors.error
-        AgentDot.Busy -> colors.tertiary
-        AgentDot.Pending -> colors.primary
-        AgentDot.Ended -> colors.outlineVariant
-    }
-    Box(Modifier.padding(horizontal = 2.dp).size(8.dp).background(color, CircleShape))
+    Box(Modifier.padding(horizontal = 2.dp).size(8.dp).background(dot.color(), CircleShape))
 }
 
 /**

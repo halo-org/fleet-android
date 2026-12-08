@@ -262,6 +262,14 @@
         <item quantity="other">Running %1$d tools…</item>
     </plurals>
     <string name="trace_subagents_failed">Could not load all subagents.</string>
+    <string name="subagents">Subagents</string>
+    <string name="subagents_of">Subagents of %1$s</string>
+    <string name="subagents_live">Live</string>
+    <string name="subagents_ended">Ended</string>
+    <string name="subagents_none_live">No live subagents</string>
+    <string name="subagents_none_ended">No ended subagents</string>
+    <string name="subagents_failed">Could not load subagents.</string>
+    <string name="back_to_agent">Back to %1$s</string>
     <string name="trace_no_arguments">No arguments</string>
     <string name="trace_earlier_call_not_loaded">Earlier call not loaded</string>
     <string name="trace_show_call">Show call</string>

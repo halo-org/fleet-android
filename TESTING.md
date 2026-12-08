@@ -67,6 +67,20 @@ For each, swipe back slowly, cancel, then swipe again and complete. → The pred
 - [ ] On a tablet in landscape, tap a Trace row, then another. → The details open in a third pane beside Trace and the list; the second row replaces them. Swipe back. → The pane shrinks and moves away from your finger's edge, and the next back returns to chat. In portrait (or a narrower window), the list steps aside while the pane shows, and **Show agent list** closes the details.
 - [ ] Open a notification for an agent, then go back. → It returns to the list.
 
+## Subagents
+
+- [ ] Open an agent that has never delegated and its ⋮ menu. → No **Subagents**. Have it start a subagent while it stays open. → **Subagents** appears beside **Show trace** without reopening it.
+- [ ] Open **Subagents** from an agent's ⋮ menu, swipe back slowly, cancel, then complete. → The agent shows behind it, set back, and returns. On a tablet only the pane moves, beside the list.
+- [ ] With TalkBack, open **Subagents**. → “Subagents of <the agent’s title>” is spoken; **Live** and **Ended** read as tabs with the selected one said; each row reads its title, role, state and any stall reason as one item.
+- [ ] Open **Subagents** on a phone and a tablet, at the default and the largest font size. → The bar says “Subagents” alone; the rows look like the agent list's, a working subagent's dot pulsing. With TalkBack, rename the agent from Fleet Web and focus the back arrow. → It says “Back to” the new title.
+- [ ] Start an agent that runs a few subagents at once, open **Subagents** and watch Live. → Rows move between working and idle, and to Ended when their call finishes, sliding into place without the list jumping under your finger. Scrolled to the top, new ones appear at the top; scrolled down, the rows in view stay put.
+- [ ] On an agent with more than 100 live subagents, open **Subagents** and let every row Live shows end. → Live never shows **Load more** alone: it reads on by itself and shows the older live ones.
+- [ ] Scroll Live down past a **Load more**, open a subagent, rotate the phone, then go back. → Live shows the same rows, at the same place, with the same pages loaded. Do the same after Fleet is killed in the background (Developer options → Don't keep activities, or `adb shell am kill org.halo.fleet`). → It reads the pages again and lands at the same place.
+- [ ] On a subagent that has subagents of its own, open ⋮. → **Subagents** is there too, and opens its own list.
+- [ ] Turn on airplane mode, tap **Load more**, then turn it off and tap **Retry**. → “Could not load subagents.” shows under the rows with **Retry**, and the rows stay.
+- [ ] With an agent with a few thousand subagents, tap **Load more** until thousands show, then fling up and down while some change state. → Scrolling stays smooth.
+- [ ] Delete the agent from Fleet Web while its **Subagents** shows. → The screen closes with “This agent was deleted.”
+
 ## Composer and keyboard (IME)
 
 - [ ] At the end of a long conversation, tap the composer. → The last message stays just above the keyboard as it rises, without a glide.

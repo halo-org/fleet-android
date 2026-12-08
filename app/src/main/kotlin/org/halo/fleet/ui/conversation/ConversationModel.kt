@@ -36,6 +36,8 @@ import org.halo.fleet.sync.AgentCollection
 import org.halo.fleet.sync.AgentDetails
 import org.halo.fleet.sync.AgentSummary
 import org.halo.fleet.sync.AgentUpdate
+import org.halo.fleet.sync.AgentsPage
+import org.halo.fleet.sync.CollectionChange
 import org.halo.fleet.sync.Conversation
 import org.halo.fleet.sync.ConversationState
 import org.halo.fleet.sync.Event
@@ -66,7 +68,8 @@ import kotlin.time.Duration.Companion.seconds
  * their revisions and its preview stream, with earlier history a page at a
  * time. [chat] and [trace] are what the screen draws. While Trace shows, the
  * agent's children are read into [agents], once for each rebuild of the
- * collection.
+ * collection. Whether the agent has any subagents at all is read once as it
+ * opens, and collection updates keep it current.
  *
  * The conversation and its revision belong to [cache], so an agent this
  * session already holds shows at once, as it was last drawn, and is not read
@@ -143,6 +146,10 @@ class ConversationModel(
     private var readingChildren: Job? = null
     private var findingCall: Job? = null
 
+    /** Whether a read has answered if the agent has subagents, since it opened or the stream last started afresh. */
+    private var subagentsRead = false
+    private var readingSubagents: Job? = null
+
     private val resume = Resume(agent)
     private var stallSearch: StallSearch? = null
 
@@ -167,6 +174,7 @@ class ConversationModel(
             trace.restore = ReadingPosition(end = false, key = "tool:$call", focusRow = true)
         }
         if (cached.loaded) showCached()
+        chat.hasSubagents = cached.hasSubagents
         viewModelScope.launch {
             retries.collect { if (started && revision == null && chat.load != LoadState.Deleted) reload() }
         }
@@ -175,6 +183,20 @@ class ConversationModel(
                 val revision = read.revision
                 if (read.agent.id == agent && this@ConversationModel.revision != null && revision != null) {
                     conversation.update(AgentUpdate(agent = read.agent), revision)
+                }
+            }
+        }
+        viewModelScope.launch {
+            agents.changes.collect { change ->
+                when (change) {
+                    is CollectionChange.Update ->
+                        if (change.update.agents.any { it.parent?.agent == agent }) foundSubagents()
+                    // Subagents created while the stream was down would go unseen, even by a read on its way now.
+                    is CollectionChange.Restart -> if (!chat.hasSubagents) {
+                        readingSubagents?.cancel()
+                        subagentsRead = false
+                        if (started) readSubagents()
+                    }
                 }
             }
         }
@@ -193,7 +215,31 @@ class ConversationModel(
         started = true
         if (running == null && chat.load != LoadState.Deleted) running = viewModelScope.launch { run() }
         if (trace.showing) loadChildren()
+        readSubagents()
         updateStall()
+    }
+
+    private fun foundSubagents() {
+        chat.hasSubagents = true
+        cached.hasSubagents = true
+    }
+
+    /** Reads whether the agent has a subagent, until a read has said so or it is known. */
+    private fun readSubagents() {
+        if (subagentsRead || chat.hasSubagents || readingSubagents?.isActive == true) return
+        if (chat.load == LoadState.Deleted || agents.isDeleted(agent)) return
+        readingSubagents = viewModelScope.launch {
+            try {
+                val response = read("/agents?parent=$agent&limit=1")
+                val page = withContext(decoding) { FleetJson.decodeFromJsonElement(AgentsPage.serializer(), response.data ?: JsonNull) }
+                if (page.agents.isNotEmpty()) foundSubagents()
+                subagentsRead = true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // The next start asks again.
+            }
+        }
     }
 
     /** Stops following Fleet. The chat keeps what it shows, apart from a response in progress. */
@@ -208,6 +254,7 @@ class ConversationModel(
         }
         if (readingChildren?.isActive == true) childrenRead = null
         readingChildren?.cancel()
+        readingSubagents?.cancel()
         findingCall?.cancel()
         stallSearch?.job?.cancel()
         stallSearch = null
@@ -520,12 +567,14 @@ class ConversationModel(
         tracing = viewModelScope.launch {
             combine(log.state, log.previewState, children) { state, preview, agents -> Triple(state, preview, agents) }
                 .conflate()
-                .map { (state, preview, agents) -> traceRenderer.render(state, preview, agents) }
+                .map { (state, preview, agents) -> traceRenderer.render(state, preview, agents) to agents.isNotEmpty() }
                 .flowOn(decoding)
                 .conflate()
-                .collect { rendered ->
+                .collect { (rendered, children) ->
                     if (log === conversation) cached.trace = rendered
                     trace.update(rendered)
+                    // Subagents read for Trace show that there are some.
+                    if (children && !chat.hasSubagents) foundSubagents()
                 }
         }
     }

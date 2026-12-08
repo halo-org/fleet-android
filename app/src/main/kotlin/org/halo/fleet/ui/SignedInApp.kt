@@ -81,6 +81,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import org.halo.fleet.AppContainer
 import org.halo.fleet.ui.settings.SettingsRoute
 import org.halo.fleet.ui.skills.SkillDestination
+import org.halo.fleet.ui.subagents.SubagentsScreen
 import org.halo.fleet.ui.trace.TraceBesideDetails
 import kotlinx.serialization.json.JsonObject
 
@@ -227,6 +228,9 @@ fun SignedInApp(signedIn: SignedInSession, container: AppContainer) {
         agentScreen = { agent, chrome ->
             AgentScreen(signedIn, agent, list.agents, roleTitles, chrome)
         },
+        subagentsScreen = { destination, chrome ->
+            SubagentsScreen(signedIn, destination.parent, list.agents, roleTitles, chrome)
+        },
         roleScreen = { destination -> RoleDestination(destination, signedIn, newAgent, backStack) },
         providerScreen = { destination -> ProviderDestination(destination, signedIn.providers, signedIn.signIns, backStack) },
         skillScreen = { destination -> SkillDestination(destination, signedIn.skills, signedIn.pages, backStack) },
@@ -305,6 +309,7 @@ fun AgentNavigation(
     onLoadSettled: () -> Unit,
     onRetryConnection: () -> Unit,
     agentScreen: @Composable (agent: Destination.Agent, chrome: DetailChrome) -> Unit,
+    subagentsScreen: @Composable (destination: Destination.Subagents, chrome: DetailChrome) -> Unit = { _, _ -> },
     newAgent: @Composable () -> Unit = {},
     /** Focuses the composer of the new-agent page beside the list. */
     onFocusNewAgent: () -> Unit = {},
@@ -342,8 +347,9 @@ fun AgentNavigation(
     val pill = connectionPill(connection, listLive = list.status == SubscriptionStatus.Live)
     val live = connection.stage == Connectivity.Stage.Live
     val connectionDown = connection.stage == Connectivity.Stage.Lost || connection.stage == Connectivity.Stage.Offline
-    // Subagents open over their parents, so the list marks the agent at the bottom of that stack.
-    val openAgent = (backStack.lastOrNull() as? Destination.Agent)?.let { backStack.firstNotNullOfOrNull { it as? Destination.Agent }?.id }
+    // Subagents and their lists open over their parents, so the list marks the agent at the bottom of that stack.
+    val openAgent = backStack.lastOrNull()?.takeIf { it is Destination.Agent || it is Destination.Subagents }
+        ?.let { backStack.firstNotNullOfOrNull { it as? Destination.Agent }?.id }
     val newAgentScreen: @Composable () -> Unit = {
         DetailScreen(
             title = stringResource(R.string.new_agent),
@@ -425,23 +431,31 @@ fun AgentNavigation(
                             onBack = { backStack.removeLastOrNull() },
                             onRetryConnection = onRetryConnection,
                             onOpenSubagent = { id -> backStack.add(Destination.Agent(id)) },
+                            onOpenSubagents = { id -> backStack.add(Destination.Subagents(id)) },
                             onOpenRole = { backStack.add(Destination.Role(it)) },
                             listMakesRoom = listMakesRoom && LocalListDetailSceneScope.current != null,
                             onDetailsBeside = { details, open ->
                                 if (open) besideDetails = details else if (besideDetails === details) besideDetails = null
                             },
-                            onOpenParent = { parent ->
-                                // Back to the parent where it is below, which keeps its selected row and place.
-                                val below = backStack.getOrNull(backStack.lastIndex - 1)
-                                if (below is Destination.Agent && below.id == parent.id) {
-                                    backStack.removeLastOrNull()
-                                } else {
-                                    backStack[backStack.lastIndex] = parent
-                                }
-                            },
+                            onOpenParent = backStack::openParent,
                             onLeftInbox = { id -> backStack.leftInbox(id, list.agents, listShowing) },
                         )
                         pane(key) { agentScreen(key, chrome) }
+                    }
+                    // An agent's subagents open over it in the same pane, and each opens over the list of them.
+                    entry<Destination.Subagents>(metadata = DetailPaneMetadata) { key ->
+                        val chrome = DetailChrome(
+                            listShowing = LocalListDetailSceneScope.current != null && !hidden,
+                            onTop = LocalBackStackTop.current == key,
+                            stalled = content.stalled,
+                            connection = pill,
+                            live = live,
+                            connectionDown = connectionDown,
+                            onBack = { backStack.removeLastOrNull() },
+                            onRetryConnection = onRetryConnection,
+                            onOpenSubagent = { id -> backStack.add(Destination.Agent(id)) },
+                        )
+                        pane(key) { subagentsScreen(key, chrome) }
                     }
                     entry<Destination.NewAgent>(metadata = DetailPaneMetadata) { pane(it) { newAgentScreen() } }
                     // Role pages open over the page they were opened from, beside the list where it shows.
@@ -547,14 +561,45 @@ internal class ListPreferences(context: Context) {
 }
 
 /**
- * Closes the screens of [removed] agents, and says whether the one showing
- * was deleted by someone other than this client, which [requestedDeletion] tells.
+ * Closes the screens of [removed] agents, their subagent lists included, and
+ * says whether the one showing was deleted by someone other than this
+ * client, which [requestedDeletion] tells.
  */
 internal fun NavBackStack<Destination>.closeRemoved(removed: Collection<String>, requestedDeletion: (String) -> Boolean): Boolean {
-    val shown = (lastOrNull() as? Destination.Agent)?.id
-    removeAll { it is Destination.Agent && it.id in removed }
+    val shown = lastOrNull()?.agent
+    removeAll { it.agent in removed }
     return shown != null && shown in removed && !requestedDeletion(shown)
 }
+
+/**
+ * Goes up from a subagent to its [parent], at the call that created it:
+ * back to the parent's screen where it is directly below, from whose Trace
+ * the subagent opened, which keeps its selected row and place. Under the
+ * parent's list of subagents, which its menu opened from chat or Trace, the
+ * list closes and the parent shows the call. Otherwise the parent opens at
+ * the call in the subagent's place.
+ */
+internal fun NavBackStack<Destination>.openParent(parent: Destination.Agent) {
+    val below = getOrNull(lastIndex - 1)
+    val underList = getOrNull(lastIndex - 2)
+    when {
+        below is Destination.Agent && below.id == parent.id -> removeLastOrNull()
+        below == Destination.Subagents(parent.id) && underList is Destination.Agent && underList.id == parent.id -> {
+            removeAt(lastIndex)
+            removeAt(lastIndex)
+            this[lastIndex] = parent
+        }
+        else -> this[lastIndex] = parent
+    }
+}
+
+/** The agent a screen belongs to, if any. */
+private val Destination.agent: String?
+    get() = when (this) {
+        is Destination.Agent -> id
+        is Destination.Subagents -> parent
+        else -> null
+    }
 
 /**
  * Whether the new-agent page shows beside the list on a [twoPane] window,

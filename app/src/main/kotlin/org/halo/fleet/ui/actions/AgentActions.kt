@@ -376,7 +376,7 @@ fun AgentActions.perform(
         MenuAction.SnoozeChoose -> openSnooze(agent, fromList)
         MenuAction.StopBackground -> stopBackground()
         MenuAction.Delete -> confirmDelete(agent, fromList)
-        // The agent screen switches its own view.
-        MenuAction.ShowTrace, MenuAction.ShowChat -> Unit
+        // The agent screen switches its own view and opens its subagents.
+        MenuAction.ShowTrace, MenuAction.ShowChat, MenuAction.ShowSubagents -> Unit
     }
 }

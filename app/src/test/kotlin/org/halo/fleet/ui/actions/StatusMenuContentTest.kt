@@ -59,4 +59,19 @@ class StatusMenuContentTest {
         compose.onNodeWithText("Rename…").assertExists()
         compose.onNodeWithText("Snooze").assertDoesNotExist()
     }
+
+    @Test
+    fun `a subagent's menu offers its own subagents once it has some`() {
+        val chosen = mutableListOf<MenuAction>()
+        var menu by mutableStateOf(StatusMenu.viewOnly(trace = false))
+        compose.setContent { FleetTheme(lightColorScheme()) { MenuContent(menu, focusFirst = false, onClose = {}, onChoose = { chosen += it }) } }
+        compose.onNodeWithText("Show trace").assertExists()
+        compose.onNodeWithText("Subagents").assertDoesNotExist()
+
+        menu = StatusMenu.viewOnly(trace = false, subagents = true)
+        compose.onNodeWithText("Subagents").performClick()
+
+        assertEquals(listOf(MenuAction.ShowSubagents), chosen)
+        compose.onNodeWithText("Rename…").assertDoesNotExist()
+    }
 }

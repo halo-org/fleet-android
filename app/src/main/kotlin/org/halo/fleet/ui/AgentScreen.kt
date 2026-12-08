@@ -106,8 +106,10 @@ class DetailChrome(
     val connectionDown: Boolean,
     val onBack: () -> Unit,
     val onRetryConnection: () -> Unit,
-    /** Opens a subagent over the agent that created it. */
+    /** Opens a subagent over the agent that created it, or over the list of them. */
     val onOpenSubagent: (id: String) -> Unit = {},
+    /** Opens the list of an agent's subagents over it. */
+    val onOpenSubagents: (parent: String) -> Unit = {},
     /** Returns from a subagent to its parent, at the call that created it. */
     val onOpenParent: (Destination.Agent) -> Unit = {},
     /** Moves on from an agent that this client settled or snoozed, if it is still showing. */
@@ -402,8 +404,9 @@ private val MAX_COMPOSER_WIDTH = ReadingWidth + 24.dp
  * newer. Once the agent is known, its overflow menu switches between chat
  * and Trace, the line under the title says when Trace is showing or the
  * agent is snoozed or settled, and back returns from Trace to chat before it
- * leaves the agent. A subagent shows its parent and goes up to the call that
- * created it; its menu only switches the view. It has no composer, title
+ * leaves the agent. It opens the agent's subagents once it has any. A
+ * subagent shows its parent and goes up to the call that created it; its
+ * menu only switches the view and opens its own subagents. It has no composer, title
  * editor or inbox controls: show those only when [isSubagent] says no.
  */
 @Composable
@@ -438,8 +441,8 @@ fun AgentScreenContent(
     val titleState = menu?.inbox?.let { stringResource(inboxLabel(it)) }
     val shownMenu = when {
         metadata == null -> menu
-        menu != null -> menu.copy(trace = trace.showing)
-        parent != null -> StatusMenu.viewOnly(trace.showing)
+        menu != null -> menu.copy(trace = trace.showing, subagents = chat.hasSubagents)
+        parent != null -> StatusMenu.viewOnly(trace.showing, subagents = chat.hasSubagents)
         else -> null
     }
     val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
@@ -476,6 +479,7 @@ fun AgentScreenContent(
                     when (action) {
                         MenuAction.ShowTrace -> onShowTrace(true)
                         MenuAction.ShowChat -> onShowTrace(false)
+                        MenuAction.ShowSubagents -> chrome.onOpenSubagents(agentId)
                         else -> onMenuAction(action)
                     }
                 }

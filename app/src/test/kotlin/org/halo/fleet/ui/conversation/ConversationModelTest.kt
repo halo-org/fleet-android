@@ -50,6 +50,8 @@ class ConversationModelTest {
         var open = 0
 
         suspend fun read(path: String): ApiResponse {
+            // Whether the agent has subagents is TraceModelTest's concern, and none are here.
+            if (path.startsWith("/agents?parent=")) return ApiResponse(buildJsonObject { put("agents", JsonArray(emptyList())) }, "1")
             reads += path
             // Answers arrive later, as over a network.
             yield()

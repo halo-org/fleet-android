@@ -84,7 +84,7 @@ fun AgentRow(
     ) {
         val supporting = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
         // Large text wraps the title once rather than cutting most of it off.
-        val titleLines = if (LocalDensity.current.fontScale > LARGE_TEXT) 2 else 1
+        val titleLines = if (LocalDensity.current.fontScale > WRAPPED_TITLE_SCALE) 2 else 1
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(
                 row.title,
@@ -139,7 +139,12 @@ private fun StateDot(row: AgentRowModel) {
         row.inbox == Inbox.SETTLED -> colors.secondary
         else -> colors.primary
     }
-    val pulsing = row.inbox == Inbox.BUSY && !row.stalled
+    StatusDot(color, pulsing = row.inbox == Inbox.BUSY && !row.stalled)
+}
+
+/** A small dot in a state's [color], which pulses while an agent works. */
+@Composable
+fun StatusDot(color: Color, pulsing: Boolean) {
     val dot = Modifier.size(8.dp)
     if (pulsing) {
         // Animator duration scale 0, the system's remove-animations setting, holds it still.
@@ -163,4 +168,5 @@ private fun StateDot(row: AgentRowModel) {
 }
 
 private const val PULSE_MILLIS = 1600
-private const val LARGE_TEXT = 1.3f
+/** The font scale above which a row's title wraps once rather than being cut short. */
+internal const val WRAPPED_TITLE_SCALE = 1.3f

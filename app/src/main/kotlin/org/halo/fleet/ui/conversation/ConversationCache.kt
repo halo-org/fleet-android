@@ -55,6 +55,9 @@ class CachedConversation internal constructor(val agent: String) {
     /** Trace as last drawn. */
     internal var trace: RenderedTrace? = null
 
+    /** Whether the agent was found to have a subagent, which stays true, so that opening it again need not ask. */
+    internal var hasSubagents = false
+
     /** Open screens holding this conversation, which keep it cached. */
     internal var holders = 0
 

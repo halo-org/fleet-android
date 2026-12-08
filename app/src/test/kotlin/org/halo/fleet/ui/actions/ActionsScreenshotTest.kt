@@ -124,6 +124,10 @@ class ActionsScreenshotTest(private val appearance: Appearance) {
     @Test
     fun menuSettled() = captureMenu("status_menu_settled", SETTLED)
 
+    /** An agent with subagents, whose menu offers them beside Show trace. */
+    @Test
+    fun menuSubagents() = captureMenu("status_menu_subagents", SampleAgents.READY, subagents = true)
+
     @Test
     fun menuSnoozed() = captureMenu("status_menu_snoozed", SNOOZED)
 
@@ -219,6 +223,7 @@ class ActionsScreenshotTest(private val appearance: Appearance) {
         snooze: Boolean = false,
         only: Set<Appearance> = MENU_APPEARANCES,
         turning: Boolean = false,
+        subagents: Boolean = false,
     ) {
         assumeTrue(appearance in only)
         val open = {
@@ -229,7 +234,7 @@ class ActionsScreenshotTest(private val appearance: Appearance) {
                 compose.onNodeWithText("Snooze").performClick()
             }
         }
-        captureScreen(screen, before = open, turning = turning) { Agent(id, background = background) }
+        captureScreen(screen, before = open, turning = turning) { Agent(id, background = background, subagents = subagents) }
     }
 
     @Composable
@@ -243,9 +248,10 @@ class ActionsScreenshotTest(private val appearance: Appearance) {
         working: Boolean = false,
         background: Boolean = false,
         notice: StallStatus? = null,
+        subagents: Boolean = false,
     ) {
         val backStack = remember { NavBackStack<Destination>(Destination.AgentList, Destination.Agent(id)) }
-        val chat = remember { quiet() }
+        val chat = remember { quiet().apply { hasSubagents = subagents } }
         AgentNavigation(
             backStack = backStack,
             list = list,

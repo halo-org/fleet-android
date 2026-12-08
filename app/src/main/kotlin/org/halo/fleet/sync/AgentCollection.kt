@@ -50,6 +50,21 @@ data class SettledPages(
     val failed: Boolean = false,
 )
 
+/** A change to the collection, for views that keep their own part of it, such as one agent's subagents. */
+sealed interface CollectionChange {
+    /** A stream update, applied to the list at [revision]. */
+    class Update(val update: AgentsUpdate, val revision: String) : CollectionChange
+
+    /**
+     * The stream starts afresh after [revision], read with the list's first
+     * page. Changes up to it may have been missed, so reads older than it
+     * need reading again. After a [reset], Fleet refused to resume, so no
+     * earlier read can be trusted, whatever its revision: Fleet may have
+     * started again with fewer revisions.
+     */
+    class Restart(val revision: String, val reset: Boolean) : CollectionChange
+}
+
 /**
  * Keeps the agent collection in step with Fleet for the signed-in session, as
  * Fleet Web's list does: the unsettled agents page by page, the collection
@@ -85,12 +100,17 @@ class AgentCollection(
     private var connection: CoroutineScope? = null
 
     private val mutableState = MutableStateFlow(AgentListState(list.snapshot))
-    private val mutableRemovals = MutableSharedFlow<List<String>>(extraBufferCapacity = 64)
+    // Unbounded, so that applying an update and telling of it happen together, and stopping cannot fall between them.
+    private val mutableRemovals = MutableSharedFlow<List<String>>(extraBufferCapacity = Int.MAX_VALUE)
+    private val mutableChanges = MutableSharedFlow<CollectionChange>(extraBufferCapacity = Int.MAX_VALUE)
 
     val state: StateFlow<AgentListState> = mutableState.asStateFlow()
 
     /** Agents that Fleet reports deleted, as each update arrives. */
     val removals: SharedFlow<List<String>> = mutableRemovals.asSharedFlow()
+
+    /** Each update as it is applied, and each fresh start of the stream. */
+    val changes: SharedFlow<CollectionChange> = mutableChanges.asSharedFlow()
 
     /** Starts following Fleet, unless it already is. */
     fun start() {
@@ -132,6 +152,12 @@ class AgentCollection(
             mutableRemovals.tryEmit(removed)
         }
         return removed
+    }
+
+    /** Merges a summary read elsewhere by its version, such as a subagent's from its parent's list as it opens. */
+    fun merge(agent: AgentSummary) {
+        list.page(listOf(agent))
+        publish()
     }
 
     /** Loads the next settled page, or retries a failed one. */
@@ -190,7 +216,10 @@ class AgentCollection(
             settledFailed = false
             list.page(first.page.agents)
             publish()
-            if (!resume || revision == null) revision = first.revision
+            if (!resume || revision == null) {
+                revision = first.revision
+                mutableChanges.tryEmit(CollectionChange.Restart(first.revision ?: "0", reset = !resume))
+            }
             launch { subscribe(revision) }
             var next = first.page.next
             while (next != null) {
@@ -235,7 +264,8 @@ class AgentCollection(
                         revision = update.revision
                         val removed = list.update(update.update, update.revision)
                         publish()
-                        if (removed.isNotEmpty()) mutableRemovals.emit(removed)
+                        mutableChanges.tryEmit(CollectionChange.Update(update.update, update.revision))
+                        if (removed.isNotEmpty()) mutableRemovals.tryEmit(removed)
                     }
                 }
             }

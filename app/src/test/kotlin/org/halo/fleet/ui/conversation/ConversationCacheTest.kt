@@ -182,7 +182,8 @@ class ConversationCacheTest {
         assertEquals(LoadState.Ready, again.model.chat.load)
         assertEquals(listOf("event:1", "event:2"), again.keys)
         runCurrent()
-        assertEquals(5, fleet.reads.size)
+        // The conversation is not read again. Whether it has subagents is, as it had none.
+        assertEquals(5, fleet.reads.count { !it.startsWith("/agents?parent=") })
         assertEquals("/agents/7/subscription" to "14", fleet.subscriptions.last { it.first == updates("7") })
         assertEquals(previews("7") to null, fleet.subscriptions.last())
     }
@@ -444,7 +445,7 @@ class ConversationCacheTest {
             withTimeout(10.seconds) { while (again.keys.size < 3) delay(10) }
             val subscriptions = requests.filter { it.startsWith("/agents/7/subscription") }
             assertEquals(listOf("/agents/7/subscription 10", "/agents/7/subscription 14", "/agents/7/subscription 15"), subscriptions)
-            assertEquals(5, requests.count { !it.contains("subscription") })
+            assertEquals(5, requests.count { !it.contains("subscription") && !it.startsWith("/agents?parent=") })
             again.leave()
         } finally {
             scope.cancel()

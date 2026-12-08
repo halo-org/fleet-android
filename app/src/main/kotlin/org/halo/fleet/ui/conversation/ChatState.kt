@@ -107,6 +107,10 @@ class ChatState(
     var stall: StallStatus? by mutableStateOf(null)
         internal set
 
+    /** Whether the agent has created a subagent, which the menu's **Subagents** lists. */
+    var hasSubagents: Boolean by mutableStateOf(false)
+        internal set
+
     /** Messages waiting for the next turn, shown by the composer. */
     var queued: List<QueuedMessage> by mutableStateOf(emptyList())
         internal set

@@ -34,6 +34,8 @@ import org.halo.fleet.ui.connection.ConnectionPillState
  * such as a subagent's way up to its parent, takes the way back's place.
  * Where the list toggle sits over the bar on a wide window, the bar leaves
  * room for it before the screen's own navigation icon.
+ * Screen readers hear [paneTitle] as the screen opens, where the title
+ * alone would not say whose the screen is.
  * Content finds the screen's [HeaderFocus] in [LocalHeaderFocus].
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -49,6 +51,7 @@ fun DetailScreen(
     modifier: Modifier = Modifier,
     /** The state screen readers hear with the title, where no line under it shows the state. */
     titleState: String? = null,
+    paneTitle: String = title,
     navigationIcon: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
     content: @Composable () -> Unit = {},
@@ -72,7 +75,7 @@ fun DetailScreen(
     Scaffold(
         modifier = modifier
             .fillMaxSize()
-            .semantics { paneTitle = title }
+            .semantics { this.paneTitle = paneTitle }
             .onFocusChanged { header.screenFocused = it.hasFocus },
         topBar = {
             val barModifier = Modifier.focusRequester(header.requester).onFocusChanged { header.focused = it.hasFocus }

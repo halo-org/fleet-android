@@ -98,6 +98,7 @@ enum class MenuAction {
     StopBackground,
     ShowTrace,
     ShowChat,
+    ShowSubagents,
     Delete,
 }
 
@@ -425,11 +426,14 @@ private fun mainGroups(menu: StatusMenu): List<List<Item>> = listOf(
         Item(OpenSnooze, R.string.action_snooze, R.drawable.ic_snooze).takeIf { menu.snooze },
         Item(MenuAction.StopBackground, R.string.action_stop_background, R.drawable.ic_stop).takeIf { menu.stopBackground },
     ),
-    when (menu.trace) {
-        false -> listOf(Item(MenuAction.ShowTrace, R.string.action_show_trace, R.drawable.ic_timeline, quiet = true))
-        true -> listOf(Item(MenuAction.ShowChat, R.string.action_show_chat, R.drawable.ic_chat, quiet = true))
-        null -> emptyList()
-    },
+    listOfNotNull(
+        when (menu.trace) {
+            false -> Item(MenuAction.ShowTrace, R.string.action_show_trace, R.drawable.ic_timeline, quiet = true)
+            true -> Item(MenuAction.ShowChat, R.string.action_show_chat, R.drawable.ic_chat, quiet = true)
+            null -> null
+        },
+        Item(MenuAction.ShowSubagents, R.string.subagents, R.drawable.ic_account_tree, quiet = true).takeIf { menu.subagents },
+    ),
     listOfNotNull(Item(MenuAction.Delete, R.string.action_delete, R.drawable.ic_delete, danger = true).takeIf { menu.delete }),
 ).filter { it.isNotEmpty() }
 
