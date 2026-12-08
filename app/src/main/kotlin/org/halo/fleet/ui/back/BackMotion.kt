@@ -22,12 +22,18 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.input.pointer.util.VelocityTracker1D
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.currentCoroutineContext
@@ -167,8 +173,39 @@ internal fun AnimatedVisibilityScope.BackScreen(
             else -> Modifier.backReveal(preview = NoPreview)
         }
     }
-    Box(modifier, propagateMinConstraints = true) { content() }
+    val moved: () -> Boolean = when (part) {
+        BackPart.Leaving, BackPart.Revealed -> { { preview() != null } }
+        BackPart.Returned -> Still
+        null -> if (withPop) Moving else Still
+    }
+    Box(modifier, propagateMinConstraints = true) { UnfocusedWhile(moved, content) }
 }
+
+/**
+ * [content], whose window counts as out of focus while back [moved] it:
+ * text fields keep focus and the keyboard, but hide their cursor and
+ * handles. The handles are windows of their own, which cannot follow the
+ * screen as back scales and moves it, and would blink in and out as it
+ * does.
+ */
+@Composable
+private fun UnfocusedWhile(moved: () -> Boolean, content: @Composable () -> Unit) {
+    val window = LocalWindowInfo.current
+    val currentMoved by rememberUpdatedState(moved)
+    val shown = remember(window) {
+        val moving = derivedStateOf { currentMoved() }
+        object : WindowInfo {
+            override val isWindowFocused get() = window.isWindowFocused && !moving.value
+            override val keyboardModifiers get() = window.keyboardModifiers
+            override val containerSize get() = window.containerSize
+            override val containerDpSize get() = window.containerDpSize
+        }
+    }
+    CompositionLocalProvider(LocalWindowInfo provides shown, content = content)
+}
+
+private val Moving: () -> Boolean = { true }
+private val Still: () -> Boolean = { false }
 
 private val NoPreview: () -> BackPreview? = { null }
 

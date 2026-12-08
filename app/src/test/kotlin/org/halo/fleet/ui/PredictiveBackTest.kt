@@ -1,6 +1,7 @@
 package org.halo.fleet.ui
 
 import android.provider.Settings
+import android.view.inputmethod.InputMethodManager
 import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedDispatcher
@@ -8,16 +9,27 @@ import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TextField
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTouchInput
 import androidx.navigation3.runtime.NavBackStack
 import org.halo.fleet.api.ConnectionState
 import org.halo.fleet.api.Connectivity
@@ -43,7 +55,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * Going back with the gesture, which lifts the screen it would close off
@@ -82,7 +96,7 @@ class PredictiveBackTest {
     }
 
     @Composable
-    private fun Navigation() {
+    private fun Navigation(screen: @Composable () -> Unit = { Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) }) {
         AgentNavigation(
             backStack = backStack,
             list = list,
@@ -93,7 +107,7 @@ class PredictiveBackTest {
             onLoadSettled = {},
             onRetryConnection = {},
             agentScreen = { key, _ ->
-                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).testTag(if (key == agent) SCREEN else key.id))
+                Box(Modifier.testTag(if (key == agent) SCREEN else key.id)) { screen() }
             },
         )
     }
@@ -249,6 +263,47 @@ class PredictiveBackTest {
         assertTrue("the list starts toward the start, $list then $settled", list.left < settled.left)
         assertEquals("at full size", settled.width, list.width, 1f)
         compose.onNodeWithTag(SCREEN).assertDoesNotExist()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `a focused field keeps focus and the keyboard as back moves its screen, and hides its handle meanwhile`() {
+        val field = SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText)
+        show {
+            Navigation {
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+                    TextField(rememberTextFieldState("Hello"), Modifier.align(Alignment.BottomCenter).fillMaxWidth())
+                }
+            }
+        }
+        compose.onNode(field).performTouchInput { click() }
+        compose.waitForIdle()
+        compose.onAllNodes(isPopup()).assertCountEquals(1)
+        val keyboard = mutableListOf<Boolean>()
+        val imm = compose.activity.getSystemService(InputMethodManager::class.java)
+        shadowOf(imm).setSoftInputVisibilityHandler { keyboard += it }
+
+        // The handle is a window of its own, which cannot follow the screen as it moves: it would blink in and out.
+        fun assertFieldStill(frame: String) {
+            compose.onNode(field).assertIsFocused()
+            assertEquals("no handle at $frame", 0, compose.onAllNodes(isPopup()).fetchSemanticsNodes().size)
+        }
+        compose.mainClock.autoAdvance = false
+        compose.runOnIdle { back.dispatchOnBackStarted(BackEventCompat(0f, 800f, 0f, BackEventCompat.EDGE_LEFT)) }
+        for (step in 1..20) {
+            compose.runOnIdle { back.dispatchOnBackProgressed(BackEventCompat(step * 10f, 800f, step / 40f, BackEventCompat.EDGE_LEFT)) }
+            compose.mainClock.advanceTimeByFrame()
+            assertFieldStill("progress ${step / 40f}")
+        }
+        compose.runOnIdle { back.dispatchOnBackCancelled() }
+        repeat(20) {
+            compose.mainClock.advanceTimeByFrame()
+            assertFieldStill("frame $it of springing back")
+        }
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        compose.onNode(field).assertIsFocused()
+        assertEquals("the keyboard is neither shown nor hidden", emptyList<Boolean>(), keyboard)
     }
 
     @Test
