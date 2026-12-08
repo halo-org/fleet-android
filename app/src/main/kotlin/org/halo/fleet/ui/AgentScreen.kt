@@ -117,7 +117,7 @@ class DetailChrome(
     val listMakesRoom: Boolean = false,
     /** Hears when Trace details start or stop showing beside the screen. */
     val onDetailsBeside: (BesideDetails, open: Boolean) -> Unit = { _, _ -> },
-    /** The screen is the last one opened, and no other is over it or on its way. */
+    /** The screen is on top of the back stack as navigation has it, with no other over it or on its way, so back reaches it first. */
     val onTop: Boolean = true,
 )
 

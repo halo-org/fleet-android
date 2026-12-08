@@ -10,6 +10,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,7 +59,9 @@ import kotlin.reflect.KClass
  * NavDisplay plays a committed gesture out by finishing its transition from
  * where the gesture left it, which leaves nothing to play after a long
  * swipe. So NavDisplay follows the gesture through a dispatcher of its own,
- * which holds the gesture in progress until back has played out.
+ * which holds the gesture in progress until back has played out. Screens
+ * read the top of the back stack from [LocalBackStackTop], which is where
+ * back goes from the moment it commits.
  */
 @Composable
 fun <T : Any> BackPreviewNavDisplay(
@@ -130,15 +133,26 @@ fun <T : Any> BackPreviewNavDisplay(
         shownOwner.navigationEventDispatcher.addInput(back.input)
         onDispose { shownOwner.navigationEventDispatcher.removeInput(back.input) }
     }
-    NavDisplay(
-        sceneState = scenes,
-        navigationEventState = shownBack,
-        modifier = modifier,
-        transitionSpec = transitionSpec,
-        popTransitionSpec = { backTransform() },
-        predictivePopTransitionSpec = { backTransform() },
-    )
+    val returning = back.returning?.takeIf { backStack.size > it.size && backStack.take(it.size) == it }
+    CompositionLocalProvider(LocalBackStackTop provides (returning ?: backStack).lastOrNull()) {
+        NavDisplay(
+            sceneState = scenes,
+            navigationEventState = shownBack,
+            modifier = modifier,
+            transitionSpec = transitionSpec,
+            popTransitionSpec = { backTransform() },
+            predictivePopTransitionSpec = { backTransform() },
+        )
+    }
 }
+
+/**
+ * The entry on top of the back stack as navigation has it: the last one,
+ * or from the moment back commits, the one it returns to, while the screen
+ * it closes still plays out. Back reaches that screen's own handlers, such
+ * as a sheet's, first.
+ */
+val LocalBackStackTop = compositionLocalOf<Any?> { null }
 
 /**
  * Back between NavDisplay's scenes: the system's gesture, which [input]
@@ -175,6 +189,10 @@ private class SceneBack(
 
     /** Whether a gesture holds NavDisplay's scenes, from its start until back has played out or they have settled back. */
     var following by mutableStateOf(false)
+        private set
+
+    /** The back stack a committed gesture returns to, while back plays out. */
+    var returning: List<Any>? by mutableStateOf(null)
         private set
 
     /** Whether the last change of entries went back without a gesture. */
@@ -233,6 +251,7 @@ private class SceneBack(
         playing = null
         ending = null
         departed = held?.let { Departed(it, preview?.copy(exit = 1f, bounce = 1f)) }
+        returning = null
         input.backCancelled()
         following = false
         held = null
@@ -311,6 +330,7 @@ private class SceneBack(
         when {
             from != null && event != null -> {
                 val to = destination()
+                returning = to
                 play(
                     goesBack = true,
                     ending = {
@@ -321,6 +341,7 @@ private class SceneBack(
                         held = null
                         preview = null
                         goBack(to)
+                        returning = null
                     },
                 ) {
                     playOut(from, velocity.currentEased()) {

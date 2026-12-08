@@ -35,6 +35,7 @@ import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.runtime.serialization.NavBackStackSerializer
 import androidx.navigation3.scene.SceneStrategy
 import org.halo.fleet.ui.back.BackPreviewNavDisplay
+import org.halo.fleet.ui.back.LocalBackStackTop
 import org.halo.fleet.ui.back.BackPreviewState
 import org.halo.fleet.ui.back.BackPreviewHandler
 import org.halo.fleet.ui.back.rememberBackPreviewState
@@ -407,7 +408,7 @@ fun AgentNavigation(
                                 onRetryConnection = onRetryConnection,
                                 onOpenSettings = { backStack.show(Destination.Settings) },
                                 rowMenu = rowMenu,
-                                handlesBack = backStack.size == 1,
+                                handlesBack = LocalBackStackTop.current == Destination.AgentList,
                             )
                         }
                     }
@@ -415,7 +416,7 @@ fun AgentNavigation(
                         val listShowing = LocalListDetailSceneScope.current != null && !hidden
                         val chrome = DetailChrome(
                             listShowing = listShowing,
-                            onTop = backStack.lastOrNull() == key,
+                            onTop = LocalBackStackTop.current == key,
                             stalled = content.stalled,
                             connection = pill,
                             live = live,

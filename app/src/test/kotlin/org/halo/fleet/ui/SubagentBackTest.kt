@@ -1,5 +1,6 @@
 package org.halo.fleet.ui
 
+import android.provider.Settings
 import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedDispatcher
@@ -50,6 +51,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import kotlin.math.abs
@@ -278,6 +280,58 @@ class SubagentBackTest {
                 return Sheet(top, scroll, pixels[pixels.width / 2, 8].luminance())
             }
         }
+    }
+
+    /** Back from the subagent, and [again] once [wait] has let the first play out partway. */
+    private fun backTwiceQuickly(wait: () -> Unit = { repeat(3) { compose.mainClock.advanceTimeByFrame() } }, again: () -> Unit) {
+        Settings.Global.putFloat(RuntimeEnvironment.getApplication().contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+        show(selected = "tool:call_auth")
+        openChild("Check auth", SampleTrace.AUTH)
+        swipeBack(commit = false)
+        compose.mainClock.autoAdvance = false
+        compose.runOnIdle { back.onBackPressed() }
+        wait()
+        again()
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+    }
+
+    private fun assertSheetClosedThenChat() {
+        assertParentShowing()
+        assertEquals(null, trace(parent.id).selected)
+        compose.onNodeWithContentDescription("Drag handle").assertDoesNotExist()
+
+        compose.runOnIdle { back.onBackPressed() }
+        compose.waitForIdle()
+        assertEquals(listOf(Destination.AgentList, parent), backStack.toList())
+        assertEquals(false, trace(parent.id).showing)
+    }
+
+    @Test
+    fun `back again as back from a subagent plays out closes the parent's details sheet first`() {
+        backTwiceQuickly { compose.runOnIdle { back.onBackPressed() } }
+        assertSheetClosedThenChat()
+    }
+
+    @Test
+    fun `back again as back from a subagent ends closes the parent's details sheet first`() {
+        backTwiceQuickly(wait = { while (backStack.size > 2) compose.mainClock.advanceTimeByFrame() }) {
+            compose.runOnIdle { back.onBackPressed() }
+        }
+        assertSheetClosedThenChat()
+    }
+
+    @Test
+    fun `a gesture again as back from a subagent plays out closes the parent's details sheet first`() {
+        backTwiceQuickly {
+            compose.runOnIdle {
+                back.dispatchOnBackStarted(BackEventCompat(0f, 400f, 0f, BackEventCompat.EDGE_LEFT))
+                back.dispatchOnBackProgressed(BackEventCompat(200f, 400f, 0.5f, BackEventCompat.EDGE_LEFT))
+            }
+            repeat(3) { compose.mainClock.advanceTimeByFrame() }
+            compose.runOnIdle { back.onBackPressed() }
+        }
+        assertSheetClosedThenChat()
     }
 
     @Test
