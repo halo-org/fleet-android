@@ -223,16 +223,17 @@ class BackReleaseTest {
     }
 
     @Test
-    fun `the back stack changing while back plays out leaves the page it closed gone`() {
+    fun `back goes as the gesture commits, and a screen opened as it plays out leaves the page it closed gone`() {
         swipe(progress = 0.5f)
         compose.runOnIdle { back.onBackPressed() }
-        repeat(3) { frame() }
-        compose.runOnIdle { backStack.removeAt(backStack.lastIndex) }
-        repeat(50) { frame() }
         assertEquals(listOf(ROOT, BELOW), backStack.toList())
+        repeat(3) { frame() }
+        compose.runOnIdle { backStack.add(OTHER) }
+        repeat(50) { frame() }
+        assertEquals(listOf(ROOT, BELOW, OTHER), backStack.toList())
         assertTrue("the page closed has gone, ${pose(TOP)}", pose(TOP).let { it == null || it.shiftX >= 0.25f * window.width })
-        assertEquals(1f, pose(BELOW)!!.scale, 0.001f)
-        assertEquals(0f, pose(BELOW)!!.shiftX, 0.5f)
+        assertEquals(1f, pose(OTHER)!!.scale, 0.001f)
+        assertEquals(0f, pose(OTHER)!!.shiftX, 0.5f)
     }
 
     @Test
@@ -255,3 +256,4 @@ class BackReleaseTest {
 private const val ROOT = "root"
 private const val TOP = "top"
 private const val BELOW = "below"
+private const val OTHER = "other"

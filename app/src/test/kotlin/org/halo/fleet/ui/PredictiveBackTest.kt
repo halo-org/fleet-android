@@ -327,7 +327,7 @@ class PredictiveBackTest {
     }
 
     @Test
-    fun `a surface closed in place previews the gesture and goes back once it has played out`() {
+    fun `a surface closed in place previews the gesture, goes back as it commits and plays out`() {
         var closed = 0
         show { Closable { closed++ } }
         val rest = bounds()
@@ -338,8 +338,9 @@ class PredictiveBackTest {
         assertEquals(0f, shift(rest, bounds()).x, 1f)
 
         compose.runOnIdle { back.onBackPressed() }
+        assertEquals(1, closed)
         compose.mainClock.advanceTimeByFrame()
-        assertEquals(0, closed)
+        assertTrue("it plays out", bounds().width < rest.width)
         compose.mainClock.autoAdvance = true
         compose.waitForIdle()
         assertEquals(1, closed)

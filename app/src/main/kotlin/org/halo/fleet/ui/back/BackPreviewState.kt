@@ -26,11 +26,12 @@ import kotlinx.coroutines.launch
 /**
  * A surface that back closes, previewed as the gesture goes: drawn with
  * [backPreview] from [preview]. When the gesture commits the surface
- * carries on from where it was and fades, and then back takes effect. Where
- * back [replaces] the surface's content with what was below, which shows
- * under it with [backReveal] meanwhile, the new content takes its place
- * still; otherwise back must remove the surface. A cancelled gesture springs
- * it back.
+ * carries on from where it was and fades. Where back [replaces] the
+ * surface's content with what was below, which shows under it with
+ * [backReveal] meanwhile, back takes effect at once, and the new content
+ * takes its place still once the surface has played out. Otherwise back
+ * must remove the surface, and takes effect once it has played out. A
+ * cancelled gesture springs it back.
  */
 @Stable
 class BackPreviewState internal constructor(
@@ -39,7 +40,7 @@ class BackPreviewState internal constructor(
     private val replaces: Boolean,
     private val backAgain: () -> Unit,
 ) {
-    /** The gesture's preview, from its start until back has taken effect or the surface has settled back. */
+    /** The gesture's preview, from its start until back has played out or the surface has settled back. */
     var preview: BackPreview? by mutableStateOf(null)
         private set
 
@@ -60,16 +61,16 @@ class BackPreviewState internal constructor(
      * How a gesture starting now goes. One that starts while a committed
      * one plays out ends that at once, with the surface gone. Where back
      * replaces the surface's content, the new gesture then goes back again
-     * when it commits, as the content below has it. The gesture's handler
-     * is the surface's, which must stay until the gesture ends, so the
-     * first back takes effect then too.
+     * when it commits, as the content below has it. Otherwise the gesture's
+     * handler is the surface's, which must stay until the gesture ends, so
+     * the first back takes effect then too.
      */
     internal fun begin(): BackGesture {
         if (committed) {
-            val back = pendingBack ?: return BackGesture.Ignored
             settling?.cancel()
             preview = (preview ?: last)?.copy(exit = 1f, bounce = 1f)
             if (replaces) return BackGesture.Again
+            val back = pendingBack ?: return BackGesture.Ignored
             pendingBack = null
             back()
             return BackGesture.Ignored
@@ -104,7 +105,7 @@ class BackPreviewState internal constructor(
         handOver?.complete(Unit)
     }
 
-    /** Plays the surface out, then goes back with [onBack]. */
+    /** Plays the surface out and goes back with [onBack]: at once where back replaces its content, and otherwise once it has played out. */
     internal fun commit(onBack: () -> Unit) {
         val from = last
         if (from == null) {
@@ -114,35 +115,41 @@ class BackPreviewState internal constructor(
             return
         }
         committed = true
-        pendingBack = onBack
-        settling = scope.launch {
-            playOut(from, velocity.currentEased()) { preview = it }
-            goBack()
+        if (replaces) {
+            val handedOver = CompletableDeferred<Unit>().also { handOver = it }
+            onBack()
+            settling = scope.launch {
+                playOut(from, velocity.currentEased()) { preview = it }
+                // The content below takes over in place once the surface has gone from the screen.
+                repeat(HAND_OVER_FRAMES) { if (!handedOver.isCompleted) withFrameNanos {} }
+                end()
+            }
+        } else {
+            pendingBack = onBack
+            settling = scope.launch {
+                playOut(from, velocity.currentEased()) { preview = it }
+                pendingBack?.also { pendingBack = null }?.invoke()
+                committed = false
+            }
         }
     }
 
-    /** Goes back for a gesture that started as a committed one played out, as [begin] says: that one, and then, where it [committed], again. */
+    /** Goes back for a gesture that started as a committed one played out, as [begin] says: that one ends, and then, where it [committed], back goes again. */
     internal fun again(committed: Boolean) {
-        settling = scope.launch {
-            goBack()
-            if (committed) {
-                // Once handlers know where the first back went.
-                repeat(2) { withFrameNanos {} }
+        end()
+        if (committed) {
+            settling = scope.launch {
+                // Once the handler of this gesture has finished with it, and handlers know where back went.
+                withFrameNanos {}
                 backAgain()
             }
         }
     }
 
-    private suspend fun goBack() {
-        val handedOver = handOver ?: CompletableDeferred<Unit>().also { if (replaces) handOver = it }
-        pendingBack?.also { pendingBack = null }?.invoke()
-        if (replaces) {
-            // The content below already shows in place: it takes over, and the preview ends once it has.
-            repeat(HAND_OVER_FRAMES) { if (!handedOver.isCompleted) withFrameNanos {} }
-            handOver = null
-            preview = null
-            committed = false
-        }
+    private fun end() {
+        handOver = null
+        preview = null
+        committed = false
     }
 }
 
@@ -151,7 +158,7 @@ internal enum class BackGesture {
     /** It previews the gesture, and goes back when it commits. */
     Followed,
 
-    /** It goes back for the gesture before, which it cut short, and back again when this one commits. */
+    /** It ends the gesture before, which it cut short, and goes back again when this one commits. */
     Again,
 
     /** It does nothing, the surface having gone. */
@@ -204,5 +211,5 @@ fun BackPreviewHandler(state: BackPreviewState, enabled: Boolean = true, onBack:
     }
 }
 
-/** The most frames a pane waits for the content below to take its place after back, should it never hear. */
+/** The most frames a pane waits after back has played out for the content below to take its place, should it never hear. */
 private const val HAND_OVER_FRAMES = 30

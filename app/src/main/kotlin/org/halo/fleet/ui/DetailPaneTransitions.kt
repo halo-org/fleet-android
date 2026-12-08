@@ -28,8 +28,8 @@ import java.util.WeakHashMap
  * gesture does. A screen unrelated to the last, such as another agent chosen
  * in the list, Settings or the new-agent page, fades through. While [back]
  * previews a gesture on the pane, the screen below, or [placeholder] where
- * that is the list, shows under it, and takes over in place once back has
- * played out.
+ * that is the list, shows under it, and takes its place when back goes,
+ * while the screen leaving plays out over it.
  *
  * The list-detail scene shows only the newest detail entry, so [strategy]
  * gives it stand-ins for the entries marked with [metadata], which all show
@@ -78,11 +78,14 @@ class DetailPaneTransitions(private val back: BackPreviewState, private val plac
         // The screen a gesture started on, which shows the one below it until back has taken effect.
         val held = remember(previewing) { shown.takeIf { previewing } }
         val below = shown.below?.takeIf { previewing && shown == held }
-        LaunchedEffect(shown, below) {
+        LaunchedEffect(shown, below, previewing) {
             when {
                 below != null -> state.seekTo(0f, below)
                 state.currentState == shown && state.targetState == shown -> Unit
-                // Back has played out, or a cancelled gesture has settled: what shows already matches.
+                // Back has gone to the screen below, which shows in place, though its entry is made anew: the screen leaving
+                // stays until it has played out, and then the screen takes its new entry where it is.
+                state.targetState.isAgain(shown) -> if (previewing) state.animateTo() else state.snapTo(shown)
+                // A cancelled gesture has settled, or the back stack has changed under one: what shows already matches.
                 previewing || state.fraction == 0f && state.currentState == shown -> state.snapTo(shown)
                 else -> state.animateTo(shown)
             }
@@ -108,7 +111,8 @@ class DetailPaneTransitions(private val back: BackPreviewState, private val plac
                 part = {
                     when {
                         held == null || !back.previewing -> null
-                        key == held.contentKey -> BackPart.Leaving
+                        // Opened again as back takes it away, it is back in place.
+                        key == held.contentKey -> BackPart.Leaving.takeIf { shown == held || key != shown.contentKey }
                         key == held.below?.contentKey -> BackPart.Revealed
                         else -> null
                     }
@@ -138,6 +142,9 @@ class DetailPaneTransitions(private val back: BackPreviewState, private val plac
         val below: Shown?,
     ) {
         val contentKey: Any get() = entry?.contentKey ?: PLACEHOLDER
+
+        /** Whether [other] is this screen with its entry made anew, as when the back stack changes. */
+        fun isAgain(other: Shown): Boolean = other.contentKey == contentKey && other.stack == stack
 
         /** Whether going from [other] to this is going back, to a screen the other was opened over, or to the placeholder from the only screen. */
         fun isBackFrom(other: Shown): Boolean = when {

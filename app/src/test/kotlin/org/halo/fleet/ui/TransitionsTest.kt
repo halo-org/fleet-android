@@ -303,8 +303,9 @@ class TransitionsTest {
         compose.waitForIdle()
 
         during { back.onBackPressed() }
-        while (backStack.size > 1) advance(FRAME)
-        advance(2 * FRAME)
+        assertEquals("back goes as it commits", listOf<Destination>(Destination.AgentList), backStack.toList())
+        // The 450 ms play-out, and a frame for the pane to end it.
+        advance(450 + 2 * FRAME)
         assertEquals("not scaled", pane.width, bounds(NEW_AGENT).width, 1f)
         assertEquals(pane.left, bounds(NEW_AGENT).left, 1f)
     }

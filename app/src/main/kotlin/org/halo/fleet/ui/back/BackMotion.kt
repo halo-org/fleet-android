@@ -20,6 +20,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -30,6 +31,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.input.pointer.util.VelocityTracker1D
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -134,17 +139,23 @@ internal enum class BackPart {
  * into the gesture's look, and the one it covered returns to sit set back
  * under it. When [popping], a back without a gesture, the screen plays out
  * the same way from the start, while the transition, which should use
- * [backTransform], keeps it until back has played out.
+ * [backTransform], keeps it until back has played out. Touches pass through
+ * a screen back takes away to the one below, and a screen [reopened] as
+ * back takes it away is back in place at once.
  */
 @Composable
 internal fun AnimatedVisibilityScope.BackScreen(
     part: () -> BackPart?,
     popping: () -> Boolean,
     preview: () -> BackPreview?,
+    reopened: () -> Boolean = NotReopened,
     content: @Composable () -> Unit,
 ) {
-    val part = part()
-    val leaving = transition.targetState == EnterExitState.PostExit
+    val composedPart = part()
+    // Until the screen recomposes for a part it starts to play, it draws no preview for the part it played.
+    val preview: () -> BackPreview? = remember(composedPart, part, preview) { { if (part() == composedPart) preview() else null } }
+    val part = composedPart
+    val leaving = transition.targetState == EnterExitState.PostExit && !reopened()
     val revealed = transition.targetState == EnterExitState.Visible && transition.currentState == EnterExitState.PreEnter
     // Whether the screen moves with a pop, rather than a gesture, is settled as it starts to move, or turns, as when back comes again.
     val withPop = remember(leaving, revealed) { (leaving || revealed) && part == null && popping() }
@@ -178,8 +189,36 @@ internal fun AnimatedVisibilityScope.BackScreen(
         BackPart.Returned -> Still
         null -> if (withPop) Moving else Still
     }
-    Box(modifier, propagateMinConstraints = true) { UnfocusedWhile(moved, content) }
+    val closing = leaving && (withPop || part == BackPart.Leaving)
+    TouchesPassing(closing, modifier) { UnfocusedWhile(moved, content) }
 }
+
+/**
+ * [content] drawn with [modifier], while touches pass through it to what
+ * is below where it is [passing]. It is then drawn from a copy, as what is
+ * clipped away is not touched, and hidden from accessibility services.
+ */
+@Composable
+private fun TouchesPassing(passing: Boolean, modifier: Modifier, content: @Composable () -> Unit) {
+    val copy = rememberGraphicsLayer()
+    val drawn = if (passing) modifier.drawWithContent { drawContent(); drawLayer(copy) }.semantics { hideFromAccessibility() } else modifier
+    Box(drawn, propagateMinConstraints = true) {
+        val untouchable = if (passing) {
+            Modifier
+                .graphicsLayer {
+                    clip = true
+                    shape = NoArea
+                }
+                .drawWithContent { copy.record { this@drawWithContent.drawContent() } }
+        } else {
+            Modifier
+        }
+        Box(untouchable, propagateMinConstraints = true) { content() }
+    }
+}
+
+/** A shape with no area, which nothing touches. */
+private val NoArea = GenericShape { _, _ -> }
 
 /**
  * [content], whose window counts as out of focus while back [moved] it:
@@ -204,6 +243,7 @@ private fun UnfocusedWhile(moved: () -> Boolean, content: @Composable () -> Unit
     CompositionLocalProvider(LocalWindowInfo provides shown, content = content)
 }
 
+private val NotReopened: () -> Boolean = { false }
 private val Moving: () -> Boolean = { true }
 private val Still: () -> Boolean = { false }
 
