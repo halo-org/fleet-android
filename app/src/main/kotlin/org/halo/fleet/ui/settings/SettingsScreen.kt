@@ -62,6 +62,7 @@ class SettingsActions(
     val onFindPushApp: () -> Unit,
     val onSignOut: () -> Unit,
     val onOpenSkills: () -> Unit = {},
+    val onOpenUsage: () -> Unit = {},
 )
 
 private enum class SettingsDialog { Shortcuts, SignOut, ChangeServer }
@@ -81,6 +82,8 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
     /** Whether this Fleet stores skills, so that Settings offers them. */
     skills: Boolean = false,
+    /** Whether this Fleet records token usage, so that Settings offers it. */
+    usage: Boolean = false,
 ) {
     var dialog by rememberSaveable { mutableStateOf<SettingsDialog?>(null) }
     RoleScaffold(title = stringResource(R.string.settings), onBack = actions.onBack, modifier = modifier) { padding ->
@@ -99,7 +102,8 @@ fun SettingsScreen(
                     item(key = "unreachable", contentType = "notice") { Unreachable(server) }
                     gap("unreachable-gap")
                 }
-                val pages = if (skills) 3 else 2
+                val pages = 2 + (if (skills) 1 else 0) + (if (usage) 1 else 0)
+                val providers = if (skills) 2 else 1
                 item(key = "roles", contentType = ROW) {
                     LinkRow(R.drawable.ic_badge, R.string.roles_title, R.string.settings_roles_hint, 0, pages, actions.onOpenRoles)
                 }
@@ -109,7 +113,12 @@ fun SettingsScreen(
                     }
                 }
                 item(key = "providers", contentType = ROW) {
-                    LinkRow(R.drawable.ic_hub, R.string.providers_title, R.string.settings_providers_hint, pages - 1, pages, actions.onOpenProviders)
+                    LinkRow(R.drawable.ic_hub, R.string.providers_title, R.string.settings_providers_hint, providers, pages, actions.onOpenProviders)
+                }
+                if (usage) {
+                    item(key = "usage", contentType = ROW) {
+                        LinkRow(R.drawable.ic_bar_chart, R.string.usage_title, R.string.settings_usage_hint, providers + 1, pages, actions.onOpenUsage)
+                    }
                 }
                 gap("notifications-gap")
                 notificationRows(notifications, actions)

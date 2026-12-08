@@ -82,6 +82,7 @@ import org.halo.fleet.AppContainer
 import org.halo.fleet.ui.settings.SettingsRoute
 import org.halo.fleet.ui.skills.SkillDestination
 import org.halo.fleet.ui.subagents.SubagentsScreen
+import org.halo.fleet.ui.usage.UsageRoute
 import org.halo.fleet.ui.trace.TraceBesideDetails
 import kotlinx.serialization.json.JsonObject
 
@@ -234,6 +235,7 @@ fun SignedInApp(signedIn: SignedInSession, container: AppContainer) {
         roleScreen = { destination -> RoleDestination(destination, signedIn, newAgent, backStack) },
         providerScreen = { destination -> ProviderDestination(destination, signedIn.providers, signedIn.signIns, backStack) },
         skillScreen = { destination -> SkillDestination(destination, signedIn.skills, signedIn.pages, backStack) },
+        usageScreen = { UsageRoute(signedIn.usage, signedIn.usageChoices, onBack = { backStack.removeLastOrNull() }) },
         settingsScreen = {
             SettingsRoute(
                 signedIn = signedIn,
@@ -243,6 +245,7 @@ fun SignedInApp(signedIn: SignedInSession, container: AppContainer) {
                 onOpenRoles = { backStack.add(Destination.Roles) },
                 onOpenSkills = { backStack.add(Destination.Skills) },
                 onOpenProviders = { backStack.add(Destination.Providers) },
+                onOpenUsage = { backStack.add(Destination.Usage) },
                 onSignOut = { container.signOut(signedIn.session) },
             )
         },
@@ -318,6 +321,7 @@ fun AgentNavigation(
     roleScreen: @Composable (Destination) -> Unit = {},
     providerScreen: @Composable (Destination) -> Unit = {},
     skillScreen: @Composable (Destination) -> Unit = {},
+    usageScreen: @Composable () -> Unit = {},
     settingsScreen: @Composable () -> Unit = {},
     listHidden: Boolean = false,
     /** Hides or shows the list beside the open screen, on windows wide enough for both. */
@@ -480,6 +484,7 @@ fun AgentNavigation(
                     entry<Destination.Plugin>(metadata = DetailPaneMetadata) { pane(it) { providerScreen(it) } }
                     entry<Destination.UpgradePlugin>(metadata = DetailPaneMetadata) { pane(it) { providerScreen(it) } }
                     entry<Destination.AddPlugin>(metadata = DetailPaneMetadata) { pane(it) { providerScreen(it) } }
+                    entry<Destination.Usage>(metadata = DetailPaneMetadata) { pane(it) { usageScreen() } }
                     entry<Destination.Settings>(metadata = DetailPaneMetadata) { pane(it) { settingsScreen() } }
                 },
             )

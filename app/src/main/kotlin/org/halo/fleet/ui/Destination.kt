@@ -50,6 +50,9 @@ sealed interface Destination : NavKey {
     data object Providers : Destination
 
     @Serializable
+    data object Usage : Destination
+
+    @Serializable
     data class Provider(val name: String) : Destination
 
     /** The provider editor for [name]. */

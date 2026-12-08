@@ -205,6 +205,27 @@ These need a Fleet with halo-org/fleet#84, which counts the agents each call cre
 - [ ] Edit `SKILL.md` with the keyboard up, then save. → The text stays above the keyboard and the page shows the new instructions.
 - [ ] Turn on airplane mode, save an edit, then turn it off and tap **Retry save**. → It saves once; the file is not duplicated or saved twice.
 
+## Usage
+
+- [ ] Open Settings on a Fleet that records usage, then on one without. → **Usage** shows after Providers only on the first.
+- [ ] Open Usage and swipe back slowly, cancel, then complete. → The gesture previews Settings below, as the other Settings pages do.
+- [ ] Tap a bar, then tap it again. → Its figures show beside it with a light tick, the other bars dim, and the same bar stands out in the cache trend; the second tap puts them away. Tap anywhere else on the page with a bar shown. → It goes away.
+- [ ] Slide a finger sideways across the Day and Month charts, and press and hold a bar and then move. → The figures follow the finger bar by bar, even the thin ones, with a light tick for each. Start a slide up or down on the chart. → The page scrolls and no bar is chosen.
+- [ ] Choose a model, change the period, then tap its chip. → Everything shows that model's roles under “Roles using …”, the page returns to the total, the choice stays through the period change, and the chip returns to models.
+- [ ] Tap the total. → Every figure is exact, the selected bar's too; tap again for short figures.
+- [ ] Pull the page down, once from the total and once from the chart. → The loading indicator shows under the top bar until the figures return, and the page does not dim. Slide sideways on the chart. → Bars follow the finger and nothing refreshes.
+- [ ] Open Usage, go back, turn on airplane mode and open it again. → The figures read last show at once and stay, without dimming or an error.
+- [ ] With a wallpaper of each color family (green, blue, red, yellow), look at Usage in light and dark. → The six series stay easy to tell apart and sit well with the page's colors.
+- [ ] Turn on airplane mode and change the period. → The old figures dim with “Loading…” after half a second, then “Could not load usage.” with Fleet's reason and **Retry**.
+- [ ] On a Fleet whose only usage was two days ago, switch Week → Day → Week. → The caption and total stay in place; without usage, “No usage” and its explanation show with nothing below, and the chart and list return without a flash.
+- [ ] Watch Fleet's log while Usage is open for a minute, then turn the phone. → Fleet is asked only on opening, on a new period and on **Refresh**; turning the phone reads nothing.
+- [ ] With TalkBack, explore Usage. → The total, the chart's summary, each bar (the last one “so far”), the cache trend and each model or role are read sensibly; the periods and Model and Role are radio buttons; double-tapping a bar shows its figures. On a period without usage, the caption, “No usage” and its explanation are read, with no chart.
+- [ ] Turn on the system's 24-hour time, then open Day. → The hours and the selected hour read 18:00 rather than 6 PM.
+- [ ] Set font size and display size to the largest on a small phone, and look at each period with a bar selected and exact figures. → Nothing is clipped or overlaps; the periods make two rows and the figures move under long names.
+- [ ] Open Usage in landscape, and on a tablet beside the agent list. → The page keeps to its column and the chart fills it.
+- [ ] On a tablet with a mouse, point at the bars, and with a keyboard, Tab to the chart and press the arrow keys. → The bar pointed at or focused shows its figures.
+- [ ] Turn on **Remove animations** and change the period. → The bars appear without growing.
+
 ## Writes on a bad network
 
 - [ ] In airplane mode, rename an agent and tap outside the dialog while it says “Saving…”. → It stays open until the save settles.

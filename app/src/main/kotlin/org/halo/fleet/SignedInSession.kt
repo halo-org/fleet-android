@@ -32,6 +32,8 @@ import org.halo.fleet.roles.RoleDrafts
 import org.halo.fleet.ui.roles.PageCache
 import org.halo.fleet.session.Session
 import org.halo.fleet.skills.SkillStore
+import org.halo.fleet.ui.usage.UsageChoices
+import org.halo.fleet.usage.UsageReader
 import org.halo.fleet.sync.AgentCollection
 import org.halo.fleet.sync.Inbox
 import org.halo.fleet.sync.RootSummary
@@ -94,6 +96,16 @@ class SignedInSession(
     fun findSkills() {
         if (skills.available.value) return
         scope.launch { runCatching { skills.list() } }
+    }
+
+    /** Fleet's token usage, and what Usage shows while the app is open. */
+    val usage = UsageReader(read = { api.request(session, it) })
+    val usageChoices = UsageChoices()
+
+    /** Finds whether this Fleet records usage, for Settings to offer it. */
+    fun findUsage() {
+        if (usage.available.value) return
+        scope.launch { runCatching { usage.find() } }
     }
 
     /** Unsaved role edits, kept beside the drafts for this server. */

@@ -25,7 +25,7 @@ class SettingsTest {
 
     private val opened = mutableListOf<String>()
 
-    private fun show(skills: Boolean = false) = compose.setContent {
+    private fun show(skills: Boolean = false, usage: Boolean = false) = compose.setContent {
         FleetTheme(lightColorScheme()) {
             SettingsScreen(
                 server = "https://fleet.example.com/api",
@@ -41,8 +41,10 @@ class SettingsTest {
                     onFindPushApp = {},
                     onSignOut = { opened += "sign out" },
                     onOpenSkills = { opened += "skills" },
+                    onOpenUsage = { opened += "usage" },
                 ),
                 skills = skills,
+                usage = usage,
             )
         }
     }
@@ -81,5 +83,19 @@ class SettingsTest {
         compose.onNodeWithText("Skills").performClick()
 
         assertEquals(listOf("skills"), opened)
+    }
+
+    @Test
+    fun `Usage shows only when Fleet records usage`() {
+        show(skills = true)
+        compose.onNodeWithText("Usage").assertDoesNotExist()
+    }
+
+    @Test
+    fun `Usage follows Providers and opens its page`() {
+        show(skills = true, usage = true)
+        compose.onNodeWithText("Usage").performClick()
+
+        assertEquals(listOf("usage"), opened)
     }
 }

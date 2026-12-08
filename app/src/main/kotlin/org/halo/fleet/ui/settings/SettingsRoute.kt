@@ -29,6 +29,7 @@ fun SettingsRoute(
     onOpenRoles: () -> Unit,
     onOpenSkills: () -> Unit,
     onOpenProviders: () -> Unit,
+    onOpenUsage: () -> Unit,
     onSignOut: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -37,6 +38,9 @@ fun SettingsRoute(
     // Skills are offered when this Fleet stores them.
     val skills by signedIn.skills.available.collectAsStateWithLifecycle()
     LaunchedEffect(signedIn) { signedIn.findSkills() }
+    // So is usage, when this Fleet records it.
+    val usage by signedIn.usage.available.collectAsStateWithLifecycle()
+    LaunchedEffect(signedIn) { signedIn.findUsage() }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) device.turnOn(signedIn.session) else device.denied()
     }
@@ -51,11 +55,13 @@ fun SettingsRoute(
         notifications = notifications,
         signingOut = signingOut,
         skills = skills,
+        usage = usage,
         actions = SettingsActions(
             onBack = onBack,
             onOpenRoles = onOpenRoles,
             onOpenSkills = onOpenSkills,
             onOpenProviders = onOpenProviders,
+            onOpenUsage = onOpenUsage,
             onNotificationsChange = { on ->
                 when {
                     !on -> device.turnOff(signedIn.session)

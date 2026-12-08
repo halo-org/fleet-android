@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="usage_title">Usage</string>
+    <string name="settings_usage_hint">Tokens by model and role</string>
+    <string name="usage_refresh">Refresh</string>
+    <string name="usage_failed">Could not load usage.</string>
+    <string name="usage_unavailable">This Fleet doesn’t record usage.</string>
+
+    <string name="usage_period">Period</string>
+    <string name="usage_day">Day</string>
+    <string name="usage_week">Week</string>
+    <string name="usage_month">Month</string>
+    <string name="usage_year">Year</string>
+    <string name="usage_day_title">Last 24 hours</string>
+    <string name="usage_week_title">Last 7 days</string>
+    <string name="usage_month_title">Last 30 days</string>
+    <string name="usage_year_title">Last 12 months</string>
+
+    <string name="usage_none">No usage</string>
+    <string name="usage_none_detail">Fleet records usage from when it was updated to track it. Earlier use isn’t counted.</string>
+    <string name="usage_none_for">None for %1$s in this period.</string>
+    <plurals name="usage_token_unit">
+        <item quantity="one">token</item>
+        <item quantity="other">tokens</item>
+    </plurals>
+    <plurals name="usage_tokens">
+        <item quantity="one">%1$s token</item>
+        <item quantity="other">%1$s tokens</item>
+    </plurals>
+    <plurals name="usage_calls">
+        <item quantity="one">%1$s call</item>
+        <item quantity="other">%1$s calls</item>
+    </plurals>
+    <plurals name="usage_compactions">
+        <item quantity="one">%1$s compaction</item>
+        <item quantity="other">%1$s compactions</item>
+    </plurals>
+    <string name="usage_figures">%1$s input · %2$s output · %3$s</string>
+    <string name="usage_figures_spoken">%1$s input, %2$s output, %3$s</string>
+    <string name="usage_total_line">%1$s · %2$s</string>
+    <string name="usage_show_exact">Show exact figures</string>
+    <string name="usage_show_short">Show short figures</string>
+    <string name="usage_clear_filter">Show all, not just %1$s</string>
+
+    <string name="usage_tokens_heading">Tokens</string>
+    <string name="usage_by">Show by</string>
+    <string name="usage_by_model">Model</string>
+    <string name="usage_by_role">Role</string>
+    <string name="usage_models">Models</string>
+    <string name="usage_roles">Roles</string>
+    <string name="usage_models_used_by">Models used by %1$s</string>
+    <string name="usage_roles_using">Roles using %1$s</string>
+    <string name="usage_show_all">Show all %1$d</string>
+    <string name="usage_unknown_model">Unknown model</string>
+    <string name="usage_unknown_role">Unknown role</string>
+    <string name="usage_other">Other</string>
+    <string name="usage_named_detail">%1$s (%2$s)</string>
+    <string name="usage_row_spoken">%1$s, %2$s, %3$s</string>
+    <string name="usage_row_action">Show only %1$s</string>
+
+    <string name="usage_tokens_by_hour">Tokens by hour</string>
+    <string name="usage_tokens_by_day">Tokens by day</string>
+    <string name="usage_tokens_by_month">Tokens by month</string>
+    <plurals name="usage_hours_used">
+        <item quantity="one">%1$d of %2$d hour had usage.</item>
+        <item quantity="other">%1$d of %2$d hours had usage.</item>
+    </plurals>
+    <plurals name="usage_days_used">
+        <item quantity="one">%1$d of %2$d day had usage.</item>
+        <item quantity="other">%1$d of %2$d days had usage.</item>
+    </plurals>
+    <plurals name="usage_months_used">
+        <item quantity="one">%1$d of %2$d month had usage.</item>
+        <item quantity="other">%1$d of %2$d months had usage.</item>
+    </plurals>
+    <string name="usage_most">The most was %1$s, with %2$s.</string>
+    <!-- The bar in progress, whose figures are not final yet. -->
+    <string name="usage_so_far">%1$s, so far</string>
+    <string name="usage_bar_none">%1$s, no usage</string>
+    <string name="usage_series_value">%1$s %2$s</string>
+    <string name="usage_from_cache">%1$s from cache</string>
+    <string name="usage_input_from_cache">%1$s of input from cache</string>
+
+    <string name="usage_cache">Cache</string>
+    <string name="usage_cache_share">%1$s of input read from cache</string>
+    <string name="usage_cache_tokens">%1$s of %2$s input tokens</string>
+    <string name="usage_no_input">No input in this period</string>
+    <string name="usage_cache_by_hour">Share of input read from cache by hour</string>
+    <string name="usage_cache_by_day">Share of input read from cache by day</string>
+    <string name="usage_cache_by_month">Share of input read from cache by month</string>
+    <string name="usage_cache_range">%1$s: lowest %2$s, highest %3$s</string>
+    <string name="usage_cache_at">%1$s on %2$s</string>
+
+    <string name="usage_compaction">Compaction</string>
+    <string name="usage_compaction_share">%1$s of tokens</string>
+    <string name="usage_compaction_none">None</string>
+    <string name="usage_compaction_note">%1$s in %2$s</string>
+</resources>

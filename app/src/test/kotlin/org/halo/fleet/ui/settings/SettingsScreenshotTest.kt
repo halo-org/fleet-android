@@ -66,6 +66,12 @@ class SettingsScreenshotTest(private val appearance: Appearance) {
         Settings(NotificationState(NotificationStatus.On), skills = true)
     }
 
+    /** A Fleet that records usage offers it after Providers. */
+    @Test
+    fun settingsUsage() = capture("settings_usage", only = Appearance.PhoneLight) {
+        Settings(NotificationState(NotificationStatus.On), skills = true, usage = true)
+    }
+
     @Test
     fun settingsUnreachable() = capture("settings_unreachable", only = Appearance.PhoneLight) {
         Settings(NotificationState(), unreachable = true)
@@ -103,7 +109,7 @@ class SettingsScreenshotTest(private val appearance: Appearance) {
     }
 
     @Composable
-    private fun Settings(notifications: NotificationState, unreachable: Boolean = false, skills: Boolean = false) {
+    private fun Settings(notifications: NotificationState, unreachable: Boolean = false, skills: Boolean = false, usage: Boolean = false) {
         val backStack = remember { NavBackStack<Destination>(Destination.AgentList, Destination.Settings) }
         AgentNavigation(
             backStack = backStack,
@@ -123,6 +129,7 @@ class SettingsScreenshotTest(private val appearance: Appearance) {
                     signingOut = false,
                     actions = SettingsActions({}, {}, {}, {}, {}, {}, {}),
                     skills = skills,
+                    usage = usage,
                 )
             },
         )
