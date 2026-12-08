@@ -25,6 +25,7 @@ import org.halo.fleet.sync.AgentMetadata
 import org.halo.fleet.sync.AgentSummary
 import org.halo.fleet.sync.FleetJson
 import org.halo.fleet.sync.Inbox
+import org.halo.fleet.sync.RootSummary
 import org.halo.fleet.sync.newestMetadata
 import org.halo.fleet.ui.composer.ShortMessage
 import org.halo.fleet.ui.composer.ShortMessages
@@ -107,8 +108,8 @@ class AgentActions(
      * if its summary's version is still current. Settling or snoozing it
      * reports [left].
      */
-    fun setInbox(summary: AgentSummary, state: String, until: Long? = null) {
-        if (summary.parent != null || writing) return
+    fun setInbox(summary: RootSummary, state: String, until: Long? = null) {
+        if (writing) return
         val operation = prepareWrite(
             "/agents/${summary.id}/inbox",
             buildJsonObject {
@@ -142,7 +143,7 @@ class AgentActions(
     }
 
     /** Snoozes with a preset. */
-    fun snooze(summary: AgentSummary, choice: SnoozeChoice, now: Long, zone: ZoneId) =
+    fun snooze(summary: RootSummary, choice: SnoozeChoice, now: Long, zone: ZoneId) =
         setInbox(summary, Inbox.SNOOZED, choice.until(now, zone))
 
     fun openSnooze(agent: String, fromList: Boolean = false) {
@@ -152,7 +153,7 @@ class AgentActions(
     }
 
     /** Snoozes until a chosen time, which must be in the future. */
-    fun snoozeUntil(summary: AgentSummary, until: Long, now: Long) {
+    fun snoozeUntil(summary: RootSummary, until: Long, now: Long) {
         if (writing) return
         if (until <= now) {
             snoozeMessage = FUTURE_TIME
@@ -162,8 +163,8 @@ class AgentActions(
     }
 
     /** Pins or unpins the agent, if its newest metadata version is still current. */
-    fun setPinned(summary: AgentSummary, details: AgentDetails?, pinned: Boolean) {
-        if (summary.parent != null || writing) return
+    fun setPinned(summary: RootSummary, details: AgentDetails?, pinned: Boolean) {
+        if (writing) return
         val metadata = newestMetadata(summary, details) ?: return
         val operation = prepareWrite(
             "/agents/${summary.id}/pinned",
@@ -195,7 +196,7 @@ class AgentActions(
 
     /** Retries a pin with the summary as it is by then, so that it checks the newest version. */
     private fun retryPin(agent: String, details: AgentDetails?, pinned: Boolean) {
-        val summary = summaries(agent) ?: return
+        val summary = summaries(agent) as? RootSummary ?: return
         setPinned(summary, details?.takeIf { it.id == agent }, pinned)
     }
 
@@ -362,14 +363,16 @@ fun AgentActions.perform(
     clock: java.time.Clock,
     fromList: Boolean = false,
 ) {
+    // Inbox and pin actions are for root agents only.
+    val root = summary as? RootSummary
     when (action) {
         MenuAction.Rename -> newestMetadata(summary, details)?.let { openRename(it, fromList) }
-        MenuAction.Pin -> summary?.let { setPinned(it, details, pinned = newestMetadata(it, details)?.pinned == null) }
-        MenuAction.Restore -> summary?.let { setInbox(it, Inbox.PENDING) }
-        MenuAction.Settle -> summary?.let { setInbox(it, Inbox.SETTLED) }
-        MenuAction.SnoozeHour -> summary?.let { snooze(it, SnoozeChoice.Hour, clock.millis(), clock.zone) }
-        MenuAction.SnoozeThreeHours -> summary?.let { snooze(it, SnoozeChoice.ThreeHours, clock.millis(), clock.zone) }
-        MenuAction.SnoozeTomorrow -> summary?.let { snooze(it, SnoozeChoice.TomorrowMorning, clock.millis(), clock.zone) }
+        MenuAction.Pin -> root?.let { setPinned(it, details, pinned = pinnedAt(it, details) == null) }
+        MenuAction.Restore -> root?.let { setInbox(it, Inbox.PENDING) }
+        MenuAction.Settle -> root?.let { setInbox(it, Inbox.SETTLED) }
+        MenuAction.SnoozeHour -> root?.let { snooze(it, SnoozeChoice.Hour, clock.millis(), clock.zone) }
+        MenuAction.SnoozeThreeHours -> root?.let { snooze(it, SnoozeChoice.ThreeHours, clock.millis(), clock.zone) }
+        MenuAction.SnoozeTomorrow -> root?.let { snooze(it, SnoozeChoice.TomorrowMorning, clock.millis(), clock.zone) }
         MenuAction.SnoozeChoose -> openSnooze(agent, fromList)
         MenuAction.StopBackground -> stopBackground()
         MenuAction.Delete -> confirmDelete(agent, fromList)

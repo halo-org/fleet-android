@@ -11,10 +11,10 @@ class KnownAgentsTest {
     fun `keeps the newest metadata by version`() {
         val known = KnownAgents()
         known.remember(AgentDetails("5", title = "Check auth", metadataVersion = "3"))
-        known.remember(AgentSummary("5", title = "Old title", metadataVersion = "2"))
+        known.remember(RootSummary("5", title = "Old title", metadataVersion = "2"))
         assertEquals("Check auth", known["5"]?.title)
 
-        known.remember(AgentSummary("5", title = "Renamed", metadataVersion = "10"))
+        known.remember(RootSummary("5", title = "Renamed", metadataVersion = "10"))
         assertEquals("Renamed", known["5"]?.title)
     }
 

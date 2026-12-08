@@ -22,6 +22,8 @@ import org.halo.fleet.ui.trace.reasoning
 import org.halo.fleet.ui.trace.response
 import org.halo.fleet.ui.trace.text
 import org.halo.fleet.ui.trace.traceRows
+import org.halo.fleet.sync.ChildSummary
+import org.halo.fleet.sync.ChildState
 
 /** An agent's Trace with something of everything, shaped like the sandbox's events, for screenshots. */
 object SampleTrace {
@@ -108,26 +110,26 @@ object SampleTrace {
     } + ToolCallRecord(status = "pending", id = "call_older", tool = "bash", isAsync = true)
 
     val children = listOf(
-        child(AUTH, "call_auth", "Check auth", Inbox.PENDING, NOW - 14 * MINUTE),
-        child(QUERIES, "call_queries", "Check queries", Inbox.BUSY, NOW - 9 * MINUTE),
-        child(TOKENS, "call_tokens", "Check token service", Inbox.PENDING, NOW - 4 * MINUTE).copy(
+        child(AUTH, "call_auth", "Check auth", ChildState.Idle, NOW - 14 * MINUTE),
+        child(QUERIES, "call_queries", "Check queries", ChildState.Working, NOW - 9 * MINUTE),
+        child(TOKENS, "call_tokens", "Check token service", ChildState.Idle, NOW - 4 * MINUTE).copy(
             stalled = StallReason("tool_not_found", role = "reviewer", tool = "semgrep"),
         ),
-        child(BENCHMARKS, "call_bench", "Fetch nightly benchmarks", Inbox.PENDING, NOW - 3 * MINUTE).copy(
+        child(BENCHMARKS, "call_bench", "Fetch nightly benchmarks", ChildState.Idle, NOW - 3 * MINUTE).copy(
             stalled = StallReason("model_error", model = "openai:gpt"),
             stalledUntil = NOW + 2 * 60 * MINUTE + 5 * MINUTE,
         ),
     )
 
-    private fun child(id: String, call: String, title: String, inbox: String, since: Long) = AgentSummary(
+    private fun child(id: String, call: String, title: String, state: ChildState, since: Long) = ChildSummary(
         id = id,
         role = "reviewer",
         parent = AgentParent(PARENT, call),
         title = title,
         version = "10",
-        inbox = inbox,
+        state = state,
         since = since,
-        position = "$inbox:$since:$id",
+        position = "${state.name.lowercase()}:$since:$id",
     )
 
     private fun state(events: List<Event>, selected: String? = null, restore: ReadingPosition? = null) = TraceState().apply {

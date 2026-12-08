@@ -4,7 +4,9 @@ import androidx.compose.runtime.Immutable
 import org.halo.fleet.sync.Activity
 import org.halo.fleet.sync.AgentDetails
 import org.halo.fleet.sync.AgentSummary
+import org.halo.fleet.sync.ChildSummary
 import org.halo.fleet.sync.Inbox
+import org.halo.fleet.sync.RootSummary
 import org.halo.fleet.sync.newestMetadata
 import java.time.Instant
 import java.time.ZoneId
@@ -66,15 +68,16 @@ fun statusMenu(
     stopping: Boolean = false,
     renamable: Boolean = details != null,
 ): StatusMenu? {
-    val metadata = newestMetadata(summary, details) ?: return null
+    if (newestMetadata(summary, details) == null) return null
     // An agent's parent never changes, so either feed can say it is a subagent.
-    if (summary?.parent != null || details?.parent != null) return null
-    val inbox = summary?.inbox
+    if (summary is ChildSummary || details?.parent != null) return null
+    val root = summary as RootSummary?
+    val inbox = root?.inbox
     val idle = summary != null && inbox != Inbox.BUSY
     return StatusMenu(
         inbox = inbox,
-        until = summary?.until?.takeIf { inbox == Inbox.SNOOZED },
-        pinned = summary != null && metadata.pinned != null,
+        until = root?.until?.takeIf { inbox == Inbox.SNOOZED },
+        pinned = root != null && pinnedAt(root, details) != null,
         rename = renamable,
         pin = summary != null && inbox != Inbox.SETTLED,
         restore = idle && inbox != Inbox.PENDING,
@@ -84,6 +87,14 @@ fun statusMenu(
         delete = summary != null,
     )
 }
+
+/** When a root agent was pinned, from whichever of its summary and its own metadata is newer, or null if it is not. */
+fun pinnedAt(summary: RootSummary, details: AgentDetails?): Long? =
+    when (val newest = newestMetadata(summary, details?.takeIf { it.id == summary.id })) {
+        is RootSummary -> newest.pinned
+        is AgentDetails -> newest.pinned
+        else -> null
+    }
 
 /** The snooze presets: an hour, three hours, and 9:00 tomorrow, local time. */
 enum class SnoozeChoice {

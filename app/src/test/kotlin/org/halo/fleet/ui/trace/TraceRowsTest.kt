@@ -29,6 +29,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.halo.fleet.sync.ChildSummary
 
 /** Fleet Web's trace.test.mjs, case for case where it applies. */
 class TraceRowsTest {
@@ -677,4 +678,4 @@ fun pending(id: String, async: Boolean = false) = ToolCallRecord(status = "pendi
 fun preview(inputCursor: String, vararg blocks: PreviewBlock) = Preview(Preview.STREAMING, inputCursor, blocks.toList())
 
 fun child(id: String, call: String, title: String? = null, parent: String = "1") =
-    AgentSummary(id = id, parent = AgentParent(parent, call), title = title)
+    ChildSummary(id = id, parent = AgentParent(parent, call), title = title)

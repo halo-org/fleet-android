@@ -60,6 +60,7 @@ import java.time.format.FormatStyle
 import org.halo.fleet.R
 import org.halo.fleet.sync.Agents
 import org.halo.fleet.sync.Inbox
+import org.halo.fleet.sync.RootSummary
 import org.halo.fleet.sync.MAX_TITLE_LENGTH
 import org.halo.fleet.sync.agentTitle
 import org.halo.fleet.sync.roleTitle
@@ -101,7 +102,7 @@ fun ActionDialogs(
                 ?: stringResource(R.string.agent_fallback_title, dialog.agent.takeLast(6))
             DeleteDialog(
                 title = title,
-                working = working || summary?.inbox == Inbox.BUSY,
+                working = working || (summary as? RootSummary)?.inbox == Inbox.BUSY,
                 deletion = actions.deletion(dialog.agent) ?: return,
                 onDelete = { actions.delete(dialog.agent) },
                 onDismiss = actions::dismiss,

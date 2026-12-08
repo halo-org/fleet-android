@@ -1,8 +1,11 @@
 package org.halo.fleet.sync
 
+import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonContentPolymorphicSerializer
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -28,9 +31,6 @@ sealed interface AgentMetadata {
     val role: String
     val parent: AgentParent?
     val title: String?
-
-    /** When the agent was pinned, in Unix milliseconds. */
-    val pinned: Long?
     val metadataVersion: String
 }
 
@@ -52,30 +52,97 @@ data class AgentParent(
     val call: String = "",
 )
 
-/** An agent in the collection (`GET /agents` and `/agents/subscription`). */
+/**
+ * An agent in the collection (`GET /agents` and `/agents/subscription`): a
+ * root agent in the inbox, or a subagent with a lifecycle state. Fleet sends
+ * `parent` only for subagents, which decides the kind.
+ */
+@Serializable(with = AgentSummarySerializer::class)
+sealed interface AgentSummary : AgentMetadata, StallReport {
+    /** Orders this summary against other reads of the same agent. */
+    val version: String
+
+    /** When the agent entered its inbox or lifecycle state, in Unix milliseconds. */
+    val since: Long
+
+    val interruptPending: Boolean
+
+    /** `<inbox or state>:<order>:<id>`, the agent's place in the collection. */
+    val position: String
+}
+
+/** A root agent, with its place in the inbox. */
 @Serializable
-data class AgentSummary(
+data class RootSummary(
     override val id: String,
     override val role: String = "",
-    override val parent: AgentParent? = null,
     override val title: String? = null,
-    override val pinned: Long? = null,
+    /** When the agent was pinned, in Unix milliseconds. */
+    val pinned: Long? = null,
     @SerialName("metadata_version") override val metadataVersion: String = "0",
-    /** Orders this summary against other reads of the same agent. */
-    val version: String = "0",
+    override val version: String = "0",
     val inbox: String = Inbox.PENDING,
-    /** When the agent entered its inbox state, in Unix milliseconds. */
-    val since: Long = 0,
+    override val since: Long = 0,
     /** When a snoozed agent wakes, in Unix milliseconds. */
     val until: Long? = null,
-    @SerialName("interrupt_pending") val interruptPending: Boolean = false,
+    @SerialName("interrupt_pending") override val interruptPending: Boolean = false,
     override val stalled: StallReason? = null,
     @Serializable(with = StallDeadlineSerializer::class)
     @SerialName("stalled_until") override val stalledUntil: Long? = null,
     @SerialName("stalled_descendants") override val stalledDescendants: Long = 0,
-    /** `<inbox>:<order>:<id>`, the agent's place in the collection. */
-    val position: String = "",
-) : AgentMetadata, StallReport
+    override val position: String = "",
+) : AgentSummary {
+    override val parent: AgentParent? get() = null
+}
+
+/**
+ * A subagent. It lives as long as the tool call that created it: [state] is
+ * working or idle while that call's scope is open, and ended for good once
+ * the scope has closed and its work has stopped.
+ */
+@Serializable
+data class ChildSummary(
+    override val id: String,
+    override val parent: AgentParent,
+    override val role: String = "",
+    override val title: String? = null,
+    @SerialName("metadata_version") override val metadataVersion: String = "0",
+    override val version: String = "0",
+    val state: ChildState = ChildState.Idle,
+    override val since: Long = 0,
+    @SerialName("interrupt_pending") override val interruptPending: Boolean = false,
+    override val stalled: StallReason? = null,
+    @Serializable(with = StallDeadlineSerializer::class)
+    @SerialName("stalled_until") override val stalledUntil: Long? = null,
+    @SerialName("stalled_descendants") override val stalledDescendants: Long = 0,
+    override val position: String = "",
+) : AgentSummary
+
+/** A subagent's lifecycle state. A state this app does not know reads as idle. */
+@Serializable
+enum class ChildState {
+    /** Waiting for or executing a turn. */
+    @SerialName("working")
+    Working,
+
+    /** Alive, but not working. */
+    @SerialName("idle")
+    Idle,
+
+    /** Its creating call's scope closed and its work stopped. Permanent. */
+    @SerialName("ended")
+    Ended,
+    ;
+
+    /** Working or idle: the call that created it is still open. */
+    val live: Boolean get() = this != Ended
+}
+
+/** Reads a summary as a subagent when it names a parent, and as a root agent otherwise. */
+internal object AgentSummarySerializer : JsonContentPolymorphicSerializer<AgentSummary>(AgentSummary::class) {
+    override fun selectDeserializer(element: JsonElement): DeserializationStrategy<AgentSummary> =
+        if ((element as? JsonObject)?.get("parent") is JsonObject) ChildSummary.serializer() else RootSummary.serializer()
+}
 
 /** A page of the collection. A non-null [next] position means more agents follow. */
 @Serializable
@@ -99,7 +166,8 @@ data class AgentDetails(
     val parameters: JsonObject = JsonObject(emptyMap()),
     override val parent: AgentParent? = null,
     override val title: String? = null,
-    override val pinned: Long? = null,
+    /** When the agent was pinned, in Unix milliseconds. Subagents are never pinned. */
+    val pinned: Long? = null,
     @SerialName("metadata_version") override val metadataVersion: String = "0",
 ) : AgentMetadata
 

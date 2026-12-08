@@ -23,7 +23,7 @@ class DecodingTest {
     @Test
     fun `reads a collection page with snoozed and stalled agents`() {
         val page: AgentsPage = read("agents-page.json")
-        val (snoozed, stalled) = page.agents
+        val (snoozed, stalled) = page.agents.map { it as RootSummary }
 
         assertNull(page.next)
         assertEquals(Inbox.SNOOZED, snoozed.inbox)
@@ -36,6 +36,38 @@ class DecodingTest {
         val list = AgentList()
         list.page(page.agents)
         assertEquals(listOf(stalled.id), list.snapshot.section(Inbox.PENDING, setOf(stalled.id)).map { it.id })
+    }
+
+    @Test
+    fun `reads a child's state and parent, and a root's inbox`() {
+        val page = FleetJson.decodeFromString(
+            AgentsPage.serializer(),
+            """
+            {"agents": [
+              {"id": "42", "role": "researcher", "title": null, "metadata_version": "1", "version": "17",
+               "parent": {"agent": "1", "call": "call_1"}, "state": "ended", "since": 1765195200000,
+               "interrupt_pending": false, "stalled": null, "stalled_until": null, "stalled_descendants": 0,
+               "position": "ended:1765195200000:42"},
+              {"id": "43", "parent": {"agent": "1", "call": "call_2"}, "state": "working"},
+              {"id": "44", "parent": {"agent": "1", "call": "call_3"}, "state": "hibernating"},
+              {"id": "1", "role": "assistant", "pinned": 5, "inbox": "busy", "since": 3, "position": "busy:3:1"}
+            ], "next": null}
+            """,
+        )
+        val (ended, working, unknown, root) = page.agents
+
+        ended as ChildSummary
+        assertEquals(AgentParent("1", "call_1"), ended.parent)
+        assertEquals(ChildState.Ended, ended.state)
+        assertEquals(1765195200000, ended.since)
+        assertFalse(ended.state.live)
+        assertEquals(ChildState.Working, (working as ChildSummary).state)
+        // A state this app does not know yet reads as alive and idle.
+        assertEquals(ChildState.Idle, (unknown as ChildSummary).state)
+        root as RootSummary
+        assertEquals(null, root.parent)
+        assertEquals(Inbox.BUSY, root.inbox)
+        assertEquals(5L, root.pinned)
     }
 
     @Test

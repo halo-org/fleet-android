@@ -27,6 +27,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.halo.fleet.sync.RootSummary
 
 /** What screen readers hear for times, states and titles that show in short. */
 @RunWith(RobolectricTestRunner::class)
@@ -55,7 +56,7 @@ class LabelsTest {
     }
 
     private fun showAgent(inbox: String, until: Long? = null) = show {
-        val summary = AgentSummary(id = "7", role = "assistant", title = "Draft the notes", inbox = inbox, until = until, pinned = 1, metadataVersion = "5")
+        val summary = RootSummary(id = "7", role = "assistant", title = "Draft the notes", inbox = inbox, until = until, pinned = 1, metadataVersion = "5")
         AgentScreenContent(
             chat = ChatState(),
             trace = TraceState(),

@@ -25,6 +25,7 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
+import org.halo.fleet.sync.RootSummary
 
 /** The status menu's writes and dialogs against a fake Fleet that answers each request as told. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -60,7 +61,7 @@ class AgentActionsTest {
         messages = messages,
     )
 
-    private val ready = AgentSummary(id = "7", role = "assistant", title = "Draft", inbox = Inbox.PENDING, version = "30", metadataVersion = "5")
+    private val ready = RootSummary(id = "7", role = "assistant", title = "Draft", inbox = Inbox.PENDING, version = "30", metadataVersion = "5")
 
     private val WriteOperation.json get() = body as JsonObject
 

@@ -30,6 +30,7 @@ import org.halo.fleet.sync.AgentDetails
 import org.halo.fleet.sync.AgentList
 import org.halo.fleet.sync.AgentListState
 import org.halo.fleet.sync.StallNotice
+import org.halo.fleet.sync.RootSummary
 import org.halo.fleet.sync.StallReason
 import org.halo.fleet.sync.StallStatus
 import org.halo.fleet.ui.AgentNavigation
@@ -208,7 +209,7 @@ class ActionsScreenshotTest(private val appearance: Appearance) {
 
     private fun summary(id: String) = checkNotNull(list.agents[id])
 
-    private fun details(id: String) = summary(id).let { AgentDetails(id = it.id, role = it.role, title = it.title, pinned = it.pinned, metadataVersion = it.metadataVersion) }
+    private fun details(id: String) = (summary(id) as RootSummary).let { AgentDetails(id = it.id, role = it.role, title = it.title, pinned = it.pinned, metadataVersion = it.metadataVersion) }
 
     /** The agent [id] with its menu open from the top app bar, turned to the snooze choices when [snooze]. */
     private fun captureMenu(

@@ -14,6 +14,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import java.time.ZoneId
 import java.util.Locale
+import org.halo.fleet.sync.RootSummary
 
 /** The stall notice's wording, ported from Fleet Web's `stalled.test.mjs`. */
 @RunWith(RobolectricTestRunner::class)
@@ -36,7 +37,7 @@ class StallNoticeTextTest {
         return text.title to text.reason
     }
 
-    private fun child(stalled: StallReason?, until: Long? = null) = AgentSummary(id = "3", stalled = stalled, stalledUntil = until)
+    private fun child(stalled: StallReason?, until: Long? = null) = RootSummary(id = "3", stalled = stalled, stalledUntil = until)
 
     @Test
     fun `unknown kinds have no detail`() {

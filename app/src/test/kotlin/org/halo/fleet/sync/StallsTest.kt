@@ -14,7 +14,7 @@ class StallsTest {
     private val modelError = StallReason(kind = "model_error", model = "openai:gpt")
     private val today = 1796335500000L // 3 December 2026, 22:05 UTC
 
-    private fun agent(id: String, version: String, inbox: String = Inbox.BUSY) = AgentSummary(
+    private fun agent(id: String, version: String, inbox: String = Inbox.BUSY) = RootSummary(
         id = id,
         version = version,
         inbox = inbox,
@@ -33,7 +33,7 @@ class StallsTest {
                 agent("1", "10"),
                 agent("2", "10").copy(stalled = toolNotFound),
                 agent("3", "10", Inbox.SETTLED).copy(stalledDescendants = 2),
-                agent("4", "10").copy(stalled = toolNotFound, parent = AgentParent("3", "delegate")),
+                agent("4", "10").copy(stalled = toolNotFound).under(AgentParent("3", "delegate")),
                 agent("5", "10", Inbox.SNOOZED).copy(pinned = 1, stalledDescendants = 1),
             ),
         )
@@ -51,7 +51,7 @@ class StallsTest {
                 agent("2", "10").copy(stalled = modelError, stalledUntil = today, stalledDescendants = 1),
                 // Fleet doesn't say whether stalled agents below have deadlines.
                 agent("3", "10").copy(stalledDescendants = 1),
-                agent("4", "10").copy(stalled = modelError, stalledUntil = today, parent = AgentParent("3", "delegate")),
+                agent("4", "10").copy(stalled = modelError, stalledUntil = today).under(AgentParent("3", "delegate")),
                 agent("5", "10").copy(stalled = modelError),
             ),
         )

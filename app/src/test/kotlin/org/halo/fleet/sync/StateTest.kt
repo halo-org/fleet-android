@@ -283,7 +283,7 @@ class StateTest {
     fun `child summaries stay out of every sidebar section and pins`() {
         val list = AgentList()
         val children = listOf(Inbox.PENDING, Inbox.BUSY, Inbox.SNOOZED, Inbox.SETTLED).mapIndexed { i, inbox ->
-            summary("10", inbox).copy(id = "${i + 2}", pinned = 1, parent = AgentParent("1", "delegate"))
+            summary("10", inbox).copy(id = "${i + 2}", pinned = 1).under(AgentParent("1", "delegate"))
         }
         list.page(listOf(summary("1")))
         list.update(AgentsUpdate(agents = children), "10")
@@ -300,8 +300,8 @@ class StateTest {
     @Test
     fun `child pages cannot replace newer collection updates or resurrect removed children`() {
         val list = AgentList()
-        val child = summary("8").copy(parent = AgentParent("1", "a"))
-        val current = child.copy(version = "12", inbox = Inbox.BUSY, title = "Working")
+        val child = summary("8").under(AgentParent("1", "a"))
+        val current = child.copy(version = "12", state = ChildState.Working, title = "Working")
         list.update(AgentsUpdate(agents = listOf(current)), "12")
         list.page(listOf(child))
         assertEquals(listOf(current), list.snapshot.children("1"))
@@ -318,9 +318,9 @@ class StateTest {
         val large = "340282366920938463463374607431768211455"
         list.page(
             listOf(
-                summary("1").copy(id = large, parent = AgentParent("1", "a")),
-                summary("1").copy(id = "3", parent = AgentParent(large, "a")),
-                summary("1").copy(id = small, parent = AgentParent("1", "b")),
+                summary("1").copy(id = large).under(AgentParent("1", "a")),
+                summary("1").copy(id = "3").under(AgentParent(large, "a")),
+                summary("1").copy(id = small).under(AgentParent("1", "b")),
             ),
         )
         assertEquals(listOf(small, large), ids(list.snapshot.children("1")))
@@ -330,8 +330,8 @@ class StateTest {
     @Test
     fun `a deleted agent and its subagents stay gone after stale pages and updates`() {
         val list = AgentList()
-        val child = summary("8").copy(id = "9", parent = AgentParent("7", "a"))
-        val grandchild = summary("8").copy(id = "10", parent = AgentParent("9", "b"))
+        val child = summary("8").copy(id = "9").under(AgentParent("7", "a"))
+        val grandchild = summary("8").copy(id = "10").under(AgentParent("9", "b"))
         list.page(listOf(summary("8"), child, grandchild, summary("8").copy(id = "11")))
 
         assertEquals(listOf("7", "9", "10"), list.delete("7"))
@@ -354,8 +354,8 @@ class StateTest {
         val list = AgentList()
         list.page(listOf(summary("8")))
         list.delete("7")
-        list.update(AgentsUpdate(agents = listOf(summary("9").copy(id = "8", parent = AgentParent("7", "a")))), "9")
-        list.page(listOf(summary("9").copy(id = "10", parent = AgentParent("8", "b"))))
+        list.update(AgentsUpdate(agents = listOf(summary("9").copy(id = "8").under(AgentParent("7", "a")))), "9")
+        list.page(listOf(summary("9").copy(id = "10").under(AgentParent("8", "b"))))
 
         assertEquals(emptyList<AgentSummary>(), list.snapshot.all)
         assertEquals(listOf("7", "8", "10"), list.snapshot.deleted.toList())

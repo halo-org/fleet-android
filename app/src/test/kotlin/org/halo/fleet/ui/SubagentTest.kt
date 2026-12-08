@@ -8,6 +8,8 @@ import org.halo.fleet.ui.conversation.ChatState
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.halo.fleet.sync.RootSummary
+import org.halo.fleet.sync.ChildSummary
 
 /** Whether an agent is a subagent, which decides that it has no composer. */
 class SubagentTest {
@@ -18,12 +20,12 @@ class SubagentTest {
     @Test
     fun `an agent without a parent is not a subagent`() {
         assertFalse(isSubagent(noAgents, ChatState(), "a"))
-        assertFalse(isSubagent(Agents(listOf(AgentSummary("a")), emptySet()), ChatState(metadata = AgentDetails("a")), "a"))
+        assertFalse(isSubagent(Agents(listOf(RootSummary("a")), emptySet()), ChatState(metadata = AgentDetails("a")), "a"))
     }
 
     @Test
     fun `either the list or the agent's own metadata can tell of its parent`() {
-        assertTrue(isSubagent(Agents(listOf(AgentSummary("a", parent = parent)), emptySet()), ChatState(), "a"))
+        assertTrue(isSubagent(Agents(listOf(ChildSummary("a", parent = parent)), emptySet()), ChatState(), "a"))
         assertTrue(isSubagent(noAgents, ChatState(metadata = AgentDetails("a", parent = parent)), "a"))
     }
 }

@@ -7,6 +7,8 @@ import org.halo.fleet.sync.StallReason
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
+import org.halo.fleet.sync.RootSummary
+import org.halo.fleet.sync.under
 
 /** A list with something of everything, for screenshots. */
 object SampleAgents {
@@ -31,10 +33,10 @@ object SampleAgents {
         since: Long,
         title: String?,
         role: String = "assistant",
-        changes: AgentSummary.() -> AgentSummary = { this },
+        changes: RootSummary.() -> AgentSummary = { this },
     ): AgentSummary {
         order++
-        return AgentSummary(
+        return RootSummary(
             id = id,
             role = role,
             title = title,
@@ -69,7 +71,7 @@ object SampleAgents {
         agent("100000000000000000000000000000000021", Inbox.BUSY, NOW - HOUR, "Index the design docs", "researcher"),
         agent("100000000000000000000000000000000022", Inbox.BUSY, NOW - 7 * MINUTE, null),
         agent("100000000000000000000000000000000023", Inbox.BUSY, NOW - 9 * MINUTE, "Subagent", "researcher") {
-            copy(parent = AgentParent("100000000000000000000000000000000021", "delegate"))
+            under(AgentParent("100000000000000000000000000000000021", "delegate"))
         },
         agent("100000000000000000000000000000000031", Inbox.SNOOZED, NOW - DAY, "Follow up with the vendor") {
             copy(until = NOW + 3 * HOUR)

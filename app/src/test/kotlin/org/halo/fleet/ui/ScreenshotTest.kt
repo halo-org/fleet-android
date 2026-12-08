@@ -23,6 +23,7 @@ import org.halo.fleet.sync.AgentList
 import org.halo.fleet.sync.AgentListState
 import org.halo.fleet.sync.AgentSummary
 import org.halo.fleet.sync.Inbox
+import org.halo.fleet.sync.RootSummary
 import org.halo.fleet.sync.SettledPages
 import org.halo.fleet.ui.actions.statusMenu
 import org.halo.fleet.ui.agents.LocalClock
@@ -108,8 +109,8 @@ class ScreenshotTest(private val appearance: Appearance) {
 
     @Test
     fun agentListOnePinned() {
-        val agents = SampleAgents.all.map { if (it.pinned == 2L) it.copy(pinned = null) else it }
-        val pinned = agents.first { it.pinned != null }.id
+        val agents = SampleAgents.all.map { if (it is RootSummary && it.pinned == 2L) it.copy(pinned = null) else it }
+        val pinned = agents.first { it is RootSummary && it.pinned != null }.id
         captureAgents("agent_list_one_pinned", agents = agents, open = Destination.Agent(pinned).takeIf { appearance.wide })
     }
 
@@ -129,7 +130,7 @@ class ScreenshotTest(private val appearance: Appearance) {
     @Test
     fun agentListNothingWaiting() = captureAgents(
         "agent_list_nothing_waiting",
-        agents = SampleAgents.all.filter { it.inbox != Inbox.PENDING && it.pinned == null && it.stalled == null },
+        agents = SampleAgents.all.filter { it is RootSummary && it.inbox != Inbox.PENDING && it.pinned == null && it.stalled == null },
     )
 
     @Test

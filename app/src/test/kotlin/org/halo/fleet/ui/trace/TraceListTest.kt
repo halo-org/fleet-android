@@ -40,6 +40,9 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.halo.fleet.sync.RootSummary
+import org.halo.fleet.sync.ChildSummary
+import org.halo.fleet.sync.ChildState
 
 /** How Trace selects rows, shows their details and links to agents. */
 @RunWith(RobolectricTestRunner::class)
@@ -237,7 +240,7 @@ class TraceListTest {
     @Test
     fun `a call's agents link to them from its details`() {
         val trace = TraceState()
-        val child = AgentSummary(id = "20", parent = AgentParent("1", "a"), title = "Check auth", inbox = Inbox.BUSY)
+        val child = ChildSummary(id = "20", parent = AgentParent("1", "a"), title = "Check auth", state = ChildState.Working)
         trace.rows = traceRows(listOf(response("2", call("a"))), listOf(pending("a")), children = listOf(child))
         trace.selected = "tool:a"
         show(trace)
@@ -306,8 +309,8 @@ class TraceListTest {
     @Test
     fun `agent links and the running list name a titled agent's role`() {
         val trace = TraceState()
-        val titled = AgentSummary(id = "20", role = "reviewer", parent = AgentParent("1", "a"), title = "Check auth", inbox = Inbox.BUSY)
-        val untitled = AgentSummary(id = "100021", role = "reviewer", parent = AgentParent("1", "a"), inbox = Inbox.BUSY)
+        val titled = ChildSummary(id = "20", role = "reviewer", parent = AgentParent("1", "a"), title = "Check auth", state = ChildState.Working)
+        val untitled = ChildSummary(id = "100021", role = "reviewer", parent = AgentParent("1", "a"), state = ChildState.Working)
         val events = listOf(response("2", call("a", async = true)))
         val tools = listOf(pending("a", async = true))
         trace.rows = traceRows(events, tools, children = listOf(titled, untitled))
@@ -321,9 +324,29 @@ class TraceListTest {
     }
 
     @Test
+    fun `an ended agent link says when it ended, quietly`() {
+        val trace = TraceState()
+        val ended = ChildSummary(
+            id = "20",
+            role = "reviewer",
+            parent = AgentParent("1", "a"),
+            title = "Check auth",
+            state = ChildState.Ended,
+            since = System.currentTimeMillis() - 5 * 60_000,
+            interruptPending = true,
+        )
+        val events = listOf(response("2", call("a")), result("3", "a"))
+        trace.rows = traceRows(events, children = listOf(ended))
+        trace.selected = "tool:a"
+        show(trace, roleTitles = mapOf("reviewer" to "Code reviewer"))
+
+        compose.onNodeWithContentDescription("Check auth · Code reviewer · Ended · 5m").assertIsDisplayed()
+    }
+
+    @Test
     fun `an untitled agent is already named after its role`() {
         val roles = mapOf("reviewer" to "Code reviewer")
-        val agent = AgentSummary(id = "2", role = "reviewer")
+        val agent = ChildSummary(id = "2", parent = AgentParent("1", "a"), role = "reviewer")
         assertNull(linkRole(agent, roles))
         assertNull(linkRole(agent.copy(title = ""), roles))
         assertEquals("Code reviewer", linkRole(agent.copy(title = "Check auth"), roles))
@@ -332,17 +355,28 @@ class TraceListTest {
     }
 
     @Test
-    fun `agent links say whether an agent works, idles, waits or is stalled`() {
-        val agent = AgentSummary(id = "2", inbox = Inbox.BUSY)
+    fun `agent links say whether an agent works, idles, has ended, waits or is stalled`() {
+        val agent = ChildSummary(id = "2", parent = AgentParent("1", "a"), state = ChildState.Working)
         assertEquals(AgentLinkStatus.Working, agentLinkStatus(agent))
-        assertEquals(AgentLinkStatus.Idle, agentLinkStatus(agent.copy(inbox = Inbox.PENDING)))
+        assertEquals(AgentLinkStatus.Idle, agentLinkStatus(agent.copy(state = ChildState.Idle)))
+        assertEquals(AgentLinkStatus.Ended, agentLinkStatus(agent.copy(state = ChildState.Ended)))
+        assertEquals(AgentDot.Ended, agentDot(agent.copy(state = ChildState.Ended)))
+        // A closing scope keeps the agent working or idle, interrupting, until its work stops.
         assertEquals(AgentLinkStatus.Interrupting, agentLinkStatus(agent.copy(interruptPending = true)))
+        assertEquals(AgentLinkStatus.Interrupting, agentLinkStatus(agent.copy(state = ChildState.Idle, interruptPending = true)))
         val stalled = agent.copy(stalled = StallReason("tool_not_found", role = "helper", tool = "bash"))
         assertEquals(AgentLinkStatus.Stalled, agentLinkStatus(stalled))
         assertEquals(AgentLinkStatus.Waiting(1_000, 2), agentLinkStatus(stalled.copy(stalledUntil = 1_000, stalledDescendants = 2)))
         assertEquals(AgentLinkStatus.StalledBelow(3), agentLinkStatus(agent.copy(stalledDescendants = 3)))
         assertEquals(AgentDot.Stalled, agentDot(stalled))
         assertEquals(AgentDot.Busy, agentDot(stalled.copy(stalledUntil = 1_000)))
+    }
+
+    @Test
+    fun `an ended agent reads ended though its interrupt is still pending`() {
+        val agent = ChildSummary(id = "2", parent = AgentParent("1", "a"), state = ChildState.Ended, interruptPending = true)
+        assertEquals(AgentLinkStatus.Ended, agentLinkStatus(agent))
+        assertEquals(AgentDot.Ended, agentDot(agent))
     }
 
     @Test

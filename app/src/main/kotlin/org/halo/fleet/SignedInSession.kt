@@ -34,6 +34,7 @@ import org.halo.fleet.session.Session
 import org.halo.fleet.skills.SkillStore
 import org.halo.fleet.sync.AgentCollection
 import org.halo.fleet.sync.Inbox
+import org.halo.fleet.sync.RootSummary
 import org.halo.fleet.sync.KnownAgents
 import org.halo.fleet.sync.Roles
 import org.halo.fleet.ui.actions.AgentActions
@@ -166,7 +167,7 @@ class SignedInSession(
         scope.launch {
             // An agent settled here or elsewhere no longer needs its notification.
             agents.state.collect { state ->
-                notifications.dismissSettled { id -> state.agents[id]?.inbox == Inbox.SETTLED }
+                notifications.dismissSettled { id -> (state.agents[id] as? RootSummary)?.inbox == Inbox.SETTLED }
             }
         }
         scope.launch {

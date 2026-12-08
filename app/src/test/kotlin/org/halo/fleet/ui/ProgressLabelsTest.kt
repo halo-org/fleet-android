@@ -40,6 +40,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.IOException
+import org.halo.fleet.sync.RootSummary
 
 /** Buttons that say a write is under way, and offer to retry one that went unconfirmed. */
 @RunWith(RobolectricTestRunner::class)
@@ -58,7 +59,7 @@ class ProgressLabelsTest {
 
     @Test
     fun `a rename says Saving while it saves, with the title locked, and Retry save once unconfirmed`() {
-        val edit = TitleEdit(AgentSummary(id = "1234567", role = "assistant", title = "Original", metadataVersion = "5"))
+        val edit = TitleEdit(RootSummary(id = "1234567", role = "assistant", title = "Original", metadataVersion = "5"))
         compose.setContent {
             val scope = rememberCoroutineScope()
             FleetTheme(lightColorScheme()) {

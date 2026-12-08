@@ -202,7 +202,7 @@ class AgentCollection(
             complete = true
             publish()
             // With no agent out of Settled, its first page says whether there are any agents at all.
-            if (showingSettled || list.snapshot.all.none { it.parent == null }) launch { readSettled() }
+            if (showingSettled || list.snapshot.roots.isEmpty()) launch { readSettled() }
             awaitCancellation()
         } finally {
             if (connection === this) connection = null

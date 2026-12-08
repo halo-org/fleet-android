@@ -70,16 +70,16 @@ class AgentCollectionTest {
     )
 
     private fun agent(id: String, version: String, inbox: String = Inbox.PENDING) =
-        AgentSummary(id = id, version = version, inbox = inbox, role = "test", since = id.toLong(), position = "$inbox:$id:$id")
+        RootSummary(id = id, version = version, inbox = inbox, role = "test", since = id.toLong(), position = "$inbox:$id:$id")
 
     private val AgentCollection.ids get() = state.value.agents.all.map { it.id }.sorted()
 
     @Test
     fun `children read for Trace merge by version and stay out of the list's sections`() = runTest {
         fleet.page(UNSETTLED, "10", listOf(agent("1", "10")))
-        val child = agent("2", "12", Inbox.BUSY).copy(parent = AgentParent("1", "call-a"))
+        val child = agent("2", "12", Inbox.BUSY).under(AgentParent("1", "call-a"))
         fleet.page("/agents?parent=1&limit=100", "12", listOf(child.copy(version = "11")), next = "busy:2:2")
-        fleet.page("/agents?parent=1&limit=100&from=busy%3A2%3A2", "12", listOf(agent("3", "12").copy(parent = AgentParent("1", "call-b"))))
+        fleet.page("/agents?parent=1&limit=100&from=busy%3A2%3A2", "12", listOf(agent("3", "12").under(AgentParent("1", "call-b"))))
         val list = collection()
         list.start()
         runCurrent()
@@ -101,7 +101,7 @@ class AgentCollectionTest {
     @Test
     fun `children read across a rebuild are dropped and need reading again`() = runTest {
         fleet.page(UNSETTLED, "10", listOf(agent("1", "10")))
-        fleet.page("/agents?parent=1&limit=100", "12", listOf(agent("2", "12").copy(parent = AgentParent("1", "a"))))
+        fleet.page("/agents?parent=1&limit=100", "12", listOf(agent("2", "12").under(AgentParent("1", "a"))))
         val list = collection()
         list.start()
         runCurrent()

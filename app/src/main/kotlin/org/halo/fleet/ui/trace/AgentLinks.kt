@@ -38,8 +38,8 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.halo.fleet.R
-import org.halo.fleet.sync.AgentSummary
-import org.halo.fleet.sync.Inbox
+import org.halo.fleet.sync.ChildState
+import org.halo.fleet.sync.ChildSummary
 import org.halo.fleet.sync.deadline
 import org.halo.fleet.sync.needsAttention
 import org.halo.fleet.sync.roleTitle
@@ -63,37 +63,46 @@ sealed interface AgentLinkStatus {
     data object Working : AgentLinkStatus
 
     data object Idle : AgentLinkStatus
+
+    data object Ended : AgentLinkStatus
 }
 
-fun agentLinkStatus(agent: AgentSummary): AgentLinkStatus {
+fun agentLinkStatus(agent: ChildSummary): AgentLinkStatus {
     val below = agent.stalledDescendants.coerceAtLeast(0)
     agent.deadline?.let { return AgentLinkStatus.Waiting(it, below) }
     return when {
         agent.stalled != null -> AgentLinkStatus.Stalled
         below > 0 -> AgentLinkStatus.StalledBelow(below)
-        agent.interruptPending -> AgentLinkStatus.Interrupting
-        agent.inbox == Inbox.BUSY -> AgentLinkStatus.Working
-        else -> AgentLinkStatus.Idle
+        // A closing scope interrupts its children, and an ended child can keep the intent.
+        agent.interruptPending && agent.state != ChildState.Ended -> AgentLinkStatus.Interrupting
+        else -> when (agent.state) {
+            ChildState.Working -> AgentLinkStatus.Working
+            ChildState.Idle -> AgentLinkStatus.Idle
+            ChildState.Ended -> AgentLinkStatus.Ended
+        }
     }
 }
 
 /** The dot beside an agent link. */
-enum class AgentDot { Stalled, Busy, Pending }
+enum class AgentDot { Stalled, Busy, Pending, Ended }
 
-fun agentDot(agent: AgentSummary): AgentDot = when {
+fun agentDot(agent: ChildSummary): AgentDot = when {
     agent.needsAttention -> AgentDot.Stalled
-    agent.inbox == Inbox.BUSY -> AgentDot.Busy
-    else -> AgentDot.Pending
+    else -> when (agent.state) {
+        ChildState.Working -> AgentDot.Busy
+        ChildState.Idle -> AgentDot.Pending
+        ChildState.Ended -> AgentDot.Ended
+    }
 }
 
 /** The role an agent link names beside its title. An untitled agent is already named after its role. */
-fun linkRole(agent: AgentSummary, roleTitles: Map<String, String>): String? =
+fun linkRole(agent: ChildSummary, roleTitles: Map<String, String>): String? =
     if (agent.title.isNullOrEmpty()) null else roleTitles.roleTitle(agent.role).ifEmpty { null }
 
 /** Links to agents a call created, each with its role, its state, how long it has been in it, and any stall reason. */
 @Composable
 fun AgentLinks(
-    agents: List<AgentSummary>,
+    agents: List<ChildSummary>,
     roleTitles: Map<String, String>,
     onOpenAgent: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -105,7 +114,7 @@ fun AgentLinks(
 }
 
 @Composable
-private fun AgentLink(agent: AgentSummary, roleTitles: Map<String, String>, onOpenAgent: (String) -> Unit, running: Boolean) {
+private fun AgentLink(agent: ChildSummary, roleTitles: Map<String, String>, onOpenAgent: (String) -> Unit, running: Boolean) {
     val focus = LocalTraceFocus.current
     val link = TraceTarget.Link(agent.id, running)
     val name = agentTitle(agent, roleTitles.roleTitle(agent.role))
@@ -122,9 +131,11 @@ private fun AgentLink(agent: AgentSummary, roleTitles: Map<String, String>, onOp
         AgentLinkStatus.Interrupting -> stringResource(R.string.agent_interrupting)
         AgentLinkStatus.Working -> stringResource(R.string.agent_working)
         AgentLinkStatus.Idle -> stringResource(R.string.agent_idle)
+        AgentLinkStatus.Ended -> stringResource(R.string.agent_ended)
     }
-    // The time is how long the agent has been in its inbox state, not since it stalled.
-    val timed = linkStatus is AgentLinkStatus.Interrupting || linkStatus is AgentLinkStatus.Working || linkStatus is AgentLinkStatus.Idle
+    // The time is how long the agent has been in its state, not since it stalled.
+    val timed = linkStatus is AgentLinkStatus.Interrupting || linkStatus is AgentLinkStatus.Working ||
+        linkStatus is AgentLinkStatus.Idle || linkStatus is AgentLinkStatus.Ended
     val status = if (timed && agent.since != 0L) stringResource(R.string.agent_status_since, state, relativeTimeText(agent.since)) else state
     val resources = LocalResources.current
     val stalled = agent.stalled
@@ -199,6 +210,7 @@ private fun Dot(dot: AgentDot) {
         AgentDot.Stalled -> colors.error
         AgentDot.Busy -> colors.tertiary
         AgentDot.Pending -> colors.primary
+        AgentDot.Ended -> colors.outlineVariant
     }
     Box(Modifier.padding(horizontal = 2.dp).size(8.dp).background(color, CircleShape))
 }

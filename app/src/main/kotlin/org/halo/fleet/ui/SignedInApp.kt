@@ -47,6 +47,7 @@ import org.halo.fleet.api.SubscriptionStatus
 import org.halo.fleet.sync.AgentListState
 import org.halo.fleet.sync.Agents
 import org.halo.fleet.sync.Inbox
+import org.halo.fleet.sync.RootSummary
 import org.halo.fleet.ui.actions.ActionDialogs
 import org.halo.fleet.ui.actions.StatusMenuPopup
 import org.halo.fleet.ui.actions.perform
@@ -281,7 +282,7 @@ private fun ListActionDialogs(signedIn: SignedInSession, agents: Agents, roleTit
         roleTitles = roleTitles,
         agent = null,
         working = false,
-        onSnooze = { until -> actions.dialog?.agent?.let { agents[it] }?.let { actions.snoozeUntil(it, until, clock.millis()) } },
+        onSnooze = { until -> actions.dialog?.agent?.let { agents[it] as? RootSummary }?.let { actions.snoozeUntil(it, until, clock.millis()) } },
     )
 }
 

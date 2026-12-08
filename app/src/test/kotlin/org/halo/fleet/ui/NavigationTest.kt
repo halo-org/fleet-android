@@ -23,6 +23,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import org.halo.fleet.sync.RootSummary
 
 /** Where the app goes after creating, settling or deleting something. */
 @RunWith(RobolectricTestRunner::class)
@@ -108,10 +109,10 @@ class NavigationTest {
     fun `settling the open agent opens the next ready one, pins first, or else the list`() {
         val agents = Agents(
             listOf(
-                AgentSummary(id = "1", inbox = Inbox.PENDING, position = "pending:1:1"),
-                AgentSummary(id = "2", inbox = Inbox.PENDING, position = "pending:2:2"),
-                AgentSummary(id = "3", inbox = Inbox.BUSY, pinned = 5L),
-                AgentSummary(id = "4", inbox = Inbox.PENDING, pinned = 9L),
+                RootSummary(id = "1", inbox = Inbox.PENDING, position = "pending:1:1"),
+                RootSummary(id = "2", inbox = Inbox.PENDING, position = "pending:2:2"),
+                RootSummary(id = "3", inbox = Inbox.BUSY, pinned = 5L),
+                RootSummary(id = "4", inbox = Inbox.PENDING, pinned = 9L),
             ),
             emptySet(),
         )
@@ -119,7 +120,7 @@ class NavigationTest {
         pinFirst.leftInbox("2", agents, listShowing = false)
         assertEquals(Destination.Agent("4"), pinFirst.last())
 
-        val none = Agents(listOf(AgentSummary(id = "2", inbox = Inbox.SETTLED)), emptySet())
+        val none = Agents(listOf(RootSummary(id = "2", inbox = Inbox.SETTLED)), emptySet())
         val phone = stack(Destination.Agent("2"))
         phone.leftInbox("2", none, listShowing = false)
         assertEquals(listOf(Destination.AgentList), phone.toList())

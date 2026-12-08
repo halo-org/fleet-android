@@ -8,7 +8,7 @@ import kotlinx.serialization.json.put
 /** Small builders for merging tests, shaped like Fleet's JSON. */
 
 fun summary(version: String, inbox: String = Inbox.PENDING) =
-    AgentSummary(id = "7", version = version, inbox = inbox, role = "test", position = "$inbox:10:7")
+    RootSummary(id = "7", version = version, inbox = inbox, role = "test", position = "$inbox:10:7")
 
 fun event(cursor: String, type: String, status: String = Event.SETTLED): Event = Event.from(
     buildJsonObject {
@@ -44,3 +44,23 @@ fun resource(name: String): String =
     checkNotNull(Fixtures::class.java.getResourceAsStream(name)) { "No fixture $name" }.reader().use { it.readText() }
 
 private object Fixtures
+
+/** [this] summary as a subagent of [parent]: working if it was busy, and idle otherwise. */
+fun RootSummary.under(
+    parent: AgentParent,
+    state: ChildState = if (inbox == Inbox.BUSY) ChildState.Working else ChildState.Idle,
+) = ChildSummary(
+    id = id,
+    parent = parent,
+    role = role,
+    title = title,
+    metadataVersion = metadataVersion,
+    version = version,
+    state = state,
+    since = since,
+    interruptPending = interruptPending,
+    stalled = stalled,
+    stalledUntil = stalledUntil,
+    stalledDescendants = stalledDescendants,
+    position = position,
+)

@@ -17,12 +17,13 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
+import org.halo.fleet.sync.RootSummary
 
 /** Version-checked renames, ported from Fleet Web's `titles.test.mjs`. */
 class TitleEditTest {
 
     private fun agent(title: String? = "Original", metadataVersion: String = "5") =
-        AgentSummary(id = "1234567", role = "assistant", title = title, metadataVersion = metadataVersion, version = "1000")
+        RootSummary(id = "1234567", role = "assistant", title = title, metadataVersion = metadataVersion, version = "1000")
 
     private val writes = mutableListOf<WriteOperation>()
     private val answers = ArrayDeque<() -> ApiResponse>()

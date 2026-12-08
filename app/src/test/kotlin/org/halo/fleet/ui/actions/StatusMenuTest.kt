@@ -12,12 +12,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
 import java.time.ZoneId
+import org.halo.fleet.sync.RootSummary
+import org.halo.fleet.sync.under
 
 /** Which actions the status menu offers in each state, as Fleet Web's `renderInboxStatus` decides. */
 class StatusMenuTest {
 
     private fun summary(inbox: String, pinned: Long? = null, until: Long? = null) =
-        AgentSummary(id = "7", role = "assistant", inbox = inbox, pinned = pinned, until = until, metadataVersion = "5")
+        RootSummary(id = "7", role = "assistant", inbox = inbox, pinned = pinned, until = until, metadataVersion = "5")
 
     private val details = AgentDetails(id = "7", role = "assistant", metadataVersion = "5")
 
@@ -91,7 +93,7 @@ class StatusMenuTest {
     @Test
     fun `subagents and unknown agents have no menu`() {
         assertNull(statusMenu(null, null))
-        assertNull(statusMenu(summary(Inbox.BUSY).copy(parent = AgentParent("1", "call")), details))
+        assertNull(statusMenu(summary(Inbox.BUSY).under(AgentParent("1", "call")), details))
         assertNull(statusMenu(null, details.copy(parent = AgentParent("1", "call"))))
     }
 

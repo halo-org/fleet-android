@@ -73,6 +73,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.halo.fleet.sync.ChildSummary
+import org.halo.fleet.sync.ChildState
 
 /** Where keyboard focus goes when the control that has it moves, goes or reveals something. */
 @OptIn(ExperimentalTestApi::class)
@@ -230,7 +232,7 @@ class FocusTest {
 
     @Test
     fun `leaving Trace remembers the focused agent link, and coming back focuses it again`() {
-        val child = AgentSummary(id = "20", parent = AgentParent("1", "a"), title = "Check auth", inbox = Inbox.BUSY)
+        val child = ChildSummary(id = "20", parent = AgentParent("1", "a"), title = "Check auth", state = ChildState.Working)
         val events = listOf(response("2", call("a", async = true)))
         val tools = listOf(pending("a", async = true))
         val left = mutableListOf<ReadingPosition>()

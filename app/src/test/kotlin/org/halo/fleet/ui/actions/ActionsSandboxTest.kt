@@ -32,6 +32,7 @@ import org.halo.fleet.sync.AgentSummary
 import org.halo.fleet.sync.AgentsPage
 import org.halo.fleet.sync.FleetJson
 import org.halo.fleet.sync.Inbox
+import org.halo.fleet.sync.RootSummary
 import org.halo.fleet.ui.composer.ShortMessages
 import org.halo.fleet.ui.conversation.ConversationModel
 import org.halo.fleet.ui.conversation.ReadingPositions
@@ -84,7 +85,7 @@ class ActionsSandboxTest {
         return id
     }
 
-    private suspend fun summary(id: String): AgentSummary? {
+    private suspend fun summary(id: String): RootSummary? {
         for (inbox in listOf("unsettled", "settled")) {
             var next: String? = null
             do {
@@ -93,7 +94,7 @@ class ActionsSandboxTest {
                     AgentsPage.serializer(),
                     api.request(session, "/agents?inbox=$inbox&direction=backward&limit=100$from").data ?: JsonNull,
                 )
-                page.agents.firstOrNull { it.id == id }?.let { return it }
+                page.agents.firstOrNull { it.id == id }?.let { return it as RootSummary }
                 next = page.next
             } while (next != null)
         }

@@ -2,7 +2,7 @@ package org.halo.fleet.ui.agents
 
 import androidx.compose.runtime.Immutable
 import org.halo.fleet.sync.AgentListState
-import org.halo.fleet.sync.AgentSummary
+import org.halo.fleet.sync.RootSummary
 import org.halo.fleet.sync.Inbox
 import org.halo.fleet.sync.agentTitle
 import org.halo.fleet.sync.deadline
@@ -72,10 +72,10 @@ fun agentListContent(
 ): AgentListContent {
     val agents = state.agents
     val stalled = stalledRoots(agents.all, held)
-    val none = agents.all.none { it.parent == null }
+    val none = agents.roots.isEmpty()
     val pinned = agents.pinned()
     val listed = agents.section(section.inbox, stalled)
-    fun row(agent: AgentSummary, pinned: Boolean = false) = AgentRowModel(
+    fun row(agent: RootSummary, pinned: Boolean = false) = AgentRowModel(
         id = agent.id,
         title = agentTitle(agent, roleTitles.roleTitle(agent.role)),
         roleTitle = roleTitles.roleTitle(agent.role),
@@ -117,7 +117,7 @@ fun agentListContent(
         loadingMore = state.settled.loading,
         settledFailed = settledWanted && state.settled.failed && !state.settled.loading,
         sections = pinned.mapTo(HashSet()) { it.id }.let { pins ->
-            agents.all.filter { it.parent == null }.associate { agent ->
+            agents.roots.associate { agent ->
                 agent.id to if (agent.id in pins || agent.id in stalled) Section.Ready else Section.of(agent.inbox)
             }
         },

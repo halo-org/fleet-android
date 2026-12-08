@@ -72,7 +72,7 @@ class TraceModelTest {
                         put("role", "helper")
                         putJsonObject("parent") { put("agent", "7"); put("call", call) }
                         put("version", "1")
-                        put("inbox", "busy")
+                        put("state", "working")
                     },
                 )
             }

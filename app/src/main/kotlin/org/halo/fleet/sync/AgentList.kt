@@ -109,32 +109,36 @@ class Agents(
 
     operator fun get(id: String): AgentSummary? = byIdMap[id]
 
+    /** Root agents, in the order first seen. */
+    val roots: List<RootSummary> by lazy(LazyThreadSafetyMode.PUBLICATION) { all.filterIsInstance<RootSummary>() }
+
     /** Pinned root agents that need attention, by when they were pinned and then by ID. */
-    fun pinned(): List<AgentSummary> =
-        all.filter { it.parent == null && it.isPinned }
-            .sortedWith(compareBy<AgentSummary> { it.pinned }.then(byId))
+    fun pinned(): List<RootSummary> =
+        roots.filter { it.isPinned }
+            .sortedWith(compareBy<RootSummary> { it.pinned }.then(byId))
 
     /** An agent's direct subagents, by ID. */
-    fun children(parent: String): List<AgentSummary> = all.filter { it.parent?.agent == parent }.sortedWith(byId)
+    fun children(parent: String): List<ChildSummary> =
+        all.filterIsInstance<ChildSummary>().filter { it.parent.agent == parent }.sortedWith(byId)
 
     /**
      * Root agents in an inbox section, apart from pins. Agents in [stalled]
      * lead the pending section instead, newest first, whatever their inbox.
      * Snoozed agents are ordered soonest first and the others newest first.
      */
-    fun section(inbox: String, stalled: Set<String> = emptySet()): List<AgentSummary> {
-        val roots = all.filter { it.parent == null && !it.isPinned }
-        val listed = roots.filter { it.inbox == inbox && it.id !in stalled }.sortedWith(
+    fun section(inbox: String, stalled: Set<String> = emptySet()): List<RootSummary> {
+        val unpinned = roots.filter { !it.isPinned }
+        val listed = unpinned.filter { it.inbox == inbox && it.id !in stalled }.sortedWith(
             if (inbox == Inbox.SNOOZED) byPosition else byPosition.reversed(),
         )
         if (inbox != Inbox.PENDING) return listed
-        val lifted = roots.filter { it.id in stalled }
-            .sortedWith(compareByDescending<AgentSummary> { it.since }.then(byId.reversed()))
+        val lifted = unpinned.filter { it.id in stalled }
+            .sortedWith(compareByDescending<RootSummary> { it.since }.then(byId.reversed()))
         return lifted + listed
     }
 }
 
-private val AgentSummary.isPinned: Boolean
+private val RootSummary.isPinned: Boolean
     get() = pinned != null && (inbox == Inbox.PENDING || inbox == Inbox.BUSY)
 
 private val byId: Comparator<AgentSummary> = Comparator { a, b -> compareDecimal(a.id, b.id) }

@@ -13,14 +13,16 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.halo.fleet.sync.RootSummary
+import org.halo.fleet.sync.under
 
 /** What the list shows for each section, as Fleet Web's sidebar chooses it. */
 class AgentListContentTest {
 
     private val titles = mapOf("test" to "Tester")
 
-    private fun agent(id: String, inbox: String, changes: AgentSummary.() -> AgentSummary = { this }) =
-        AgentSummary(id = id, version = "10", inbox = inbox, role = "test", since = id.toLong(), position = "$inbox:$id:$id").changes()
+    private fun agent(id: String, inbox: String, changes: RootSummary.() -> AgentSummary = { this }) =
+        RootSummary(id = id, version = "10", inbox = inbox, role = "test", since = id.toLong(), position = "$inbox:$id:$id").changes()
 
     private fun state(
         vararg agents: AgentSummary,
@@ -61,7 +63,7 @@ class AgentListContentTest {
             agent("3", Inbox.BUSY),
             agent("4", Inbox.SNOOZED) { copy(stalled = StallReason("role_not_found", role = "gone")) },
             agent("5", Inbox.SETTLED),
-            agent("6", Inbox.PENDING) { copy(parent = AgentParent("1", "c")) },
+            agent("6", Inbox.PENDING) { under(AgentParent("1", "c")) },
         )
 
         assertEquals(
@@ -117,8 +119,8 @@ class AgentListContentTest {
     fun `subagents never appear, even pinned or stalled`() {
         val state = state(
             agent("1", Inbox.PENDING),
-            agent("2", Inbox.PENDING) { copy(parent = AgentParent("1", "a"), pinned = 1) },
-            agent("3", Inbox.BUSY) { copy(parent = AgentParent("1", "b"), stalled = StallReason("role_not_found")) },
+            agent("2", Inbox.PENDING) { copy(pinned = 1).under(AgentParent("1", "a")) },
+            agent("3", Inbox.BUSY) { copy(stalled = StallReason("role_not_found")).under(AgentParent("1", "b")) },
         )
         for (section in Section.entries) {
             val content = state.show(section)

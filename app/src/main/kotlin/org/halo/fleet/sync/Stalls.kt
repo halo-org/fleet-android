@@ -52,7 +52,7 @@ val StallReport.needsAttention: Boolean
  * so that a retry that stalls again does not blink.
  */
 fun stalledRoots(agents: List<AgentSummary>, held: String? = null): Set<String> =
-    agents.filter { it.parent == null && (it.needsAttention || it.id == held) }.mapTo(LinkedHashSet()) { it.id }
+    agents.filter { it is RootSummary && (it.needsAttention || it.id == held) }.mapTo(LinkedHashSet()) { it.id }
 
 /**
  * The conversation's stall notice, before it is worded. [stalled] is the

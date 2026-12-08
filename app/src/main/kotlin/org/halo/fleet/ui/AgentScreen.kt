@@ -64,6 +64,7 @@ import org.halo.fleet.R
 import org.halo.fleet.SignedInSession
 import org.halo.fleet.sync.AgentMetadata
 import org.halo.fleet.sync.Agents
+import org.halo.fleet.sync.RootSummary
 import org.halo.fleet.sync.agentTitle
 import org.halo.fleet.sync.newestMetadata
 import org.halo.fleet.sync.roleTitle
@@ -225,7 +226,7 @@ fun AgentScreen(
                 roleTitles = roleTitles,
                 agent = agent.id,
                 working = chat.working,
-                onSnooze = { until -> agents[agent.id]?.let { actions.snoozeUntil(it, until, clock.millis()) } },
+                onSnooze = { until -> (agents[agent.id] as? RootSummary)?.let { actions.snoozeUntil(it, until, clock.millis()) } },
             )
             val stallFocus = rememberStallFocus(chat)
             val role = newestMetadata(agents[agent.id], chat.metadata)?.role?.ifEmpty { null }

@@ -54,9 +54,9 @@ class MergingTest {
         list.page(
             listOf(
                 summary("1").copy(id = "1"),
-                summary("1").copy(id = "2", parent = AgentParent("1", "a")),
-                summary("1").copy(id = "3", parent = AgentParent("2", "b")),
-                summary("1").copy(id = "4", parent = AgentParent("1", "c")),
+                summary("1").copy(id = "2").under(AgentParent("1", "a")),
+                summary("1").copy(id = "3").under(AgentParent("2", "b")),
+                summary("1").copy(id = "4").under(AgentParent("1", "c")),
                 summary("1").copy(id = "5"),
             ),
         )

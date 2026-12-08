@@ -5,7 +5,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import org.halo.fleet.sync.AgentSummary
+import org.halo.fleet.sync.ChildSummary
 import org.halo.fleet.sync.ConversationState
 import org.halo.fleet.sync.Preview
 import org.halo.fleet.sync.Turn
@@ -156,12 +156,12 @@ fun TraceState.row(key: String): TraceRow? =
  */
 class TraceRenderer {
     private var state: ConversationState? = null
-    private var children: List<AgentSummary>? = null
+    private var children: List<ChildSummary>? = null
     private var projection: TraceProjection? = null
     private var running: List<BackgroundCall> = emptyList()
     private var pending: List<PendingLine> = emptyList()
 
-    fun render(state: ConversationState, preview: Preview?, children: List<AgentSummary>): RenderedTrace {
+    fun render(state: ConversationState, preview: Preview?, children: List<ChildSummary>): RenderedTrace {
         if (state !== this.state || children !== this.children) {
             running = backgroundCalls(state.events, state.pendingToolCalls, children)
             projection = TraceProjection(state.events, state.pendingToolCalls, children, state.activity)
