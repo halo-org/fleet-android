@@ -8,6 +8,7 @@ import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.TargetBasedAnimation
@@ -19,8 +20,9 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -105,39 +107,65 @@ internal suspend fun springBack(from: BackPreview, velocity: Float, onFrame: (Ba
 internal fun AnimatedContentTransitionScope<*>.backTransform(zIndex: Float = 0f): ContentTransform =
     ContentTransform(EnterTransition.None, ExitTransition.KeepUntilTransitionsFinished, targetContentZIndex = zIndex)
 
+/** The part a screen plays in back between screens. */
+internal enum class BackPart {
+    /** Closed by the gesture in progress, or by the last one, which went back. */
+    Leaving,
+
+    /** Revealed by the gesture in progress. */
+    Revealed,
+
+    /** Revealed by the last gesture, which went back: in place. */
+    Returned,
+}
+
 /**
- * A screen of an AnimatedContent drawn as back moves between screens. While
- * a back gesture is [following], it has the gesture's [preview], whether it
- * is leaving or revealed below, and a revealed screen stays hidden from
- * accessibility services until back has taken effect. When [popping], a
- * back without a gesture, it plays out the same way from the start, timed
- * by the transition, which should use [backTransform].
+ * A screen of an AnimatedContent drawn as back moves between screens.
+ * While a back gesture moves it, as its [part] says, it has the gesture's
+ * [preview], and a revealed screen stays hidden from accessibility
+ * services until back has taken effect. A gesture can take over screens
+ * that are still moving, as one that opens: the opening screen carries on
+ * into the gesture's look, and the one it covered returns to sit set back
+ * under it. When [popping], a back without a gesture, the screen plays out
+ * the same way from the start, while the transition, which should use
+ * [backTransform], keeps it until back has played out.
  */
 @Composable
 internal fun AnimatedVisibilityScope.BackScreen(
-    following: () -> Boolean,
+    part: () -> BackPart?,
     popping: () -> Boolean,
     preview: () -> BackPreview?,
     content: @Composable () -> Unit,
 ) {
+    val part = part()
     val leaving = transition.targetState == EnterExitState.PostExit
     val revealed = transition.targetState == EnterExitState.Visible && transition.currentState == EnterExitState.PreEnter
-    val moving = leaving || revealed
-    // Whether the screen moves with a gesture or a pop is settled as it starts to move.
-    val withGesture = remember(moving) { moving && following() }
-    val withPop = remember(moving) { moving && !withGesture && popping() }
-    // Only back plays out over time here, so that other transitions take no longer than their own.
-    val settled by transition.animateFloat({ if (withGesture || withPop) PopTween else snap() }, label = "back") { if (it == EnterExitState.Visible) 0f else 1f }
+    // Whether the screen moves with a pop, rather than a gesture, is settled as it starts to move, or turns, as when back comes again.
+    val withPop = remember(leaving, revealed) { (leaving || revealed) && part == null && popping() }
+    // Back keeps the transition, and so the screen leaving, going while it plays out; other transitions take no longer than their own.
+    transition.animateFloat({ if (withPop || part != null) PopTween else snap() }, label = "back") { if (it == EnterExitState.Visible) 0f else 1f }
+    // A pop plays out from where the screen is as it starts, which a back cut short by another leaves in place.
+    val popped = remember(leaving, revealed) { Animatable(0f) }
+    if (withPop && part == null) LaunchedEffect(popped) { popped.animateTo(1f, PopTween) }
     val scrim = if (isSystemInDarkTheme()) DARK_SCRIM else LIGHT_SCRIM
-    val look: () -> BackPreview? = when {
-        withGesture -> preview
-        withPop -> { { BackPreview(0f, exit = if (leaving) settled else 1f - settled) } }
-        else -> NoPreview
-    }
-    val modifier = when {
-        leaving -> Modifier.backPreview(scrim = scrim, preview = look)
-        withGesture -> Modifier.backReveal(preview = look).semantics { hideFromAccessibility() }
-        else -> Modifier.backReveal(preview = look)
+    val modifier = when (part) {
+        BackPart.Leaving -> Modifier.backPreview(scrim = scrim, preview = preview)
+        BackPart.Revealed -> {
+            // A screen still in view when the gesture took it over, as one an opening screen was covering, moves to where it waits.
+            val inView = remember { transition.currentState == EnterExitState.Visible }
+            val spec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+            val setBack = remember { Animatable(if (inView) 0f else 1f) }
+            LaunchedEffect(setBack) { setBack.animateTo(1f, spec) }
+            Modifier.backReveal { preview()?.let { if (setBack.value < 1f) it.copy(setBack = setBack.value) else it } }
+                .semantics { hideFromAccessibility() }
+        }
+        BackPart.Returned -> Modifier.backReveal(preview = NoPreview)
+        null -> when {
+            withPop && leaving -> Modifier.backPreview(scrim = scrim) { BackPreview(0f, exit = popped.value) }
+            withPop -> Modifier.backReveal { BackPreview(0f, exit = popped.value) }
+            leaving -> Modifier.backPreview(scrim = scrim, preview = NoPreview)
+            else -> Modifier.backReveal(preview = NoPreview)
+        }
     }
     Box(modifier, propagateMinConstraints = true) { content() }
 }

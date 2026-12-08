@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.scene.SceneStrategy
+import org.halo.fleet.ui.back.BackPart
 import org.halo.fleet.ui.back.BackPreviewState
 import org.halo.fleet.ui.back.BackScreen
 import org.halo.fleet.ui.back.backTransform
@@ -99,10 +100,19 @@ class DetailPaneTransitions(private val back: BackPreviewState, private val plac
                     paneTransition(transitions).apply { targetContentZIndex = ++zIndex[0] }
                 }
             },
-            contentKey = { it.entry?.contentKey ?: PLACEHOLDER },
+            contentKey = { it.contentKey },
         ) {
+            // The parts are the screens' own, as a gesture can take over the pane while a screen is still opening.
+            val key = it.contentKey
             BackScreen(
-                following = { back.previewing },
+                part = {
+                    when {
+                        held == null || !back.previewing -> null
+                        key == held.contentKey -> BackPart.Leaving
+                        key == held.below?.contentKey -> BackPart.Revealed
+                        else -> null
+                    }
+                },
                 popping = { transition.targetState.isBackFrom(transition.currentState) },
                 preview = { back.preview },
             ) {
@@ -127,6 +137,8 @@ class DetailPaneTransitions(private val back: BackPreviewState, private val plac
         val stack: List<Any>,
         val below: Shown?,
     ) {
+        val contentKey: Any get() = entry?.contentKey ?: PLACEHOLDER
+
         /** Whether going from [other] to this is going back, to a screen the other was opened over, or to the placeholder from the only screen. */
         fun isBackFrom(other: Shown): Boolean = when {
             other.entry == null -> false

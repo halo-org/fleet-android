@@ -43,6 +43,9 @@ import kotlin.math.sign
  * in even steps of time, and how much a released gesture's speed briefly
  * shrinks both surfaces as they settle. A back without a preview, from a
  * button or key, plays out the whole way from where the gesture starts.
+ * The revealed surface waits set back to the left, all the way unless
+ * [setBack] says it is still on its way there, as when the gesture takes
+ * over a screen that was in view.
  */
 @Immutable
 data class BackPreview(
@@ -51,6 +54,7 @@ data class BackPreview(
     val dragY: Float = 0f,
     val exit: Float = 0f,
     val bounce: Float = 1f,
+    val setBack: Float = 1f,
 )
 
 /** How far the surfaces have followed the gesture. */
@@ -128,7 +132,7 @@ internal fun BackPreview.revealLook(size: Size, margin: Float, cornerRadius: Flo
     val drawnScale = lerp(scale, 1f, settled) * bounce
     return BackLook(
         scale = drawnScale,
-        translationX = lerp(-offset, 0f, settled),
+        translationX = lerp(-offset * setBack, 0f, settled),
         translationY = lerp(lift(size, scale, margin), 0f, settled),
         cornerRadius = rounding(cornerRadius, drawnScale),
         alpha = 1f,

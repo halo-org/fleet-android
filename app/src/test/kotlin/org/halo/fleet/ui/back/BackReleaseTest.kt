@@ -81,9 +81,9 @@ class BackReleaseTest {
         compose.waitForIdle()
     }
 
-    /** A gesture from the left edge to [progress], over [millis], with the time of each event. */
-    private fun swipe(progress: Float, millis: Long = 300) {
-        window = bounds(TOP)!!
+    /** A gesture from the left edge to [progress], over [millis], with the time of each event, on the page [top]. */
+    private fun swipe(progress: Float, millis: Long = 300, top: String = TOP) {
+        window = bounds(top)!!
         val start = compose.mainClock.currentTime
         compose.runOnIdle { back.dispatchOnBackStarted(BackEventCompat(0f, 800f, 0f, BackEventCompat.EDGE_LEFT, start)) }
         frame()
@@ -164,8 +164,75 @@ class BackReleaseTest {
         compose.runOnIdle { back.onBackPressed() }
         repeat(3) { frame() }
         compose.runOnIdle { back.onBackPressed() }
+        val frames = List(40) {
+            frame()
+            pose(TOP) to pose(BELOW)
+        }
+        assertEquals(listOf(ROOT), backStack.toList())
+        // The first back ends at once: the page it closed is gone, and the one it revealed is in place, to leave in turn.
+        val (top, below) = frames[0]
+        assertTrue("the first page has gone, $top", top == null || top.shiftX >= 0.25f * window.width)
+        assertEquals(1f, below!!.scale, 0.001f)
+        assertEquals(0f, below.shiftX, 0.5f)
+        frames.mapNotNull { it.second }.zipWithNext().forEachIndexed { frame, (before, after) -> assertNoJump("leaving, frame $frame", before, after) }
+        assertTrue("the page below plays out", frames.mapNotNull { it.second }.last().shiftX > 0.1f * window.width)
+    }
+
+    @Test
+    fun `a second swipe while one plays out takes the page below on from where it is`() {
+        swipe(progress = 0.5f)
+        compose.runOnIdle { back.onBackPressed() }
+        repeat(3) { frame() }
+        val below = mutableListOf<Pose?>()
+        compose.runOnIdle { back.dispatchOnBackStarted(BackEventCompat(0f, 800f, 0f, BackEventCompat.EDGE_LEFT)) }
+        repeat(3) {
+            frame()
+            below += pose(BELOW)
+        }
+        for (step in 1..8) {
+            compose.runOnIdle { back.dispatchOnBackProgressed(BackEventCompat(0f, 800f, 0.4f * step / 8, BackEventCompat.EDGE_LEFT)) }
+            frame()
+            below += pose(BELOW)
+        }
+        assertEquals("the first back has gone", listOf(ROOT, BELOW), backStack.toList())
+        assertEquals("the page below starts in place", 0f, below.first()!!.shiftX, 0.5f)
+        below.filterNotNull().zipWithNext().forEachIndexed { frame, (before, after) -> assertNoJump("leaving, frame $frame", before, after) }
+        assertTrue("the gesture lifts it, ${below.last()}", below.last()!!.scale < 0.97f)
+        assertTrue("the root shows under it", pose(ROOT) != null)
+        compose.runOnIdle { back.onBackPressed() }
         repeat(40) { frame() }
         assertEquals(listOf(ROOT), backStack.toList())
+        assertEquals(1f, pose(ROOT)!!.scale, 0.001f)
+    }
+
+    @Test
+    fun `a gesture cancelled after back without one leaves the page in place`() {
+        window = bounds(TOP)!!
+        compose.runOnIdle { backStack.removeAt(backStack.lastIndex) }
+        repeat(40) { frame() }
+        swipe(progress = 0.5f, top = BELOW)
+        compose.runOnIdle { back.dispatchOnBackCancelled() }
+        val frames = List(40) {
+            frame()
+            pose(BELOW)
+        }
+        val settled = frames.indexOfFirst { it!!.scale == 1f && abs(it.shiftX) < 0.5f }
+        assertTrue("the page settles back, ${frames.last()}", settled >= 0)
+        assertTrue("and stays, ${frames.drop(settled)}", frames.drop(settled).all { it!!.scale == 1f && abs(it.shiftX) < 0.5f })
+        assertEquals(listOf(ROOT, BELOW), backStack.toList())
+    }
+
+    @Test
+    fun `the back stack changing while back plays out leaves the page it closed gone`() {
+        swipe(progress = 0.5f)
+        compose.runOnIdle { back.onBackPressed() }
+        repeat(3) { frame() }
+        compose.runOnIdle { backStack.removeAt(backStack.lastIndex) }
+        repeat(50) { frame() }
+        assertEquals(listOf(ROOT, BELOW), backStack.toList())
+        assertTrue("the page closed has gone, ${pose(TOP)}", pose(TOP).let { it == null || it.shiftX >= 0.25f * window.width })
+        assertEquals(1f, pose(BELOW)!!.scale, 0.001f)
+        assertEquals(0f, pose(BELOW)!!.shiftX, 0.5f)
     }
 
     @Test

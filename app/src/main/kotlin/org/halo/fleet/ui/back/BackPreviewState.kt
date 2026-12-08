@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -14,6 +15,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.platform.LocalContext
+import androidx.navigationevent.DirectNavigationEventInput
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -34,6 +37,7 @@ class BackPreviewState internal constructor(
     private val scope: CoroutineScope,
     private val resolver: ContentResolver,
     private val replaces: Boolean,
+    private val backAgain: () -> Unit,
 ) {
     /** The gesture's preview, from its start until back has taken effect or the surface has settled back. */
     var preview: BackPreview? by mutableStateOf(null)
@@ -46,20 +50,36 @@ class BackPreviewState internal constructor(
 
     private var settling: Job? = null
     private var committed = false
+    private var pendingBack: (() -> Unit)? = null
     private var animated = true
     private var startY = Float.NaN
     private var last: BackPreview? = null
     private val velocity = GestureVelocity()
 
-    /** Whether a gesture starting now is followed: not while a committed one plays out, nor after one removed the surface. */
-    internal fun begin(): Boolean {
-        if (committed) return false
+    /**
+     * How a gesture starting now goes. One that starts while a committed
+     * one plays out ends that at once, with the surface gone. Where back
+     * replaces the surface's content, the new gesture then goes back again
+     * when it commits, as the content below has it. The gesture's handler
+     * is the surface's, which must stay until the gesture ends, so the
+     * first back takes effect then too.
+     */
+    internal fun begin(): BackGesture {
+        if (committed) {
+            val back = pendingBack ?: return BackGesture.Ignored
+            settling?.cancel()
+            preview = (preview ?: last)?.copy(exit = 1f, bounce = 1f)
+            if (replaces) return BackGesture.Again
+            pendingBack = null
+            back()
+            return BackGesture.Ignored
+        }
         settling?.cancel()
         animated = animationsOn(resolver)
         startY = Float.NaN
         last = null
         velocity.reset()
-        return true
+        return BackGesture.Followed
     }
 
     internal fun move(event: BackEventCompat) {
@@ -94,21 +114,48 @@ class BackPreviewState internal constructor(
             return
         }
         committed = true
+        pendingBack = onBack
         settling = scope.launch {
             playOut(from, velocity.currentEased()) { preview = it }
-            if (replaces) {
-                // The content below already shows in place: it takes over, and the preview ends once it has.
-                val handedOver = CompletableDeferred<Unit>().also { handOver = it }
-                onBack()
-                repeat(HAND_OVER_FRAMES) { if (!handedOver.isCompleted) withFrameNanos {} }
-                handOver = null
-                preview = null
-                committed = false
-            } else {
-                onBack()
+            goBack()
+        }
+    }
+
+    /** Goes back for a gesture that started as a committed one played out, as [begin] says: that one, and then, where it [committed], again. */
+    internal fun again(committed: Boolean) {
+        settling = scope.launch {
+            goBack()
+            if (committed) {
+                // Once handlers know where the first back went.
+                repeat(2) { withFrameNanos {} }
+                backAgain()
             }
         }
     }
+
+    private suspend fun goBack() {
+        val handedOver = handOver ?: CompletableDeferred<Unit>().also { if (replaces) handOver = it }
+        pendingBack?.also { pendingBack = null }?.invoke()
+        if (replaces) {
+            // The content below already shows in place: it takes over, and the preview ends once it has.
+            repeat(HAND_OVER_FRAMES) { if (!handedOver.isCompleted) withFrameNanos {} }
+            handOver = null
+            preview = null
+            committed = false
+        }
+    }
+}
+
+/** How [BackPreviewState] takes a gesture. */
+internal enum class BackGesture {
+    /** It previews the gesture, and goes back when it commits. */
+    Followed,
+
+    /** It goes back for the gesture before, which it cut short, and back again when this one commits. */
+    Again,
+
+    /** It does nothing, the surface having gone. */
+    Ignored,
 }
 
 /**
@@ -120,7 +167,17 @@ class BackPreviewState internal constructor(
 fun rememberBackPreviewState(replaces: Boolean): BackPreviewState {
     val scope = rememberCoroutineScope()
     val resolver = LocalContext.current.contentResolver
-    return remember(scope, resolver, replaces) { BackPreviewState(scope, resolver, replaces) }
+    // Back again, after back cut short by it has taken effect, goes to whatever handles back then.
+    val again = remember { DirectNavigationEventInput() }
+    val dispatcher = LocalNavigationEventDispatcherOwner.current?.navigationEventDispatcher
+    val currentDispatcher by rememberUpdatedState(dispatcher)
+    DisposableEffect(dispatcher, again) {
+        dispatcher?.addInput(again)
+        onDispose { dispatcher?.removeInput(again) }
+    }
+    return remember(scope, resolver, replaces) {
+        BackPreviewState(scope, resolver, replaces, backAgain = { if (currentDispatcher != null) again.backCompleted() })
+    }
 }
 
 /** Handles back while [enabled], previewing it on [state]'s surface and then calling [onBack]. */
@@ -128,14 +185,22 @@ fun rememberBackPreviewState(replaces: Boolean): BackPreviewState {
 fun BackPreviewHandler(state: BackPreviewState, enabled: Boolean = true, onBack: () -> Unit) {
     val currentOnBack by rememberUpdatedState(onBack)
     PredictiveBackHandler(enabled) { events ->
-        val following = state.begin()
+        val gesture = state.begin()
         try {
-            events.collect { if (following) state.move(it) }
+            events.collect { if (gesture == BackGesture.Followed) state.move(it) }
         } catch (e: CancellationException) {
-            if (following) state.cancel()
+            when (gesture) {
+                BackGesture.Followed -> state.cancel()
+                BackGesture.Again -> state.again(committed = false)
+                BackGesture.Ignored -> Unit
+            }
             throw e
         }
-        if (following) state.commit { currentOnBack() }
+        when (gesture) {
+            BackGesture.Followed -> state.commit { currentOnBack() }
+            BackGesture.Again -> state.again(committed = true)
+            BackGesture.Ignored -> Unit
+        }
     }
 }
 

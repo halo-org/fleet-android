@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +43,7 @@ import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlin.reflect.KClass
 
 /**
  * A [NavDisplay] whose back looks like the system's default back between
@@ -74,6 +76,13 @@ fun <T : Any> BackPreviewNavDisplay(
     val currentBackStack by rememberUpdatedState(backStack)
     val currentOnBack by rememberUpdatedState(onBack)
     val latestScenes = remember { mutableStateOf<SceneState<T>?>(null) }
+    val gestureScenes = remember {
+        derivedStateOf {
+            latestScenes.value?.let { scenes ->
+                GestureScenes(leaving = SceneId(scenes.currentScene), revealed = scenes.previousScenes.lastOrNull()?.let(::SceneId))
+            }
+        }
+    }
     // Back again while one plays out is passed on once the screens show where the first went.
     val again = remember { DirectNavigationEventInput() }
     val back = remember(scope, resolver) {
@@ -88,6 +97,7 @@ fun <T : Any> BackPreviewNavDisplay(
                 if (to.isNotEmpty() && stack.size > to.size && stack.take(to.size) == to) repeat(stack.size - to.size) { currentOnBack() }
             },
             again = { again.backCompleted() },
+            scenes = { gestureScenes.value },
         )
     }
     val decorators = remember(back) { listOf(BackPreviewSceneDecorator<T>(back)) }
@@ -95,6 +105,7 @@ fun <T : Any> BackPreviewNavDisplay(
     latestScenes.value = scenes
     val keys = scenes.entries.map { it.contentKey }
     back.popping = remember(keys) { back.popped(keys) }
+    LaunchedEffect(back, keys) { back.supersede() }
 
     val systemBack = rememberNavigationEventState(scenes)
     NavigationBackHandler(
@@ -132,9 +143,15 @@ fun <T : Any> BackPreviewNavDisplay(
 /**
  * Back between NavDisplay's scenes: the system's gesture, which [input]
  * passes on to NavDisplay and holds in progress until back has played out,
- * and the [preview] the scenes are drawn with meanwhile. Once it has, back
- * goes to [destination], the back stack as it was to become, with [goBack].
- * Back again while one plays out ends that at once and goes [again].
+ * and the part each scene plays meanwhile, the current [scenes]' one
+ * leaving and the other revealed, with the preview they are drawn with.
+ * Once back has played out, it goes to [destination], the back stack as it
+ * was to become, with [goBack]. Back again while one plays out ends that at
+ * once and goes [again].
+ *
+ * The parts are the scenes' own rather than the transition's: a gesture can
+ * start while NavDisplay is still moving between scenes, as when one has
+ * just opened, and that leaves its transition between them part way.
  */
 @Stable
 private class SceneBack(
@@ -143,12 +160,18 @@ private class SceneBack(
     private val destination: () -> List<Any>,
     private val goBack: (List<Any>) -> Unit,
     private val again: () -> Unit,
+    private val scenes: () -> GestureScenes?,
 ) {
     val input = DirectNavigationEventInput()
 
-    /** The gesture's preview, kept after back has played out for the screen still leaving. */
-    var preview: BackPreview? by mutableStateOf(null)
-        private set
+    /** The gesture's preview. */
+    private var preview: BackPreview? by mutableStateOf(null)
+
+    /** The scenes the gesture moves, as they were when it started. */
+    private var held: GestureScenes? by mutableStateOf(null)
+
+    /** The scenes the last gesture that went back moved, and where it left them, until the one it closed has gone. */
+    private var departed: Departed? by mutableStateOf(null)
 
     /** Whether a gesture holds NavDisplay's scenes, from its start until back has played out or they have settled back. */
     var following by mutableStateOf(false)
@@ -164,6 +187,8 @@ private class SceneBack(
     private val velocity = GestureVelocity()
     private var playing: Job? = null
     private var ending: (() -> Unit)? = null
+    private var endingGoesBack = false
+    private var starting: Job? = null
 
     /** Whether entries with content [keys] are an earlier part of the last ones, as NavDisplay judges a pop. */
     fun popped(keys: List<Any>): Boolean {
@@ -172,30 +197,92 @@ private class SceneBack(
         return before != null && keys.isNotEmpty() && keys.size < before.size && before.subList(0, keys.size) == keys
     }
 
+    /** The part the scene [id] plays in back: in the gesture in progress, or the last that went back. */
+    fun part(id: SceneId): BackPart? {
+        if (following) {
+            held?.let {
+                if (it.leaving == id) return BackPart.Leaving
+                if (it.revealed == id) return BackPart.Revealed
+            }
+        }
+        // The scene it closed stays gone, should it not have been opened again, and the one it revealed in place while it shows.
+        val shows = scenes()?.leaving
+        return departed?.scenes?.let {
+            when (id) {
+                it.leaving -> BackPart.Leaving.takeIf { id != shows }
+                it.revealed -> BackPart.Returned.takeIf { id == shows }
+                else -> null
+            }
+        }
+    }
+
+    /** The preview the scene [id] is drawn with for its [part]. */
+    fun preview(id: SceneId): BackPreview? {
+        if (following && held?.let { it.leaving == id || it.revealed == id } == true) return preview
+        return departed?.takeIf { it.scenes.leaving == id }?.preview
+    }
+
+    /**
+     * Lets a gesture go when the back stack has changed under it, other
+     * than by going back, so that NavDisplay moves to where the stack is.
+     * The scene it was closing goes at once.
+     */
+    fun supersede() {
+        if (!following) return
+        playing?.cancel()
+        playing = null
+        ending = null
+        departed = held?.let { Departed(it, preview?.copy(exit = 1f, bounce = 1f)) }
+        input.backCancelled()
+        following = false
+        held = null
+        preview = null
+    }
+
+    /** Hears that the scene [id] has gone from the screen. */
+    fun gone(id: SceneId) {
+        if (departed?.scenes?.leaving == id) departed = null
+    }
+
     suspend fun follow(system: NavigationEventState<*>) {
         snapshotFlow { system.transitionState }.collect { transition ->
             if (transition is NavigationEventTransitionState.InProgress) {
                 if (!tracking) begin(transition.latestEvent)
-                if (following) move(transition.latestEvent)
+                move(transition.latestEvent)
             }
         }
     }
 
     private fun begin(event: NavigationEvent) {
-        endNow()
+        val wentBack = endNow()
         tracking = true
         startY = event.touchY
         velocity.reset()
-        if (!animationsOn(resolver)) return
-        following = true
         last = event
-        preview = BackPreview(event.progress, event.swipeEdge.toBackEdge())
+        if (!animationsOn(resolver)) return
+        if (wentBack) {
+            // Cutting short a back that went, it follows on from where the screens show that back went.
+            starting = scope.launch {
+                awaitRecomposed()
+                start()
+            }
+        } else {
+            start()
+        }
+    }
+
+    private fun start() {
+        val event = last ?: return
+        held = scenes()
+        following = true
+        preview = BackPreview(event.progress, event.swipeEdge.toBackEdge(), drag(startY, event.touchY))
         input.backStarted(event)
     }
 
     private fun move(event: NavigationEvent) {
         velocity.add(event.progress, event.frameTimeMillis)
         last = event
+        if (!following) return
         preview = BackPreview(event.progress, event.swipeEdge.toBackEdge(), drag(startY, event.touchY))
         input.backProgressed(event)
     }
@@ -203,11 +290,13 @@ private class SceneBack(
     fun cancel() {
         if (!tracking) return
         tracking = false
+        starting?.cancel()
         val from = preview?.takeIf { following } ?: return
         play(
             ending = {
                 input.backCancelled()
                 following = false
+                held = null
                 preview = null
             },
         ) { springBack(from, velocity.current()) { preview = it } }
@@ -223,9 +312,14 @@ private class SceneBack(
             from != null && event != null -> {
                 val to = destination()
                 play(
+                    goesBack = true,
                     ending = {
+                        // Cut short by another back, the leaving scene goes at once.
+                        departed = held?.let { Departed(it, preview?.copy(exit = 1f, bounce = 1f)) }
                         input.backCompleted()
                         following = false
+                        held = null
+                        preview = null
                         goBack(to)
                     },
                 ) {
@@ -236,11 +330,12 @@ private class SceneBack(
                     }
                 }
             }
-            ending != null -> {
+            ending != null || starting?.isActive == true -> {
+                starting?.cancel()
                 endNow()
                 scope.launch {
                     // Once the screens have recomposed where the first back went, and handlers know it.
-                    repeat(2) { withFrameNanos {} }
+                    awaitRecomposed()
                     again()
                 }
             }
@@ -248,21 +343,31 @@ private class SceneBack(
         }
     }
 
-    /** Runs [motion] and then [ending], or [ending] at once when another back cuts in. */
-    private fun play(ending: () -> Unit, motion: suspend () -> Unit) {
+    /** Runs [motion] and then [ending], or [ending] at once when another back cuts in. Where it [goesBack], so does [ending]. */
+    private fun play(goesBack: Boolean = false, ending: () -> Unit, motion: suspend () -> Unit) {
         endNow()
         this.ending = ending
+        endingGoesBack = goesBack
         playing = scope.launch {
             motion()
             endNow()
         }
     }
 
-    private fun endNow() {
+    /** Ends what plays at once, giving whether that went back. */
+    private fun endNow(): Boolean {
         playing?.cancel()
         playing = null
-        ending?.also { ending = null }?.invoke()
+        val ending = ending ?: return false
+        this.ending = null
+        ending()
+        return endingGoesBack
     }
+}
+
+/** Waits until the screens have recomposed after a change of the back stack, and handlers know it. */
+private suspend fun awaitRecomposed() {
+    repeat(2) { withFrameNanos {} }
 }
 
 private fun Int.toBackEdge(): Int = when (this) {
@@ -271,15 +376,32 @@ private fun Int.toBackEdge(): Int = when (this) {
     else -> BackEventCompat.EDGE_NONE
 }
 
+/** Identifies a scene as NavDisplay does, by its kind and key. */
+private data class SceneId(val type: KClass<*>, val key: Any)
+
+private fun SceneId(scene: Scene<*>): SceneId {
+    val undecorated = (scene as? PreviewedScene<*>)?.scene ?: scene
+    return SceneId(undecorated::class, undecorated.key)
+}
+
+/** The scenes a gesture moves: the one it would close, and the one it reveals. */
+private data class GestureScenes(val leaving: SceneId, val revealed: SceneId?)
+
+/** The scenes a gesture that went back moved, and the [preview] the one leaving keeps until it has gone. */
+private class Departed(val scenes: GestureScenes, val preview: BackPreview?)
+
 private class BackPreviewSceneDecorator<T : Any>(private val back: SceneBack) : SceneDecoratorStrategy<T> {
     override fun SceneDecoratorStrategyScope<T>.decorateScene(scene: Scene<T>): Scene<T> = PreviewedScene(scene, back)
 }
 
-private class PreviewedScene<T : Any>(private val scene: Scene<T>, private val back: SceneBack) : Scene<T> by scene {
+private class PreviewedScene<T : Any>(val scene: Scene<T>, private val back: SceneBack) : Scene<T> by scene {
+    private val id = SceneId(scene)
+
     override val content: @Composable () -> Unit = {
         with(LocalNavAnimatedContentScope.current) {
-            BackScreen(following = { back.following }, popping = { back.popping }, preview = { back.preview }, content = scene.content)
+            BackScreen(part = { back.part(id) }, popping = { back.popping }, preview = { back.preview(id) }, content = scene.content)
         }
+        DisposableEffect(back, id) { onDispose { back.gone(id) } }
     }
 
     override fun equals(other: Any?): Boolean = other is PreviewedScene<*> && other.scene == scene && other.back === back
