@@ -209,41 +209,56 @@ private fun LazyListScope.prompt(page: RolePage, onOpen: (String) -> Unit) {
     }
 }
 
-/** What is open over the page, outermost first. */
+/**
+ * What is open over the page, outermost first. What opens from a page of
+ * its own is composed in it, [above] it, so that it shows over it.
+ */
 @Composable
 private fun Opened(page: RolePage, open: List<String>, lookups: Map<ToolKey, ToolLookup?>, onOpen: (String) -> Unit, onClose: () -> Unit) {
-    for (key in open) {
-        when {
-            key == PROMPT -> PromptReader(page, onClose)
-            key == COMPACTION -> DetailSheet(stringResource(R.string.role_section_compaction), null, onClose) {
-                page.sections.find { it.kind == SectionKind.Compaction }?.rows?.forEach { row ->
-                    row as PlainRow
-                    Fact(row.label) { Prose(row.value ?: row.text.orEmpty()) }
-                }
-            }
-            key.startsWith("section:") -> page.sections.find { "section:${it.kind}" == key }?.let { SectionPage(it, onOpen, onClose) }
-            else -> page.sections.firstNotNullOfOrNull { section -> section.rows.find { it.key == key }?.let { section to it } }?.let { (section, row) ->
-                when (row) {
-                    is SelectionRow -> {
-                        val title = if (section.rows.size == 1 && row.lookUp == null) stringResource(section.kind.title) else row.name
-                        val subtitle = if (title == row.name) null else row.name
-                        DetailSheet(title, subtitle, onClose, code = title == row.name) {
-                            SelectionDetails(row, row.lookUp?.let(lookups::get), row.lookUp in lookups)
-                        }
-                    }
-                    is ParameterRow -> DetailSheet(row.label, null, onClose) { ParameterDetails(row) }
-                    is PlainRow -> Unit
-                }
+    val key = open.firstOrNull() ?: return
+    val above: @Composable () -> Unit = { Opened(page, open.drop(1), lookups, onOpen, onClose) }
+    when {
+        key == PROMPT -> PromptReader(page, onClose, above)
+        key.startsWith("section:") -> page.sections.find { "section:${it.kind}" == key }?.let { SectionPage(it, onOpen, onClose, above) }
+        else -> {
+            OpenedSheet(page, key, lookups, onClose)
+            above()
+        }
+    }
+}
+
+/** The details [key] opens in a sheet, as of the model or a tool. */
+@Composable
+private fun OpenedSheet(page: RolePage, key: String, lookups: Map<ToolKey, ToolLookup?>, onClose: () -> Unit) {
+    if (key == COMPACTION) {
+        DetailSheet(stringResource(R.string.role_section_compaction), null, onClose) {
+            page.sections.find { it.kind == SectionKind.Compaction }?.rows?.forEach { row ->
+                row as PlainRow
+                Fact(row.label) { Prose(row.value ?: row.text.orEmpty()) }
             }
         }
+        return
+    }
+    val (section, row) = page.sections.firstNotNullOfOrNull { section -> section.rows.find { it.key == key }?.let { section to it } } ?: return
+    when (row) {
+        is SelectionRow -> {
+            val title = if (section.rows.size == 1 && row.lookUp == null) stringResource(section.kind.title) else row.name
+            val subtitle = if (title == row.name) null else row.name
+            DetailSheet(title, subtitle, onClose, code = title == row.name) {
+                SelectionDetails(row, row.lookUp?.let(lookups::get), row.lookUp in lookups)
+            }
+        }
+        is ParameterRow -> DetailSheet(row.label, null, onClose) { ParameterDetails(row) }
+        is PlainRow -> Unit
     }
 }
 
 /** A section's rows on a page of their own: tools, toolkits or parameters. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun SectionPage(section: RoleSection, onOpen: (String) -> Unit, onClose: () -> Unit) {
+private fun SectionPage(section: RoleSection, onOpen: (String) -> Unit, onClose: () -> Unit, above: @Composable () -> Unit) {
     FocusedPage(title = stringResource(section.kind.title), onBack = onClose) { padding ->
+        above()
         LazyColumn(
             contentPadding = PaddingValues(
                 start = 16.dp,
@@ -423,13 +438,14 @@ private fun ParameterDetails(row: ParameterRow) {
 
 /** The whole system prompt as Markdown, with **Copy system prompt**, which copies it as written. */
 @Composable
-private fun PromptReader(page: RolePage, onClose: () -> Unit) {
+private fun PromptReader(page: RolePage, onClose: () -> Unit, above: @Composable () -> Unit) {
     FocusedPage(
         title = stringResource(R.string.role_section_system_prompt),
         onBack = onClose,
         containerColor = MaterialTheme.colorScheme.surface,
         actions = { CopyButton({ page.systemPrompt }, stringResource(R.string.copy_system_prompt), iconSize = 24.dp) },
     ) { padding ->
+        above()
         val blocks = page.promptBlocks
         LazyColumn(
             contentPadding = PaddingValues(

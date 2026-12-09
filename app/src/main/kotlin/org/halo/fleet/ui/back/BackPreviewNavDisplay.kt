@@ -422,7 +422,7 @@ private class SceneBack(
 }
 
 /** Waits until the screens have recomposed after a change of the back stack, and handlers know it. */
-private suspend fun awaitRecomposed() {
+internal suspend fun awaitRecomposed() {
     repeat(2) { withFrameNanos {} }
 }
 

@@ -45,13 +45,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.CancellationException
 import org.halo.fleet.R
-import org.halo.fleet.ui.back.BackPreviewHandler
-import org.halo.fleet.ui.back.backPreview
-import org.halo.fleet.ui.back.rememberBackPreviewState
+import org.halo.fleet.ui.back.WindowPage
 
 /** An image in a message, loaded when it is first shown. Tapping it opens [onOpen]. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -115,16 +111,10 @@ fun BlobImage(id: String, images: BlobImages, onOpen: (String) -> Unit, modifier
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ImageViewer(id: String, images: BlobImages, onClose: () -> Unit) {
-    Dialog(
-        onDismissRequest = onClose,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-    ) {
-        val back = rememberBackPreviewState(replaces = false)
-        BackPreviewHandler(back, onBack = onClose)
+    WindowPage(key = id, onBack = onClose) {
         BoxWithConstraints(
             Modifier
                 .fillMaxSize()
-                .backPreview { back.preview }
                 .background(Color.Black),
             contentAlignment = Alignment.Center,
         ) {

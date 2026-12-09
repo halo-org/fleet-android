@@ -7,4 +7,9 @@
         <item name="android:windowSplashScreenBackground">@color/window_background</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_mark</item>
     </style>
+
+    <!-- A page over the whole window, and the windows it opens, such as sheets, draw their own scrims rather than dimming what is behind. -->
+    <style name="WindowPage">
+        <item name="android:backgroundDimEnabled">false</item>
+    </style>
 </resources>

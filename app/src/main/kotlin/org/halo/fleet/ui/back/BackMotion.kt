@@ -105,6 +105,11 @@ internal fun releaseBounce(from: BackPreview, easedVelocity: Float): Float {
 /** How far the finger has moved down since [startY], or not at all for back from a button, which has no touch. */
 internal fun drag(startY: Float, touchY: Float): Float = (touchY - startY).takeIf { it.isFinite() } ?: 0f
 
+/** Plays back without a gesture out from the start, as [BackScreen] plays a pop. */
+internal suspend fun popOut(onFrame: (BackPreview) -> Unit) {
+    animate(0f, 1f, animationSpec = PopTween) { exit, _ -> onFrame(BackPreview(0f, exit = exit)) }
+}
+
 /** Springs a cancelled gesture's surfaces back from [from] into place, starting at the gesture's [velocity]. */
 internal suspend fun springBack(from: BackPreview, velocity: Float, onFrame: (BackPreview) -> Unit) {
     animate(from.progress, 0f, velocity, CancelSpring) { progress, _ -> onFrame(from.copy(progress = progress)) }
@@ -141,7 +146,8 @@ internal enum class BackPart {
  * the same way from the start, while the transition, which should use
  * [backTransform], keeps it until back has played out. Touches pass through
  * a screen back takes away to the one below, and a screen [reopened] as
- * back takes it away is back in place at once.
+ * back takes it away is back in place at once. Pages the screen opens over
+ * the whole window show with [WindowPages].
  */
 @Composable
 internal fun AnimatedVisibilityScope.BackScreen(
@@ -190,7 +196,7 @@ internal fun AnimatedVisibilityScope.BackScreen(
         null -> if (withPop) Moving else Still
     }
     val closing = leaving && (withPop || part == BackPart.Leaving)
-    TouchesPassing(closing, modifier) { UnfocusedWhile(moved, content) }
+    TouchesPassing(closing, modifier) { UnfocusedWhile(moved) { WindowPages(content) } }
 }
 
 /**

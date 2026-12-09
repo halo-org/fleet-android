@@ -26,10 +26,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import org.halo.fleet.R
 import org.halo.fleet.sync.Event
+import org.halo.fleet.ui.back.WindowPage
 import org.halo.fleet.ui.conversation.CopyButton
 
 /** A row's events exactly as Fleet sent them, as selectable JSON over the whole window. */
@@ -39,7 +38,7 @@ fun RawEventsDialog(events: List<Event>, onClose: () -> Unit) {
     val title = stringResource(R.string.trace_events, events.joinToString(", ") { it.cursor })
     // Events can be large, so their JSON is written off the main thread.
     val json by produceState<String?>(null, events) { value = withContext(Dispatchers.Default) { rawEventsJson(events) } }
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    WindowPage(key = title, onBack = onClose) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             topBar = {

@@ -40,12 +40,8 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import org.halo.fleet.R
-import org.halo.fleet.ui.back.BackPreviewHandler
-import org.halo.fleet.ui.back.backPreview
-import org.halo.fleet.ui.back.rememberBackPreviewState
+import org.halo.fleet.ui.back.WindowPage
 import org.halo.fleet.ui.toggled
 
 /**
@@ -207,8 +203,9 @@ fun SwitchRow(
 /**
  * A focused editor or reader over the whole window, with a top app bar
  * titled [title] that leads back, its [actions] and [bottomBar]. Back closes it,
- * following the predictive back gesture. The content is centered at most
- * [maxWidth] wide on large screens, on [containerColor].
+ * following the predictive back gesture, as a [WindowPage]. The content is
+ * centered at most [maxWidth] wide on large screens, on [containerColor].
+ * What opens from the page, such as a sheet, belongs in [content].
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -221,13 +218,10 @@ fun FocusedPage(
     bottomBar: @Composable () -> Unit = {},
     content: @Composable (PaddingValues) -> Unit,
 ) {
-    Dialog(onDismissRequest = onBack, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        val back = rememberBackPreviewState(replaces = false)
-        BackPreviewHandler(back, onBack = onBack)
+    WindowPage(key = title, onBack = onBack) {
         Scaffold(
             modifier = modifier
                 .fillMaxSize()
-                .backPreview { back.preview }
                 .semantics { paneTitle = title },
             containerColor = containerColor,
             topBar = {

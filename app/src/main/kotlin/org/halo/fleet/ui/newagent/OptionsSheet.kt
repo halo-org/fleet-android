@@ -30,6 +30,9 @@ import org.halo.fleet.R
 import org.halo.fleet.form.FieldForm
 import org.halo.fleet.sync.RoleSummary
 import org.halo.fleet.ui.form.FieldSettingRows
+import org.halo.fleet.ui.back.WindowPages
+import org.halo.fleet.ui.back.rememberWindowPageHost
+import org.halo.fleet.ui.back.revealedBy
 import org.halo.fleet.ui.sheetCatchPoint
 
 /**
@@ -41,21 +44,25 @@ import org.halo.fleet.ui.sheetCatchPoint
 @Composable
 fun OptionsSheet(role: RoleSummary, form: FieldForm, wide: Boolean, onDismiss: () -> Unit) {
     val title = stringResource(R.string.new_agent_options_for, role.label)
+    // The pages its rows open reveal it, rather than the screen under it, as back takes them away.
+    val pages = rememberWindowPageHost()
     if (wide) {
-        BasicAlertDialog(onDismissRequest = onDismiss, modifier = Modifier.semantics { paneTitle = title }) {
-            Surface(
-                shape = MaterialTheme.shapes.extraLarge,
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                modifier = Modifier.heightIn(max = 640.dp),
-            ) {
-                Column {
-                    Row(Modifier.padding(start = 24.dp, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OptionsTitle(role, Modifier.weight(1f))
-                        IconButton(onClick = onDismiss) {
-                            Icon(painterResource(R.drawable.ic_close), stringResource(R.string.close_options))
+        BasicAlertDialog(onDismissRequest = onDismiss, modifier = Modifier.semantics { paneTitle = title }.revealedBy(pages)) {
+            WindowPages(pages) {
+                Surface(
+                    shape = MaterialTheme.shapes.extraLarge,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.heightIn(max = 640.dp),
+                ) {
+                    Column {
+                        Row(Modifier.padding(start = 24.dp, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            OptionsTitle(role, Modifier.weight(1f))
+                            IconButton(onClick = onDismiss) {
+                                Icon(painterResource(R.drawable.ic_close), stringResource(R.string.close_options))
+                            }
                         }
+                        OptionRows(form, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp))
                     }
-                    OptionRows(form, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp))
                 }
             }
         }
@@ -63,10 +70,12 @@ fun OptionsSheet(role: RoleSummary, form: FieldForm, wide: Boolean, onDismiss: (
         ModalBottomSheet(
             onDismissRequest = onDismiss,
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            modifier = Modifier.semantics { paneTitle = title },
+            modifier = Modifier.semantics { paneTitle = title }.revealedBy(pages),
         ) {
-            OptionsTitle(role, Modifier.padding(horizontal = 24.dp))
-            OptionRows(form, Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 24.dp))
+            WindowPages(pages) {
+                OptionsTitle(role, Modifier.padding(horizontal = 24.dp))
+                OptionRows(form, Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 24.dp))
+            }
         }
     }
 }
