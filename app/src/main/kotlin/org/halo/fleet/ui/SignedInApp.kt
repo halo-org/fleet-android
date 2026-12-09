@@ -229,7 +229,7 @@ fun SignedInApp(signedIn: SignedInSession, container: AppContainer) {
             AgentScreen(signedIn, agent, list.agents, roleTitles, chrome)
         },
         subagentsScreen = { destination, chrome ->
-            SubagentsScreen(signedIn, destination.parent, list.agents, roleTitles, chrome)
+            SubagentsScreen(signedIn, destination.parent, destination.call, list.agents, roleTitles, chrome)
         },
         roleScreen = { destination -> RoleDestination(destination, signedIn, newAgent, backStack) },
         providerScreen = { destination -> ProviderDestination(destination, signedIn.providers, signedIn.signIns, backStack) },
@@ -431,7 +431,7 @@ fun AgentNavigation(
                             onBack = { backStack.removeLastOrNull() },
                             onRetryConnection = onRetryConnection,
                             onOpenSubagent = { id -> backStack.add(Destination.Agent(id)) },
-                            onOpenSubagents = { id -> backStack.add(Destination.Subagents(id)) },
+                            onOpenSubagents = { id, call -> backStack.add(Destination.Subagents(id, call)) },
                             onOpenRole = { backStack.add(Destination.Role(it)) },
                             listMakesRoom = listMakesRoom && LocalListDetailSceneScope.current != null,
                             onDetailsBeside = { details, open ->
@@ -443,7 +443,8 @@ fun AgentNavigation(
                         pane(key) { agentScreen(key, chrome) }
                     }
                     // An agent's subagents open over it in the same pane, and each opens over the list of them.
-                    entry<Destination.Subagents>(metadata = DetailPaneMetadata) { key ->
+                    // Keyed so that no call ID can be mistaken for the screen of all of them.
+                    entry<Destination.Subagents>(clazzContentKey = { "subagents:${it.parent}:" + (it.call?.let { call -> "call:$call" } ?: "all") }, metadata = DetailPaneMetadata) { key ->
                         val chrome = DetailChrome(
                             listShowing = LocalListDetailSceneScope.current != null && !hidden,
                             onTop = LocalBackStackTop.current == key,
@@ -454,6 +455,11 @@ fun AgentNavigation(
                             onBack = { backStack.removeLastOrNull() },
                             onRetryConnection = onRetryConnection,
                             onOpenSubagent = { id -> backStack.add(Destination.Agent(id)) },
+                            // A call's subagents give way to all of the agent's, which back leaves as it would have.
+                            onOpenSubagents = { id, call ->
+                                val index = backStack.lastIndexOf(key)
+                                if (index >= 0) backStack[index] = Destination.Subagents(id, call)
+                            },
                         )
                         pane(key) { subagentsScreen(key, chrome) }
                     }
@@ -584,7 +590,7 @@ internal fun NavBackStack<Destination>.openParent(parent: Destination.Agent) {
     val underList = getOrNull(lastIndex - 2)
     when {
         below is Destination.Agent && below.id == parent.id -> removeLastOrNull()
-        below == Destination.Subagents(parent.id) && underList is Destination.Agent && underList.id == parent.id -> {
+        below is Destination.Subagents && below.parent == parent.id && underList is Destination.Agent && underList.id == parent.id -> {
             removeAt(lastIndex)
             removeAt(lastIndex)
             this[lastIndex] = parent

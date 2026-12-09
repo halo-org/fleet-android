@@ -49,6 +49,25 @@ class SubagentsScreenshotTest(private val appearance: Appearance) {
     @Test
     fun live() = capture("subagents_live", SubagentView.Live, live = SampleSubagents.live)
 
+    /** The subagents of one call, named under the tabs as its Trace row names it, long enough to end in an ellipsis. */
+    @Test
+    fun call() = capture(
+        "subagents_call",
+        SubagentView.Live,
+        live = SampleSubagents.live,
+        scope = CallScope("call_review", "linear · delegate_async", "Review each module under src/ for session handling, rate limits and SQL injection"),
+    )
+
+    /** A call this session has not shown, as after process death, named by its ID. */
+    @Test
+    fun callUnknown() = capture(
+        "subagents_call_unknown",
+        SubagentView.Live,
+        live = SampleSubagents.live,
+        scope = CallScope("call_review"),
+        only = setOf(Appearance.PhoneLight),
+    )
+
     @Test
     fun ended() = capture("subagents_ended", SubagentView.Ended, ended = SampleSubagents.endedRows, only = LIGHT_AND_DARK)
 
@@ -87,6 +106,7 @@ class SubagentsScreenshotTest(private val appearance: Appearance) {
         live: SubagentRows = SubagentRows(),
         ended: SubagentRows = SubagentRows(),
         parentTitle: String = "Summarize customer feedback",
+        scope: CallScope? = null,
         only: Set<Appearance> = Appearance.entries.toSet(),
         tolerance: Float = 0f,
     ) {
@@ -101,7 +121,11 @@ class SubagentsScreenshotTest(private val appearance: Appearance) {
                     val list = AgentList().apply { page(SampleAgents.all) }
                     val state = AgentListState(list.snapshot, complete = true, status = SubscriptionStatus.Live)
                     val backStack = remember {
-                        NavBackStack<Destination>(Destination.AgentList, Destination.Agent(SampleAgents.READY), Destination.Subagents(SampleAgents.READY))
+                        NavBackStack<Destination>(
+                            Destination.AgentList,
+                            Destination.Agent(SampleAgents.READY),
+                            Destination.Subagents(SampleAgents.READY, scope?.id),
+                        )
                     }
                     AgentNavigation(
                         backStack = backStack,
@@ -123,6 +147,7 @@ class SubagentsScreenshotTest(private val appearance: Appearance) {
                                 chrome = chrome,
                                 onChooseView = {},
                                 onLoad = {},
+                                scope = scope,
                             )
                         },
                     )

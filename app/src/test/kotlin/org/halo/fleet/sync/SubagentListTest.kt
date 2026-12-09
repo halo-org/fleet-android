@@ -15,9 +15,10 @@ class SubagentListTest {
         order: Long,
         version: String = "10",
         parent: String = "1",
+        call: String = "call",
     ) = ChildSummary(
         id = id,
-        parent = AgentParent(parent, "call"),
+        parent = AgentParent(parent, call),
         role = "helper",
         version = version,
         state = state,
@@ -37,6 +38,19 @@ class SubagentListTest {
 
         assertEquals(listOf("4", "2", "5", "3"), list.liveIds)
         assertEquals(listOf("7", "6"), list.endedIds)
+    }
+
+    @Test
+    fun `a call's list keeps only the subagents that call created`() {
+        val list = SubagentList("1", call = "a")
+        list.page(ChildState.Working, listOf(child("4", ChildState.Working, 40, call = "a")), nextPage = null)
+
+        // Another call's subagent, or another agent's with the same call ID, changes nothing.
+        assertFalse(list.update(listOf(child("5", ChildState.Working, 50, call = "b")), emptyList()))
+        assertFalse(list.update(listOf(child("6", ChildState.Working, 60, parent = "2", call = "a")), emptyList()))
+        assertTrue(list.update(listOf(child("7", ChildState.Working, 70, call = "a")), emptyList()))
+
+        assertEquals(listOf("7", "4"), list.liveIds)
     }
 
     @Test

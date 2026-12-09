@@ -13,9 +13,9 @@ sealed interface Destination : NavKey {
     @Serializable
     data class Agent(val id: String, val call: String? = null) : Destination
 
-    /** The subagents of agent [parent]. */
+    /** The subagents of agent [parent], or only those its tool [call] created. */
     @Serializable
-    data class Subagents(val parent: String) : Destination
+    data class Subagents(val parent: String, val call: String? = null) : Destination
 
     @Serializable
     data object NewAgent : Destination

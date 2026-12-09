@@ -44,3 +44,9 @@ Some lists can hold thousands of things, such as an agent's subagents.
 - **Counts only where the server keeps them.** Without a count from Fleet,
   labels and menu items show none rather than counting what happens to be
   loaded.
+- **A narrowed list says so.** A list narrowed to part of itself, such as
+  one call's subagents, keeps its title and names what narrows it under
+  its tabs, as its source names it, in a selected input chip with a close
+  icon, as Material shows an applied filter. Removing the chip shows the
+  whole list in the narrowed one's place, so back still leads where it
+  did.

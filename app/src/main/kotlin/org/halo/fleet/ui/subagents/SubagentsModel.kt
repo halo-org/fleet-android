@@ -59,8 +59,9 @@ typealias PagesRead = IntArray
  * One agent's subagents for its Subagents screen, as [SubagentList] keeps
  * them: Live reads working subagents and then idle ones, and Ended reads
  * only once it is first shown, each 100 at a time, newest first, on demand.
+ * With a [call], it reads and keeps only the subagents that tool call created.
  *
- * Collection updates for this parent apply as they arrive. When the
+ * Collection updates for these subagents apply as they arrive. When the
  * collection stream starts afresh after a revision newer than a page read
  * here, or while a page is on its way, or after Fleet refused to resume,
  * changes may have been missed, so the subagents are read again, as far
@@ -76,6 +77,7 @@ typealias PagesRead = IntArray
  */
 class SubagentsModel(
     val parent: String,
+    val call: String? = null,
     private val read: suspend (path: String) -> ApiResponse,
     changes: Flow<CollectionChange> = emptyFlow(),
     scope: CoroutineScope,
@@ -86,7 +88,7 @@ class SubagentsModel(
     private val slowAfter: Duration = 1.seconds,
 ) : ViewModel(scope) {
 
-    private var list = SubagentList(parent)
+    private var list = SubagentList(parent, call)
 
     /** A list being read again, after a fresh start of the stream or process death, which takes over once read. */
     private var fresh: SubagentList? = null
@@ -207,7 +209,8 @@ class SubagentsModel(
 
     private suspend fun readPage(into: SubagentList, state: ChildState) {
         val from = into.next(state)?.let { "&from=${encode(it)}" }.orEmpty()
-        val response = read("/agents?parent=${encode(parent)}&state=${state.query}&direction=backward&limit=$PAGE_SIZE$from")
+        val scope = call?.let { "&call=${encode(it)}" }.orEmpty()
+        val response = read("/agents?parent=${encode(parent)}$scope&state=${state.query}&direction=backward&limit=$PAGE_SIZE$from")
         val page = withContext(decoding) { FleetJson.decodeFromJsonElement(AgentsPage.serializer(), response.data ?: JsonNull) }
         into.page(state, page.agents, page.next)
         val revision = response.revision ?: "0"
@@ -223,7 +226,7 @@ class SubagentsModel(
     private fun refresh(slowly: Boolean = false) {
         for (job in loading.values) job.cancel()
         loading.clear()
-        val next = SubagentList(parent)
+        val next = SubagentList(parent, call)
         val reach = Reach(like = if (restoring == null) list else null, pages = restoring)
         fresh = next
         oldestRead = null

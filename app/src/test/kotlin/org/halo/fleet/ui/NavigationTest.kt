@@ -157,6 +157,10 @@ class NavigationTest {
         val nested = stack(Destination.Agent("1"), Destination.Subagents("1"), Destination.Agent("2"), Destination.Subagents("2"))
         assertTrue(nested.closeRemoved(listOf("2")) { false })
         assertEquals(listOf(Destination.AgentList, Destination.Agent("1"), Destination.Subagents("1")), nested.toList())
+
+        val scoped = stack(Destination.Agent("1"), Destination.Subagents("1", "call"))
+        assertTrue(scoped.closeRemoved(listOf("1")) { false })
+        assertEquals(listOf(Destination.AgentList), scoped.toList())
     }
 
     @Test
@@ -168,6 +172,10 @@ class NavigationTest {
         val overList = stack(Destination.Agent("1"), Destination.Subagents("1"), Destination.Agent("2"))
         overList.openParent(Destination.Agent("1", "call"))
         assertEquals(listOf(Destination.AgentList, Destination.Agent("1", "call")), overList.toList())
+
+        val overCallList = stack(Destination.Agent("1"), Destination.Subagents("1", "call"), Destination.Agent("2"))
+        overCallList.openParent(Destination.Agent("1", "call"))
+        assertEquals(listOf(Destination.AgentList, Destination.Agent("1", "call")), overCallList.toList())
 
         val alone = stack(Destination.Agent("2"))
         alone.openParent(Destination.Agent("1", "call"))

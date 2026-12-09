@@ -51,8 +51,9 @@ class SubagentsModelTest {
     private val fleet = FakeFleet()
     private val changes = MutableSharedFlow<CollectionChange>(extraBufferCapacity = 64)
 
-    private fun TestScope.model(restore: PagesRead? = null) = SubagentsModel(
+    private fun TestScope.model(restore: PagesRead? = null, call: String? = null) = SubagentsModel(
         parent = "1",
+        call = call,
         read = fleet::read,
         changes = changes,
         scope = backgroundScope,
@@ -60,17 +61,18 @@ class SubagentsModelTest {
         decoding = UnconfinedTestDispatcher(testScheduler),
     )
 
-    private fun child(id: String, state: ChildState, order: Long, version: String = "10") = ChildSummary(
+    private fun child(id: String, state: ChildState, order: Long, version: String = "10", call: String = "call") = ChildSummary(
         id = id,
-        parent = AgentParent("1", "call"),
+        parent = AgentParent("1", call),
         version = version,
         state = state,
         since = order,
         position = "${state.name.lowercase()}:$order:$id",
     )
 
-    private fun path(state: String, from: String? = null) =
-        "/agents?parent=1&state=$state&direction=backward&limit=100" + (from?.let { "&from=" + it.replace(":", "%3A") } ?: "")
+    private fun path(state: String, from: String? = null, call: String? = null) =
+        "/agents?parent=1" + (call?.let { "&call=$it" } ?: "") + "&state=$state&direction=backward&limit=100" +
+            (from?.let { "&from=" + it.replace(":", "%3A") } ?: "")
 
     private val SubagentRows.ids get() = rows.map { it.id }
 
@@ -315,6 +317,48 @@ class SubagentsModelTest {
         assertEquals(listOf("4", "2"), model.live.ids)
         assertEquals(listOf("1"), model.ended.ids)
         assertFalse(model.live.failed)
+    }
+
+    @Test
+    fun `a call's subagents are read with the call, and only that call's updates reach them`() = runTest {
+        fleet.page(path("working", call = "call_1"), "10", listOf(child("3", ChildState.Working, 30, call = "call_1")))
+        fleet.page(path("idle", call = "call_1"), "10", emptyList())
+        fleet.page(path("ended", call = "call_1"), "10", emptyList())
+        val model = model(call = "call_1")
+
+        model.show(SubagentView.Live)
+        model.show(SubagentView.Ended)
+        runCurrent()
+        assertEquals(setOf(path("working", call = "call_1"), path("idle", call = "call_1"), path("ended", call = "call_1")), fleet.reads.toSet())
+        assertEquals(3, fleet.reads.size)
+
+        changes.emit(CollectionChange.Update(AgentsUpdate(listOf(child("4", ChildState.Working, 40, version = "11", call = "call_2"))), "11"))
+        changes.emit(CollectionChange.Update(AgentsUpdate(listOf(child("5", ChildState.Working, 50, version = "12", call = "call_1"))), "12"))
+        changes.emit(CollectionChange.Update(AgentsUpdate(listOf(child("3", ChildState.Ended, 60, version = "13", call = "call_1"))), "13"))
+        runCurrent()
+
+        assertEquals(listOf("5"), model.live.ids)
+        assertEquals(listOf("3"), model.ended.ids)
+    }
+
+    @Test
+    fun `a call's subagents are read again with the call, after a fresh start and after process death`() = runTest {
+        fleet.page(path("working", call = "call_1"), "10", listOf(child("3", ChildState.Working, 30, call = "call_1")))
+        fleet.page(path("idle", call = "call_1"), "10", emptyList())
+        val before = model(call = "call_1")
+        before.show(SubagentView.Live)
+        runCurrent()
+
+        changes.emit(CollectionChange.Restart("20", reset = true))
+        runCurrent()
+        val pages = before.pagesRead()
+        val after = model(restore = pages, call = "call_1")
+        after.show(SubagentView.Live)
+        runCurrent()
+
+        val scans = fleet.reads.filter { it.startsWith("/agents?") }
+        assertEquals(List(3) { listOf(path("working", call = "call_1"), path("idle", call = "call_1")) }.flatten(), scans)
+        assertEquals(listOf("3"), after.live.ids)
     }
 
     @Test

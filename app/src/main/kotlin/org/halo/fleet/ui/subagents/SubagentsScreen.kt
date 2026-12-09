@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -22,18 +23,22 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.InputChip
+import androidx.compose.material3.InputChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -54,7 +59,10 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -80,19 +88,23 @@ import org.halo.fleet.ui.itemMotion
 import org.halo.fleet.ui.rememberTransitions
 import org.halo.fleet.ui.trace.AgentDot
 import org.halo.fleet.ui.trace.agentDot
+import org.halo.fleet.ui.trace.callName
 import org.halo.fleet.ui.trace.color
 import org.halo.fleet.ui.trace.linkRole
 import org.halo.fleet.ui.trace.subagentStatus
 
 /**
- * The subagents of agent [parent], over the agent in its pane. Its pages,
- * view and places last as long as the screen's place in the back stack, and
- * through process death the view, places and how many pages were read.
+ * The subagents of agent [parent], or only those its tool [call] created,
+ * over the agent in its pane. Its pages, view and places last as long as
+ * the screen's place in the back stack, and through process death the
+ * view, places and how many pages were read. A call is named as Trace last
+ * showed it, or by its ID when this session has not shown it.
  */
 @Composable
 fun SubagentsScreen(
     signedIn: SignedInSession,
     parent: String,
+    call: String?,
     agents: Agents,
     roleTitles: Map<String, String>,
     chrome: DetailChrome,
@@ -102,6 +114,7 @@ fun SubagentsScreen(
     val model = viewModel {
         SubagentsModel(
             parent = parent,
+            call = call,
             read = signedIn::read,
             changes = signedIn.agents.changes,
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
@@ -129,6 +142,13 @@ fun SubagentsScreen(
     LaunchedEffect(summary) { summary?.let(signedIn.knownAgents::remember) }
     val parentTitle = newestMetadata(summary, known[parent])?.let { agentTitle(it, roleTitles.roleTitle(it.role)) }
         ?: stringResource(R.string.agent_fallback_title, parent.takeLast(6))
+    // Read once and kept, since a call's name and arguments never change.
+    val scope = call?.let {
+        rememberSaveable(saver = CallScopeSaver) {
+            val name = signedIn.conversations.trace(parent)?.callName(call)
+            CallScope(call, name?.name, name?.summary.orEmpty())
+        }
+    }
     SubagentsContent(
         view = view,
         live = model.live,
@@ -139,8 +159,19 @@ fun SubagentsScreen(
         onChooseView = { view = it },
         onLoad = model::load,
         onOpening = signedIn.agents::merge,
+        scope = scope,
+        onShowAll = { chrome.onOpenSubagents(parent, null) },
     )
 }
+
+/** The tool call a Subagents screen lists the subagents of: its [id], and its [name] and arguments when known. */
+@Immutable
+data class CallScope(val id: String, val name: String? = null, val summary: String = "")
+
+private val CallScopeSaver = listSaver<CallScope, String?>(
+    save = { listOf(it.id, it.name, it.summary) },
+    restore = { CallScope(it[0]!!, it[1], it[2].orEmpty()) },
+)
 
 /**
  * The Subagents screen: **Live** and **Ended** as tabs under the top bar,
@@ -149,6 +180,9 @@ fun SubagentsScreen(
  * there as new subagents arrive, while one scrolled down keeps its rows
  * where they are. The way back and the pane title name the agent whose
  * subagents these are.
+ *
+ * Scoped to a tool call, a chip under the tabs names the call as its Trace
+ * row does, and removing it shows all of the agent's subagents instead.
  */
 @Composable
 fun SubagentsContent(
@@ -162,6 +196,8 @@ fun SubagentsContent(
     onLoad: (SubagentView) -> Unit,
     /** Hears of a subagent as it opens, whose summary its screen can show at once. */
     onOpening: (ChildSummary) -> Unit = {},
+    scope: CallScope? = null,
+    onShowAll: () -> Unit = {},
 ) {
     val liveList = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
     val endedList = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
@@ -173,9 +209,14 @@ fun SubagentsContent(
     val emptied = showing.rows.isEmpty() && showing.more && !showing.loading && !showing.failed
     val load by rememberUpdatedState(onLoad)
     LaunchedEffect(view, emptied, showing.reads) { if (emptied) load(view) }
+    val callName = scope?.let { callLabel(it) }
     DetailScreen(
         title = stringResource(R.string.subagents),
-        paneTitle = stringResource(R.string.subagents_of, parentTitle),
+        paneTitle = if (callName == null) {
+            stringResource(R.string.subagents_of, parentTitle)
+        } else {
+            stringResource(R.string.subagents_of_call, parentTitle, callName.spoken)
+        },
         listShowing = chrome.listShowing,
         stalled = chrome.stalled,
         connection = chrome.connection,
@@ -190,6 +231,7 @@ fun SubagentsContent(
     ) {
         Column(Modifier.fillMaxSize()) {
             ViewTabs(view, onChooseView)
+            if (callName != null) ScopeChip(callName, onShowAll)
             val transitions = rememberTransitions()
             // The two views are one list, so only the rows crossfade.
             AnimatedContent(
@@ -214,6 +256,59 @@ fun SubagentsContent(
                     onLoad = { onLoad(shown) },
                 )
             }
+        }
+    }
+}
+
+/** A call as the scope chip shows it: its label, its arguments, and both as one phrase. */
+private class CallLabel(val name: String, val summary: String) {
+    val spoken: String get() = listOf(name, summary).filter { it.isNotEmpty() }.joinToString(" ")
+}
+
+@Composable
+private fun callLabel(scope: CallScope): CallLabel =
+    CallLabel(scope.name ?: stringResource(R.string.trace_call, scope.id), scope.summary.takeIf { scope.name != null }.orEmpty())
+
+/**
+ * The call the list is narrowed to, as an applied filter is shown: a
+ * selected input chip with the call's icon, its name and a close icon.
+ * Choosing it clears the filter, showing all of the agent's subagents.
+ */
+@Composable
+private fun ScopeChip(call: CallLabel, onShowAll: () -> Unit) {
+    val described = stringResource(R.string.subagents_created_by, call.spoken)
+    val showAll = stringResource(R.string.subagents_show_all)
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+        Box(Modifier.widthIn(max = ReadingWidth).fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp)) {
+            InputChip(
+                selected = true,
+                onClick = onShowAll,
+                label = {
+                    Text(
+                        buildAnnotatedString {
+                            append(call.name)
+                            if (call.summary.isNotEmpty()) {
+                                append("  ")
+                                withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant)) { append(call.summary) }
+                            }
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                leadingIcon = {
+                    Icon(painterResource(R.drawable.ic_code), contentDescription = null, modifier = Modifier.size(InputChipDefaults.IconSize))
+                },
+                trailingIcon = {
+                    Icon(painterResource(R.drawable.ic_close), contentDescription = null, modifier = Modifier.size(InputChipDefaults.IconSize))
+                },
+                // Heard as what narrows the list and what choosing it does, rather than as a selected checkbox.
+                modifier = Modifier.clearAndSetSemantics {
+                    contentDescription = described
+                    role = Role.Button
+                    onClick(showAll) { onShowAll(); true }
+                },
+            )
         }
     }
 }

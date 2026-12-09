@@ -6,6 +6,7 @@ import java.util.TreeMap
 /**
  * One agent's subagents as its Subagents screen lists them: [live], the
  * working ones and then the idle ones, and [ended], each newest first.
+ * With a [call], only the subagents that tool call created.
  *
  * Fleet lists a parent's children by state, so each state is read a page at
  * a time from its newest, and collection updates keep what is read current.
@@ -18,7 +19,7 @@ import java.util.TreeMap
  * An update changes only the rows it names, and a view's list is built
  * again only when a row within its reach changes. Not thread-safe.
  */
-class SubagentList(val parent: String) {
+class SubagentList(val parent: String, val call: String? = null) {
 
     private val byId = HashMap<String, ChildSummary>()
     private val byState = EnumMap<ChildState, TreeMap<Place, ChildSummary>>(ChildState::class.java).apply {
@@ -87,9 +88,10 @@ class SubagentList(val parent: String) {
         return changed
     }
 
-    /** Stores [agent] if it is this parent's and newer than what is known of it. Returns whether it was stored. */
+    /** Stores [agent] if this list holds it, by its parent and call, and it is newer than what is known of it. Returns whether it was stored. */
     private fun merge(agent: AgentSummary): Boolean {
         if (agent !is ChildSummary || agent.parent.agent != parent || agent.id in deleted) return false
+        if (call != null && agent.parent.call != call) return false
         val known = byId[agent.id]
         if (known != null && compareDecimal(agent.version, known.version) <= 0) return false
         if (known != null) {

@@ -7,8 +7,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
@@ -55,6 +57,8 @@ class SubagentsScreenTest {
     private var ended by mutableStateOf(SampleSubagents.endedRows)
 
     private var parentTitle by mutableStateOf("Summarize customer feedback")
+    private var scope by mutableStateOf<CallScope?>(null)
+    private var showAll = 0
 
     private fun show() = compose.setContent { Screen() }
 
@@ -81,6 +85,8 @@ class SubagentsScreenTest {
                     chrome = chrome,
                     onChooseView = { view = it },
                     onLoad = { loads += it },
+                    scope = scope,
+                    onShowAll = { showAll++ },
                 )
             }
         }
@@ -99,6 +105,40 @@ class SubagentsScreenTest {
         compose.onNodeWithContentDescription("Check token service · Code reviewer · Stalled · Role “reviewer” uses tool “semgrep”, which doesn’t exist.").assertExists()
         compose.onNodeWithContentDescription("Researcher · 000003 · Interrupting… · 14m").assertExists()
         compose.onNodeWithContentDescription("Plan the migration · Assistant · 2 subagents stalled").assertExists()
+    }
+
+    @Test
+    fun `a call's subagents name the call to screen readers, and its chip shows all of them`() {
+        scope = CallScope("call_7", "linear · delegate", "Check auth")
+        show()
+
+        val panes = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.PaneTitle)).fetchSemanticsNodes()
+        assertEquals(
+            listOf("Subagents of Summarize customer feedback created by linear · delegate Check auth"),
+            panes.map { it.config[SemanticsProperties.PaneTitle] },
+        )
+        compose.onNode(hasTextExactly("Subagents").and(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))).assertExists()
+        val chip = compose.onNodeWithContentDescription("Created by linear · delegate Check auth")
+        chip.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+        chip.assert(SemanticsMatcher("is labelled Show all subagents") { it.config[SemanticsActions.OnClick].label == "Show all subagents" })
+
+        chip.performClick()
+        assertEquals(1, showAll)
+    }
+
+    @Test
+    fun `a call this session has not shown is named by its ID`() {
+        scope = CallScope("call_7")
+        show()
+
+        compose.onNodeWithContentDescription("Created by Call call_7").assertIsDisplayed()
+    }
+
+    @Test
+    fun `all of an agent's subagents show no scope`() {
+        show()
+
+        compose.onNodeWithContentDescription("Created by", substring = true).assertDoesNotExist()
     }
 
     @Test

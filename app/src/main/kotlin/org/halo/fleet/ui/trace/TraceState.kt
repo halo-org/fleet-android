@@ -105,6 +105,17 @@ class RenderedTrace(
     val responding: Boolean = false,
 )
 
+/** How Trace names a tool call: its label, with its toolkit's alias, and its arguments on one line. */
+@Immutable
+data class CallName(val name: String, val summary: String)
+
+/** How Trace named tool [call], from its row or the running list, or null when it showed neither or no label. */
+fun RenderedTrace.callName(call: String): CallName? {
+    val row = rows.find { it.key == "tool:$call" }
+    row?.name?.takeIf { it.isNotEmpty() }?.let { return CallName(it, row.summary) }
+    return running.find { it.id == call }?.takeIf { it.name.isNotEmpty() }?.let { CallName(it.name, it.summary) }
+}
+
 /** A preview row whose preview has gone, and the cursor its response answers. */
 @Immutable
 data class HeldRow(val row: TraceRow, val cursor: String)

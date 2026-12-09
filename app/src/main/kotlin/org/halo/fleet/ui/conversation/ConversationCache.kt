@@ -160,6 +160,9 @@ class ConversationCache(
     /** The agents cached, least recently viewed first. */
     val cached: List<String> get() = entries.keys.toList()
 
+    /** Trace of [agent] as this session last drew it, or null. */
+    fun trace(agent: String): RenderedTrace? = entries[agent]?.trace
+
     /** The agents whose update streams run with no screen showing them. */
     val live: List<String> get() = entries.values.filter { it.following?.isActive == true }.map { it.agent }
 

@@ -108,8 +108,8 @@ class DetailChrome(
     val onRetryConnection: () -> Unit,
     /** Opens a subagent over the agent that created it, or over the list of them. */
     val onOpenSubagent: (id: String) -> Unit = {},
-    /** Opens the list of an agent's subagents over it. */
-    val onOpenSubagents: (parent: String) -> Unit = {},
+    /** Opens the list of an agent's subagents over it, or only those its tool [call] created. */
+    val onOpenSubagents: (parent: String, call: String?) -> Unit = { _, _ -> },
     /** Returns from a subagent to its parent, at the call that created it. */
     val onOpenParent: (Destination.Agent) -> Unit = {},
     /** Moves on from an agent that this client settled or snoozed, if it is still showing. */
@@ -479,7 +479,7 @@ fun AgentScreenContent(
                     when (action) {
                         MenuAction.ShowTrace -> onShowTrace(true)
                         MenuAction.ShowChat -> onShowTrace(false)
-                        MenuAction.ShowSubagents -> chrome.onOpenSubagents(agentId)
+                        MenuAction.ShowSubagents -> chrome.onOpenSubagents(agentId, null)
                         else -> onMenuAction(action)
                     }
                 }
