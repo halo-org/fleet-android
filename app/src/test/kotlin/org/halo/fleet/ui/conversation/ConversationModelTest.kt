@@ -93,7 +93,7 @@ class ConversationModelTest {
     private val statuses = mutableListOf<SubscriptionStatus?>()
     private val positions = ReadingPositions()
 
-    private fun TestScope.agents() = AgentCollection(backgroundScope, read = { error("unused") }, follow = { _, _ -> emptyFlow() })
+    private fun TestScope.agents() = AgentCollection(backgroundScope, read = { error("unused") }, follow = { _, _ -> emptyFlow() }, known = known)
 
     private var missing = 0
 
@@ -420,6 +420,29 @@ class ConversationModelTest {
         assertEquals("Check auth", known["5"]?.title)
         assertEquals("5", known["7"]?.parent?.agent)
         assertEquals(listOf("event:1", "event:2"), model.keys)
+    }
+
+    @Test
+    fun `a parent Fleet no longer has takes this agent with it, as a subagent goes only with its root`() = runTest {
+        fleet.agent(listOf(input("1")))
+        fleet.answer(BASE, "10", buildJsonObject {
+            put("id", "7")
+            put("role", "test")
+            put("metadata_version", "1")
+            putJsonObject("parent") {
+                put("agent", "5")
+                put("call", "call_1")
+            }
+        })
+        fleet.fail("/agents/5", status = 404)
+        val agents = agents()
+        val model = model(agents = agents)
+        model.start()
+        runCurrent()
+
+        assertEquals(1, fleet.reads.count { it == "/agents/5" })
+        assertTrue(agents.isDeleted("5"))
+        assertTrue(agents.isDeleted("7"))
     }
 
     /** Inputs with cursors [from] to [to], newest first, as a backward page lists them. */

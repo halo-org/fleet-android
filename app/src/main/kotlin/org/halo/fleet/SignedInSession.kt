@@ -63,7 +63,10 @@ class SignedInSession(
 ) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private var started = false
+    private val mutableForeground = MutableStateFlow(false)
+
+    /** Whether the app is in the foreground, where it follows Fleet. */
+    val foreground: StateFlow<Boolean> = mutableForeground.asStateFlow()
     private val mutableRetries = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     private val streams = LiveStreams()
 
@@ -96,10 +99,14 @@ class SignedInSession(
     /** Unsaved role edits, kept beside the drafts for this server. */
     val roleDrafts = RoleDrafts(File(drafts.parentFile, "${drafts.nameWithoutExtension}-roles.json"), scope)
 
+    /** Agents seen outside the agent list, to name a nested subagent's parent and delete it with its root. */
+    val knownAgents = KnownAgents()
+
     val agents = AgentCollection(
         scope,
         read = { api.request(session, it) },
         follow = { path, after -> api.subscribe(session, path, after) },
+        known = knownAgents,
     )
 
     val images = BlobImages(fetch = { api.blob(session, it) })
@@ -114,9 +121,6 @@ class SignedInSession(
         isDeleted = agents::isDeleted,
         removals = agents.removals,
     )
-
-    /** Agents seen outside the agent list, to name a nested subagent's parent. */
-    val knownAgents = KnownAgents()
 
     /** Where each agent was left, for when it opens again this session. */
     val positions = ReadingPositions()
@@ -176,7 +180,7 @@ class SignedInSession(
         }
         scope.launch {
             network.regained.collect {
-                if (!started) return@collect
+                if (!foreground.value) return@collect
                 connection.restart()
                 agents.reconnect()
                 mutableRetries.tryEmit(Unit)
@@ -185,7 +189,7 @@ class SignedInSession(
     }
 
     fun start() {
-        started = true
+        mutableForeground.value = true
         // Returning gets a fresh chance to reconnect before a problem is reported.
         connection.restart()
         agents.start()
@@ -195,7 +199,7 @@ class SignedInSession(
     }
 
     fun stop() {
-        started = false
+        mutableForeground.value = false
         agents.stop()
         conversations.stop()
     }
@@ -216,8 +220,8 @@ class SignedInSession(
     }
 
     /**
-     * Reports the update stream of the conversation [owner] shows, or null
-     * when it stops. Only the latest owner's report counts, since a closing
+     * Reports the update stream of the conversation or list of subagents
+     * [owner] shows, or null when it stops. Only the latest owner's report counts, since a closing
      * conversation may report after the next one opens.
      */
     fun conversationStatus(owner: Any, status: SubscriptionStatus?) = streams.conversation(owner, status)

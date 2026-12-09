@@ -1,5 +1,6 @@
 package org.halo.fleet.sync
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
@@ -12,6 +13,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import org.halo.fleet.api.ApiError
 import org.halo.fleet.api.ApiResponse
 import org.halo.fleet.api.ServerSentEvent
 import org.halo.fleet.api.SubscriptionStatus
@@ -27,7 +29,7 @@ import java.io.IOException
 class AgentCollectionTest {
 
     private class FakeFleet {
-        val pages = mutableMapOf<String, () -> ApiResponse>()
+        val pages = mutableMapOf<String, suspend () -> ApiResponse>()
         val reads = mutableListOf<String>()
         val subscriptions = mutableListOf<String?>()
         var stream = Channel<SubscriptionUpdate>(Channel.UNLIMITED)
@@ -232,6 +234,28 @@ class AgentCollectionTest {
     }
 
     @Test
+    fun `each fresh start of the stream is told, and a resumed one is not`() = runTest {
+        fleet.page(UNSETTLED, "10", listOf(agent("1", "10")))
+        val list = collection()
+        var restarts = 0
+        backgroundScope.launch { list.restarts.collect { restarts++ } }
+        list.start()
+        runCurrent()
+        assertEquals(1, restarts)
+
+        list.reconnect()
+        runCurrent()
+        assertEquals(1, restarts)
+
+        fleet.page(UNSETTLED, "20", listOf(agent("1", "20")))
+        fleet.stream.trySend(SubscriptionUpdate.Reset(410))
+        runCurrent()
+
+        assertEquals(listOf<String?>("10", "10", "20"), fleet.subscriptions)
+        assertEquals(2, restarts)
+    }
+
+    @Test
     fun `a failure retries the whole list after 5 s, resuming the stream`() = runTest {
         fleet.page(UNSETTLED, "10", listOf(agent("1", "10")), next = "pending:1:1")
         fleet.fail("$UNSETTLED&from=pending%3A1%3A1")
@@ -284,6 +308,114 @@ class AgentCollectionTest {
         runCurrent()
 
         assertEquals(listOf(listOf("1")), removals)
+    }
+
+    @Test
+    fun `an update without changes moves the stream on and leaves the list as it was`() = runTest {
+        fleet.page(UNSETTLED, "10", listOf(agent("1", "10")))
+        val list = collection()
+        list.start()
+        runCurrent()
+        val shown = list.state.value
+
+        fleet.stream.trySend(ServerSentEvent("update", "{}", "300"))
+        runCurrent()
+        assertTrue(shown === list.state.value)
+
+        list.reconnect()
+        runCurrent()
+        assertEquals(listOf<String?>("10", "300"), fleet.subscriptions)
+    }
+
+    @Test
+    fun `a root deleted elsewhere takes the subagents known below it`() = runTest {
+        val known = KnownAgents()
+        val opened = agent("2", "10").under(AgentParent("1", "a"))
+        known.remember(AgentDetails(id = "3", parent = AgentParent("2", "b")))
+        fleet.page(UNSETTLED, "10", listOf(agent("1", "10"), agent("4", "10")))
+        val list = AgentCollection(backgroundScope, fleet::read, fleet::follow, known, decoding = UnconfinedTestDispatcher(testScheduler))
+        val removals = mutableListOf<List<String>>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { list.removals.collect(removals::add) }
+        list.start()
+        runCurrent()
+        list.merge(opened)
+
+        // The root's subscription names only the root.
+        fleet.update("11", removed = listOf("1"))
+        runCurrent()
+
+        assertEquals(listOf(listOf("1", "2", "3")), removals)
+        assertEquals(listOf("4"), list.ids)
+        assertTrue(list.isDeleted("3"))
+    }
+
+    @Test
+    fun `after process death, the agents between a subagent and its root are read, so that the root's deletion finds it`() = runTest {
+        val known = KnownAgents()
+        fleet.page(UNSETTLED, "10", listOf(agent("1", "10")))
+        fleet.pages["/agents/2"] = { ApiResponse(FleetJson.encodeToJsonElement(AgentDetails.serializer(), AgentDetails(id = "2", parent = AgentParent("1", "a"))), "10") }
+        val list = AgentCollection(backgroundScope, fleet::read, fleet::follow, known, decoding = UnconfinedTestDispatcher(testScheduler))
+        val removals = mutableListOf<List<String>>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { list.removals.collect(removals::add) }
+        list.start()
+        runCurrent()
+        // The restored screen read its own agent, 3, which names 2 as its parent.
+        known.remember(AgentDetails(id = "3", parent = AgentParent("2", "b")))
+
+        known.rememberAncestors("2", list, fleet::read, UnconfinedTestDispatcher(testScheduler))
+        // Everything above 2 is known now, so nothing more is read.
+        known.rememberAncestors("2", list, fleet::read, UnconfinedTestDispatcher(testScheduler))
+        fleet.update("11", removed = listOf("1"))
+        runCurrent()
+
+        assertEquals(1, fleet.reads.count { it == "/agents/2" })
+        assertEquals(listOf(listOf("1", "2", "3")), removals)
+    }
+
+    @Test
+    fun `an agent read after its root was deleted takes the subagents known below it`() = runTest {
+        val known = KnownAgents()
+        val held = CompletableDeferred<Unit>()
+        fleet.page(UNSETTLED, "10", listOf(agent("1", "10")))
+        fleet.pages["/agents/2"] = {
+            held.await()
+            ApiResponse(FleetJson.encodeToJsonElement(AgentDetails.serializer(), AgentDetails(id = "2", parent = AgentParent("1", "a"))), "10")
+        }
+        val list = AgentCollection(backgroundScope, fleet::read, fleet::follow, known, decoding = UnconfinedTestDispatcher(testScheduler))
+        val removals = mutableListOf<List<String>>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { list.removals.collect(removals::add) }
+        list.start()
+        runCurrent()
+        known.remember(AgentDetails(id = "3", parent = AgentParent("2", "b")))
+        val reading = backgroundScope.launch { known.rememberAncestors("2", list, fleet::read, UnconfinedTestDispatcher(testScheduler)) }
+        runCurrent()
+
+        // The root goes while 2 is on its way, before anything here knows 2 is below it.
+        fleet.update("11", removed = listOf("1"))
+        runCurrent()
+        held.complete(Unit)
+        runCurrent()
+
+        assertTrue(reading.isCompleted)
+        assertEquals(listOf(listOf("1"), listOf("2", "3")), removals)
+        assertEquals(null, known["2"])
+    }
+
+    @Test
+    fun `an agent between a subagent and its root that Fleet no longer has takes the subagents known below it`() = runTest {
+        val known = KnownAgents()
+        fleet.page(UNSETTLED, "10", emptyList())
+        fleet.pages["/agents/2"] = { throw ApiError(404, null, "Not found") }
+        val list = AgentCollection(backgroundScope, fleet::read, fleet::follow, known, decoding = UnconfinedTestDispatcher(testScheduler))
+        val removals = mutableListOf<List<String>>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { list.removals.collect(removals::add) }
+        list.start()
+        runCurrent()
+        known.remember(AgentDetails(id = "3", parent = AgentParent("2", "b")))
+
+        known.rememberAncestors("2", list, fleet::read, UnconfinedTestDispatcher(testScheduler))
+
+        assertEquals(listOf(listOf("2", "3")), removals)
     }
 
     private companion object {

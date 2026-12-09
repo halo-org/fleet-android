@@ -50,25 +50,13 @@ data class SettledPages(
     val failed: Boolean = false,
 )
 
-/** A change to the collection, for views that keep their own part of it, such as one agent's subagents. */
-sealed interface CollectionChange {
-    /** A stream update, applied to the list at [revision]. */
-    class Update(val update: AgentsUpdate, val revision: String) : CollectionChange
-
-    /**
-     * The stream starts afresh after [revision], read with the list's first
-     * page. Changes up to it may have been missed, so reads older than it
-     * need reading again. After a [reset], Fleet refused to resume, so no
-     * earlier read can be trusted, whatever its revision: Fleet may have
-     * started again with fewer revisions.
-     */
-    class Restart(val revision: String, val reset: Boolean) : CollectionChange
-}
-
 /**
  * Keeps the agent collection in step with Fleet for the signed-in session, as
  * Fleet Web's list does: the unsettled agents page by page, the collection
  * stream after the first page's revision, and settled agents on demand.
+ * The stream reports root agents only, so subagents reach the list only
+ * when read elsewhere, and deleting a root deletes the subagents the list
+ * or [known] holds below it.
  *
  * It follows Fleet between [start] and [stop], which the app ties to being in
  * the foreground. Each start, [reconnect] or failure rebuilds the list from
@@ -83,6 +71,8 @@ class AgentCollection(
     private val scope: CoroutineScope,
     private val read: suspend (path: String) -> ApiResponse,
     private val follow: (path: String, after: String?) -> Flow<SubscriptionUpdate>,
+    /** Agents seen outside the list, whose parents say which deleted trees they belong to. */
+    private val known: KnownAgents = KnownAgents(),
     private val decoding: CoroutineDispatcher = Dispatchers.Default,
     private val retryDelay: Duration = 5.seconds,
 ) {
@@ -102,15 +92,18 @@ class AgentCollection(
     private val mutableState = MutableStateFlow(AgentListState(list.snapshot))
     // Unbounded, so that applying an update and telling of it happen together, and stopping cannot fall between them.
     private val mutableRemovals = MutableSharedFlow<List<String>>(extraBufferCapacity = Int.MAX_VALUE)
-    private val mutableChanges = MutableSharedFlow<CollectionChange>(extraBufferCapacity = Int.MAX_VALUE)
+    private val mutableRestarts = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
     val state: StateFlow<AgentListState> = mutableState.asStateFlow()
 
-    /** Agents that Fleet reports deleted, as each update arrives. */
+    /** Agents that Fleet reports deleted, with the subagents known below them, as each update arrives. */
     val removals: SharedFlow<List<String>> = mutableRemovals.asSharedFlow()
 
-    /** Each update as it is applied, and each fresh start of the stream. */
-    val changes: SharedFlow<CollectionChange> = mutableChanges.asSharedFlow()
+    /**
+     * Each fresh start of the stream, after the first page's revision rather
+     * than the last one applied. A root deleted before then goes unreported.
+     */
+    val restarts: SharedFlow<Unit> = mutableRestarts.asSharedFlow()
 
     /** Starts following Fleet, unless it already is. */
     fun start() {
@@ -146,7 +139,7 @@ class AgentCollection(
      * Returns the newly removed agents, which [removals] reports too.
      */
     fun deleteTree(id: String, parent: String?): List<String> {
-        val removed = list.deleteTree(id, parent)
+        val removed = list.deleteTree(id, parent, known.state.value.values)
         if (removed.isNotEmpty()) {
             publish()
             mutableRemovals.tryEmit(removed)
@@ -218,7 +211,7 @@ class AgentCollection(
             publish()
             if (!resume || revision == null) {
                 revision = first.revision
-                mutableChanges.tryEmit(CollectionChange.Restart(first.revision ?: "0", reset = !resume))
+                mutableRestarts.tryEmit(Unit)
             }
             launch { subscribe(revision) }
             var next = first.page.next
@@ -262,9 +255,10 @@ class AgentCollection(
                     StreamItem.Reset -> throw StreamReset()
                     is StreamItem.Changes -> {
                         revision = update.revision
-                        val removed = list.update(update.update, update.revision)
+                        // An update without changes only moves the stream on, so that resuming need not pass over what it skipped.
+                        if (update.update.agents.isEmpty() && update.update.removed.isEmpty()) return@collect
+                        val removed = list.update(update.update, update.revision, known.state.value.values)
                         publish()
-                        mutableChanges.tryEmit(CollectionChange.Update(update.update, update.revision))
                         if (removed.isNotEmpty()) mutableRemovals.tryEmit(removed)
                     }
                 }

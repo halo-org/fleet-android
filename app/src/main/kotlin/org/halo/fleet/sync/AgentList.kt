@@ -5,12 +5,15 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * The agent collection, merged from list pages, child pages and collection
- * updates.
+ * The agent collection: root agents merged from list pages and collection
+ * updates, and the few subagents read elsewhere, such as one about to open.
  *
  * Fleet never reuses a deleted agent's ID, so deleted IDs are kept for the
  * session and no later read brings them back. [rebuild] starts a fresh list
- * that keeps them.
+ * that keeps them. A subagent is only deleted with its root, and Fleet
+ * reports only the root's deletion here, so deleting an agent deletes the
+ * subagents known below it too: those in the list, and those in the
+ * metadata passed as `known`, such as agents opened this session.
  *
  * Mutate it from one thread, the main thread in the app. Readers collect
  * [state], whose snapshots are immutable.
@@ -38,21 +41,22 @@ class AgentList private constructor(private val deleted: MutableSet<String>) {
         publish()
     }
 
-    /** Merges a collection update. Returns the agents it newly reports deleted. */
-    fun update(update: AgentsUpdate, revision: String): List<String> {
+    /**
+     * Merges a collection update. Returns the agents it newly reports
+     * deleted, with the subagents known below them.
+     */
+    fun update(update: AgentsUpdate, revision: String, known: Collection<AgentMetadata> = emptyList()): List<String> {
         merge(update.agents)
-        val removed = update.removed.filter { it !in deleted }
-        for (id in update.removed) {
-            agents.set(id, null, revision)
-            deleted += id
-        }
+        val children = if (update.removed.isEmpty()) emptyMap() else childrenOf(known)
+        val removed = update.removed.flatMap { deleteKnown(it, children) }
+        for (id in update.removed) agents.set(id, null, revision)
         publish()
         return removed
     }
 
-    /** Removes a deleted agent and the subagents known here. Returns the newly removed ones. */
-    fun delete(id: String): List<String> {
-        val removed = deleteKnown(id)
+    /** Removes a deleted agent and the subagents known below it. Returns the newly removed ones. */
+    fun delete(id: String, known: Collection<AgentMetadata> = emptyList()): List<String> {
+        val removed = deleteKnown(id, childrenOf(known))
         if (removed.isNotEmpty()) publish()
         return removed
     }
@@ -62,14 +66,17 @@ class AgentList private constructor(private val deleted: MutableSet<String>) {
      * is only deleted with its root, so a missing subagent means its root is
      * gone too. [parent] is the agent's parent from its own metadata, if any.
      */
-    fun deleteTree(id: String, parent: String?): List<String> {
+    fun deleteTree(id: String, parent: String?, known: Collection<AgentMetadata> = emptyList()): List<String> {
+        val parents = known.associate { it.id to it.parent?.agent }
         var root = id
         var above = parent
-        while (above != null) {
+        val seen = mutableSetOf(id)
+        while (above != null && seen.add(above)) {
             root = above
-            above = agents[root]?.parent?.agent
+            above = agents[root]?.parent?.agent ?: parents[root]
         }
-        val removed = deleteKnown(root) + deleteKnown(id)
+        val children = childrenOf(known)
+        val removed = deleteKnown(root, children) + deleteKnown(id, children)
         if (removed.isNotEmpty()) publish()
         return removed
     }
@@ -82,13 +89,21 @@ class AgentList private constructor(private val deleted: MutableSet<String>) {
         }
     }
 
-    private fun deleteKnown(id: String): List<String> {
+    /** Each agent's subagents known here or in [known], by ID. */
+    private fun childrenOf(known: Collection<AgentMetadata>): Map<String, List<String>> {
+        val children = HashMap<String, MutableSet<String>>()
+        for (agent in agents.values().asSequence() + known) {
+            val parent = agent.parent?.agent ?: continue
+            children.getOrPut(parent, ::LinkedHashSet) += agent.id
+        }
+        return children.mapValues { (_, ids) -> ids.sortedWith { a, b -> compareDecimal(a, b) } }
+    }
+
+    private fun deleteKnown(id: String, children: Map<String, List<String>>): List<String> {
         if (id in deleted) return emptyList()
-        val children = agents.values().filter { it.parent?.agent == id }.sortedWith(byId)
-        val removed = listOf(id) + children.flatMap { deleteKnown(it.id) }
         deleted += id
         agents.remove(id)
-        return removed
+        return listOf(id) + children[id].orEmpty().flatMap { deleteKnown(it, children) }
     }
 
     private fun publish() {

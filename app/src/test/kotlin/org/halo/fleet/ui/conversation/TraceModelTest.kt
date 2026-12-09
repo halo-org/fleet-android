@@ -370,28 +370,56 @@ class TraceModelTest {
     }
 
     @Test
-    fun `Subagents stays hidden without subagents, until the collection reports one`() = runTest {
-        agent(listOf(input("1", "Go")))
+    fun `Subagents stays hidden without subagents, until a running call creates the first`() = runTest {
+        agent(listOf(input("1", "Go"), response("2", call("a"))), tools = JsonArray(listOf(pendingCall("a"))))
         answer("/agents?parent=7&limit=1", children())
-        answer("/agents?inbox=unsettled&direction=backward&limit=100", buildJsonObject { putJsonArray("agents") {}; put("next", null as String?) })
-        answer("/agents?inbox=settled&direction=backward&limit=100", buildJsonObject { putJsonArray("agents") {}; put("next", null as String?) })
-        val stream = Channel<SubscriptionUpdate>(Channel.UNLIMITED)
-        val agents = AgentCollection(backgroundScope, read = ::read, follow = { _, _ -> stream.receiveAsFlow() }, decoding = UnconfinedTestDispatcher(testScheduler))
-        agents.start()
-        val model = model(agents = agents)
+        val model = model()
         model.start()
         runCurrent()
         assertFalse(model.chat.hasSubagents)
 
-        // Another agent's subagent changes nothing.
-        val other = """{"agents":[{"id":"30","parent":{"agent":"8","call":"a"},"state":"working","version":"11"}]}"""
-        stream.trySend(ServerSentEvent("update", other, "11"))
+        updateTools("11", pendingCall("a", subagents = 1))
+        runCurrent()
+
+        assertTrue(model.chat.hasSubagents)
+        assertEquals(1, reads.count { it == "/agents?parent=7&limit=1" })
+    }
+
+    @Test
+    fun `after Fleet refuses to resume the agent's stream, it asks again whether the agent has subagents`() = runTest {
+        agent(listOf(input("1", "Go")))
+        answer("/agents?parent=7&limit=1", children())
+        val model = model()
+        model.start()
         runCurrent()
         assertFalse(model.chat.hasSubagents)
 
-        val created = """{"agents":[{"id":"20","parent":{"agent":"7","call":"a"},"state":"working","version":"12"}]}"""
-        stream.trySend(ServerSentEvent("update", created, "12"))
+        // Meanwhile a call outside the history that reloads created a subagent and finished.
+        answer("/agents?parent=7&limit=1", children("20" to "old"))
+        streams.getValue("$BASE/subscription").trySend(SubscriptionUpdate.Reset(410))
         runCurrent()
+
+        assertEquals(2, reads.count { it == "/agents?parent=7&limit=1" })
+        assertTrue(model.chat.hasSubagents)
+    }
+
+    @Test
+    fun `after the conversation failed to load, loading it asks again whether the agent has subagents`() = runTest {
+        agent(listOf(input("1", "Go")))
+        answer("/agents?parent=7&limit=1", children())
+        answers[FIRST_PAGE] = { throw IOException("unreachable") }
+        val model = model()
+        model.start()
+        runCurrent()
+        assertFalse(model.chat.hasSubagents)
+
+        // Meanwhile a call outside the history that loads created a subagent and finished.
+        answer(FIRST_PAGE, JsonArray(listOf(input("1", "Go").raw)))
+        answer("/agents?parent=7&limit=1", children("20" to "old"))
+        model.reload()
+        runCurrent()
+
+        assertEquals(2, reads.count { it == "/agents?parent=7&limit=1" })
         assertTrue(model.chat.hasSubagents)
     }
 

@@ -37,7 +37,6 @@ import org.halo.fleet.sync.AgentDetails
 import org.halo.fleet.sync.AgentSummary
 import org.halo.fleet.sync.AgentUpdate
 import org.halo.fleet.sync.AgentsPage
-import org.halo.fleet.sync.CollectionChange
 import org.halo.fleet.sync.Conversation
 import org.halo.fleet.sync.ConversationState
 import org.halo.fleet.sync.Event
@@ -47,10 +46,14 @@ import org.halo.fleet.sync.MessageRecord
 import org.halo.fleet.sync.PreviewEvent
 import org.halo.fleet.sync.Resume
 import org.halo.fleet.sync.StallNotice
+import org.halo.fleet.sync.StallReport
 import org.halo.fleet.sync.ToolCallRecord
 import org.halo.fleet.sync.Turn
 import org.halo.fleet.sync.findStalled
 import org.halo.fleet.sync.needsAttention
+import org.halo.fleet.sync.link
+import org.halo.fleet.sync.readAgent
+import org.halo.fleet.sync.rememberAncestors
 import org.halo.fleet.sync.stallNotice
 import org.halo.fleet.ui.actions.AgentRead
 import org.halo.fleet.sync.compareDecimal
@@ -60,6 +63,7 @@ import org.halo.fleet.ui.trace.TraceRenderer
 import org.halo.fleet.ui.trace.TraceState
 import org.halo.fleet.ui.trace.update
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -69,7 +73,8 @@ import kotlin.time.Duration.Companion.seconds
  * time. [chat] and [trace] are what the screen draws. Trace counts the
  * agents each call created as Fleet reports them, without reading the
  * agents. Whether the agent has any subagents at all is read once as it
- * opens, and collection updates and those counts keep it current.
+ * opens, and those counts keep it current, since the agent's own stream
+ * reports each new subagent in its creating call's count.
  *
  * The conversation and its revision belong to [cache], so an agent this
  * session already holds shows at once, as it was last drawn, and is not read
@@ -149,9 +154,15 @@ class ConversationModel(
     private val resume = Resume(agent)
     private var stallSearch: StallSearch? = null
 
-    /** The stalled agent found by the last search that finished. */
-    private var stalledFound: String? = null
+    /** The stalled agent found by the last search that finished, as last read. */
+    private var stalledFound: StalledAgent? = null
+
+    /** How many agents below were stalled when last looked at. */
+    private var stalledCount = 0L
     private var stallMarked = false
+
+    /** Whether the conversation failed to load since it last loaded, with no stream to cover the time between. */
+    private var loadFailed = false
     private var stalling: Job? = null
 
     /** Where chat and Trace were left when switching between them, and whether the reader scrolled since. */
@@ -183,20 +194,6 @@ class ConversationModel(
             }
         }
         viewModelScope.launch {
-            agents.changes.collect { change ->
-                when (change) {
-                    is CollectionChange.Update ->
-                        if (change.update.agents.any { it.parent?.agent == agent }) foundSubagents()
-                    // Subagents created while the stream was down would go unseen, even by a read on its way now.
-                    is CollectionChange.Restart -> if (!chat.hasSubagents) {
-                        readingSubagents?.cancel()
-                        subagentsRead = false
-                        if (started) readSubagents()
-                    }
-                }
-            }
-        }
-        viewModelScope.launch {
             // A rebuilt collection may have lost the parent read into it.
             agents.state.map { it.generation }.distinctUntilChanged().collect { nameParent(conversation.metadata) }
         }
@@ -205,6 +202,8 @@ class ConversationModel(
     /** Starts following Fleet, loading the conversation first if it has not loaded. */
     fun start() {
         if (!started) cache.attach(cached)
+        // The cache may have found its stream refused while it was away.
+        if (revision == null && cached.loaded) askSubagentsAgain()
         started = true
         if (running == null && chat.load != LoadState.Deleted) running = viewModelScope.launch { run() }
         readSubagents()
@@ -214,6 +213,18 @@ class ConversationModel(
     private fun foundSubagents() {
         chat.hasSubagents = true
         cached.hasSubagents = true
+    }
+
+    /**
+     * Asks again whether the agent has a subagent, unless it is known to.
+     * A subagent created while the stream was down by a call that has since
+     * finished outside the history that reloads would go unseen otherwise.
+     */
+    private fun askSubagentsAgain() {
+        if (chat.hasSubagents) return
+        readingSubagents?.cancel()
+        subagentsRead = false
+        if (started) readSubagents()
     }
 
     /** Reads whether the agent has a subagent, until a read has said so or it is known. */
@@ -381,6 +392,8 @@ class ConversationModel(
             } catch (e: Exception) {
                 onMessage(if (resume.operation != null) RETRY_UNCONFIRMED else failureMessage(e))
             } finally {
+                // What the retry left stalled below may stall for another reason, so the search starts over.
+                searchStallAgain()
                 updateStall()
             }
         }
@@ -405,6 +418,7 @@ class ConversationModel(
                 // The stream of a deleted agent ends, and reconnecting finds it gone.
                 if (reset.status == 404) return deleted()
                 cached.mustReload()
+                askSubagentsAgain()
             }
         }
     }
@@ -459,10 +473,14 @@ class ConversationModel(
             revision = minimumDecimal(listOf(details, history, messages, activity, tools).map { it.revisionOrZero })
             chat.older = if (hasOlder) OlderHistory.Available else OlderHistory.None
             show(log)
+            // No stream covered the time since the failure, so the answer read then may be out of date.
+            if (loadFailed) askSubagentsAgain()
+            loadFailed = false
             true
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            loadFailed = true
             val notFound = (e as? ApiError)?.status == 404
             chat.load = when {
                 agents.isDeleted(agent) -> LoadState.Deleted
@@ -513,6 +531,9 @@ class ConversationModel(
 
     /** Draws [log] from now on, building the chat off the main thread. */
     private fun show(log: Conversation) {
+        // A search names an activity revision of one conversation, so another conversation searches again. What it found
+        // keeps its place meanwhile.
+        if (log !== conversation) searchStallAgain()
         conversation = log
         rendering?.cancel()
         val renderer = ChatRenderer()
@@ -529,7 +550,7 @@ class ConversationModel(
         }
         stalling?.cancel()
         stalling = viewModelScope.launch {
-            // Subagent summaries feed the notice too, so collection updates count.
+            // The root's summary decides whether a waiting notice marks it, so collection updates count.
             combine(log.state, log.previewState, agents.state) { _, _, _ -> }.collect { updateStall() }
         }
         tracing?.cancel()
@@ -626,14 +647,23 @@ class ConversationModel(
     }
 
     /**
-     * A stalled agent below this one, once a search for the current activity
-     * has found one. A search runs again whenever the activity revision or
-     * the collection's generation changes. While it runs, an agent found
-     * earlier keeps its place only if Fleet still reports it stalled.
+     * A stalled agent below this one, as a search for the current activity
+     * found it. Any change to the activity starts a new search, since a
+     * change below can leave the count as it was, and so do a retry and a
+     * rebuild of the collection, which drops the children the search read.
+     * Until the search ends, the agent found before keeps its place unless
+     * the count fell, as it does when that agent recovers. A stalled agent's
+     * reason or deadline can change while it stays stalled, which Fleet
+     * reports nothing of here, so the agent found is read again each minute
+     * while the notice names it, as Fleet Web does. A failed search tries
+     * again after a minute.
      */
-    private fun stalledDescendant(log: Conversation): AgentSummary? {
+    private fun stalledDescendant(log: Conversation): StallReport? {
         val activity = log.activity
-        if (activity.stalled != null || activity.stalledDescendants <= 0) {
+        val count = activity.stalledDescendants.coerceAtLeast(0)
+        if (count < stalledCount) stalledFound = null
+        stalledCount = count
+        if (activity.stalled != null || count == 0L) {
             stallSearch?.job?.cancel()
             stallSearch = null
             return null
@@ -645,8 +675,8 @@ class ConversationModel(
             searchStalled(log.activityRevision, generation)
         }
         val current = stallSearch
-        val id = if (current == null || !current.done) stalledFound else current.found
-        return id?.let { agents.state.value.agents[it] }?.takeIf { it.stalled != null }
+        val found = if (current == null || !current.done) stalledFound else current.found
+        return found?.report?.takeIf { it.stalled != null }
     }
 
     private fun searchStalled(revision: String, generation: Int) {
@@ -657,9 +687,9 @@ class ConversationModel(
                 val found = findStalled(agent) { parent ->
                     if (!agents.loadChildren(parent)) throw SearchReplaced()
                     agents.state.value.agents.children(parent)
-                }
-                search.found = found?.id
-                stalledFound = found?.id
+                }?.let { StalledAgent(it.id, it) }
+                search.found = found
+                stalledFound = found
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -668,7 +698,39 @@ class ConversationModel(
             }
             search.done = true
             if (stallSearch === search) updateStall()
+            var found = search.found
+            if (found == null) {
+                delay(STALL_RECHECK)
+                if (stallSearch === search) {
+                    stallSearch = null
+                    updateStall()
+                }
+                return@launch
+            }
+            while (found?.report?.stalled != null) {
+                delay(STALL_RECHECK)
+                found = readStalled(found) ?: continue
+                search.found = found
+                stalledFound = found
+                updateStall()
+            }
         }
+    }
+
+    /** Reads [found]'s stall again, or null when the read fails and the notice keeps what it said. */
+    private suspend fun readStalled(found: StalledAgent): StalledAgent? = try {
+        val response = read("/agents/${found.id}/activity")
+        StalledAgent(found.id, withContext(decoding) { FleetJson.decodeFromJsonElement(Activity.serializer(), response.data ?: JsonNull) })
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
+
+    /** Forgets the last search, so that the notice's next update starts another. What it found keeps its place meanwhile. */
+    private fun searchStallAgain() {
+        stallSearch?.job?.cancel()
+        stallSearch = null
     }
 
     /** The root of this agent's tree, once its chain of parents is known. */
@@ -680,8 +742,8 @@ class ConversationModel(
         while (parent != null) {
             id = parent.agent
             if (!seen.add(id)) return null
-            val summary = agents[id] ?: return null
-            parent = summary.parent
+            val above = agents[id] ?: known[id] ?: return null
+            parent = above.parent
         }
         return id
     }
@@ -692,26 +754,32 @@ class ConversationModel(
     private class StallSearch(val revision: String, val generation: Int) {
         var job: Job? = null
         var done = false
-        var found: String? = null
+        var found: StalledAgent? = null
     }
+
+    /** A stalled agent found below, and its stall as last read. */
+    private class StalledAgent(val id: String, val report: StallReport)
 
 
     /**
      * Keeps this agent's metadata known, and reads its parent once for each
      * rebuild of the collection while the collection does not hold it.
+     * Then it makes sure its chain of parents is known, reading any that
+     * is not, so that this agent closes when its root is deleted. A parent
+     * Fleet no longer has, or one already deleted, takes this agent with it.
      */
     private fun nameParent(metadata: AgentDetails?) {
         metadata ?: return
-        known.remember(metadata)
+        if (!known.link(metadata, agents)) return
         val parent = metadata.parent?.agent ?: return
         val list = agents.state.value
-        if (list.agents[parent] != null || parentRead == list.generation || agents.isDeleted(parent)) return
+        if (parentRead == list.generation) return
         parentRead = list.generation
+        val unlisted = list.agents[parent] == null
         viewModelScope.launch {
             try {
-                val response = read("/agents/$parent")
-                val details = withContext(decoding) { FleetJson.decodeFromJsonElement(AgentDetails.serializer(), response.data ?: JsonNull) }
-                if (!agents.isDeleted(parent)) known.remember(details)
+                if (unlisted && known.readAgent(parent, agents, read, decoding) == null) return@launch
+                known.rememberAncestors(parent, agents, read, decoding)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -757,5 +825,6 @@ class ConversationModel(
     private companion object {
         const val PAGE_SIZE = 100
         const val RETRY_UNCONFIRMED = "Could not confirm the retry. Try again."
+        val STALL_RECHECK = 1.minutes
     }
 }

@@ -1,6 +1,7 @@
 package org.halo.fleet.ui.conversation
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -8,6 +9,7 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
@@ -38,7 +40,11 @@ import java.io.IOException
 @OptIn(ExperimentalCoroutinesApi::class)
 class StallModelTest {
 
-    private val answers = mutableMapOf<String, () -> ApiResponse>()
+    private companion object {
+        const val CHILDREN = "/agents?parent=7&limit=100"
+    }
+
+    private val answers = mutableMapOf<String, suspend () -> ApiResponse>()
     private val reads = mutableListOf<String>()
     private val writes = mutableListOf<WriteOperation>()
     private val writeAnswers = ArrayDeque<() -> ApiResponse>()
@@ -80,6 +86,25 @@ class StallModelTest {
         put("stalled_descendants", below)
     }
 
+    /** Agent 7's children, each stalled with its reason or not stalled. */
+    private fun children(vararg children: Pair<String, StallReason?>) = answer(
+        CHILDREN,
+        "11",
+        buildJsonObject {
+            putJsonArray("agents") {
+                for ((id, reason) in children) {
+                    add(
+                        buildJsonObject {
+                            put("id", id)
+                            putJsonObject("parent") { put("agent", "7"); put("call", "c") }
+                            if (reason != null) putJsonObject("stalled") { put("kind", reason.kind); reason.role?.let { put("role", it) } }
+                        },
+                    )
+                }
+            }
+        },
+    )
+
     private fun update(revision: String, data: JsonObject) {
         streams.getValue("/agents/7/subscription").trySend(ServerSentEvent("update", data.toString(), revision))
     }
@@ -106,6 +131,9 @@ class StallModelTest {
             onStallHeld = { held += it },
         )
     }
+
+    private val gone = StallReason("role_not_found", role = "gone")
+    private val missing = StallReason("model_not_found", role = "missing")
 
     @Test
     fun `the agent's own stall shows its reason and stays through a retry that stalls again`() = runTest {
@@ -221,6 +249,122 @@ class StallModelTest {
 
         assertEquals(2, reads.count { it == "/agents?parent=7&limit=100" })
         assertEquals(StallReason("role_not_found", role = "gone"), model.chat.stall!!.notice!!.reason)
+    }
+
+    @Test
+    fun `a subagent's notice leaves when nothing below is stalled, and returns naming the one stalled now`() = runTest {
+        agent(activity(below = 1))
+        children("8" to gone)
+        val model = model()
+        model.start()
+        runCurrent()
+        assertEquals(gone, model.chat.stall!!.notice!!.reason)
+
+        update("12", buildJsonObject { put("activity", activity(below = 0)) })
+        runCurrent()
+        assertNull(model.chat.stall)
+
+        children("8" to null, "9" to missing)
+        update("13", buildJsonObject { put("activity", activity(below = 1)) })
+        runCurrent()
+
+        assertEquals(2, reads.count { it == CHILDREN })
+        assertEquals(missing, model.chat.stall!!.notice!!.reason)
+    }
+
+    @Test
+    fun `each minute while the notice names a stalled subagent, its stall is read again for its current reason`() = runTest {
+        agent(activity(below = 1))
+        children("8" to gone)
+        val model = model()
+        model.start()
+        runCurrent()
+
+        // 8 stalled again for another reason, which changes nothing above it.
+        answer("/agents/8/activity", "12", buildJsonObject { putJsonObject("stalled") { put("kind", missing.kind); put("role", missing.role) } })
+        advanceTimeBy(59_000)
+        assertEquals(gone, model.chat.stall!!.notice!!.reason)
+        advanceTimeBy(1_001)
+        runCurrent()
+        assertEquals(missing, model.chat.stall!!.notice!!.reason)
+
+        // Recovered, it no longer leads the notice, and is not read again.
+        answer("/agents/8/activity", "13", buildJsonObject { })
+        advanceTimeBy(60_001)
+        runCurrent()
+        assertNull(model.chat.stall!!.notice!!.reason)
+        advanceTimeBy(120_000)
+        runCurrent()
+
+        assertEquals(1, reads.count { it == CHILDREN })
+        assertEquals(2, reads.count { it == "/agents/8/activity" })
+    }
+
+    @Test
+    fun `while a new search runs, the subagent found before keeps its place unless fewer are stalled`() = runTest {
+        agent(activity(below = 2))
+        children("8" to gone)
+        val model = model()
+        model.start()
+        runCurrent()
+        // The next search waits for its answer.
+        answers[CHILDREN] = { awaitCancellation() }
+
+        update("12", buildJsonObject { put("activity", activity(below = 2)) })
+        runCurrent()
+        assertEquals(gone, model.chat.stall!!.notice!!.reason)
+
+        update("13", buildJsonObject { put("activity", activity(below = 1)) })
+        runCurrent()
+        assertNull(model.chat.stall!!.notice!!.reason)
+    }
+
+    @Test
+    fun `a conversation loaded again searches again, even at the same activity revision`() = runTest {
+        agent(activity(below = 1))
+        children("8" to gone)
+        val model = model()
+        model.start()
+        runCurrent()
+        assertEquals(gone, model.chat.stall!!.notice!!.reason)
+
+        children("8" to null, "9" to missing)
+        streams.getValue("/agents/7/subscription").trySend(SubscriptionUpdate.Reset(410))
+        runCurrent()
+
+        assertEquals(2, reads.count { it == CHILDREN })
+        assertEquals(missing, model.chat.stall!!.notice!!.reason)
+    }
+
+    @Test
+    fun `a failed search looks again a minute later`() = runTest {
+        agent(activity(below = 1))
+        answers[CHILDREN] = { throw IOException("unreachable") }
+        val model = model()
+        model.start()
+        runCurrent()
+        assertNull(model.chat.stall!!.notice!!.reason)
+
+        children("8" to gone)
+        advanceTimeBy(60_001)
+        runCurrent()
+
+        assertEquals(gone, model.chat.stall!!.notice!!.reason)
+    }
+
+    @Test
+    fun `a retry searches below again, even when the activity is unchanged`() = runTest {
+        agent(activity(below = 1))
+        children("8" to gone)
+        val model = model()
+        model.start()
+        runCurrent()
+
+        model.retryStall()
+        runCurrent()
+
+        assertEquals("/agents/7/resumes", writes.single().path)
+        assertEquals(2, reads.count { it == CHILDREN })
     }
 
     @Test

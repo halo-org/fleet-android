@@ -13,18 +13,27 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonNull
 import org.halo.fleet.api.ApiError
 import org.halo.fleet.api.ApiResponse
+import org.halo.fleet.api.ServerSentEvent
+import org.halo.fleet.api.SubscriptionStatus
+import org.halo.fleet.api.SubscriptionUpdate
 import org.halo.fleet.sync.AgentDetails
 import org.halo.fleet.sync.AgentsPage
+import org.halo.fleet.sync.AgentsUpdate
 import org.halo.fleet.sync.ChildState
 import org.halo.fleet.sync.ChildSummary
-import org.halo.fleet.sync.CollectionChange
 import org.halo.fleet.sync.FleetJson
 import org.halo.fleet.sync.SubagentList
 import org.halo.fleet.sync.compareDecimal
@@ -61,17 +70,30 @@ typealias PagesRead = IntArray
  * only once it is first shown, each 100 at a time, newest first, on demand.
  * With a [call], it reads and keeps only the subagents that tool call created.
  *
- * Collection updates for these subagents apply as they arrive. When the
- * collection stream starts afresh after a revision newer than a page read
- * here, or while a page is on its way, or after Fleet refused to resume,
- * changes may have been missed, so the subagents are read again, as far
- * down each state as before, into a new list, which replaces the old one
- * once ready. Until it does, nothing more is read into the old one.
+ * It follows the parent's subagents, or the call's, with a collection
+ * stream of its own while the screen shows, as [showing] says, and
+ * [foreground] says the app is in the foreground. Fleet sends this stream
+ * only these subagents' changes, so an agent's subagents cost nothing
+ * while no screen shows them, and a deep back stack of screens holds no
+ * streams open. Shown again, the stream resumes where it was. It starts
+ * from the lowest revision of the pages read, once the first is read, and
+ * resumes from the last revision it reached. A page read at a lower
+ * revision than the stream has every change from starts it again from
+ * there, so no change between them is missed. When Fleet refuses to resume
+ * a stream it had accepted, changes may have been missed, so the subagents
+ * are read again, as far down each state as before, into a new list, which
+ * replaces the old one once ready, and the stream starts again after them.
+ * Until then, nothing more is read into the old one. Fleet would refuse
+ * again a revision it refused straight after reading, so the views fail
+ * and **Retry** reads again. An update that cannot be read is not passed
+ * over: the stream resumes before it after [retryDelay].
  * [restore] reads as many pages as were read before the process died.
  *
- * It reads the parent without [parentKnown], and again whenever the
- * collection stream starts afresh, since a deletion before then would go
- * unseen. [onParent] hears it, or null when Fleet no longer has it.
+ * It reads the parent without [parentKnown], and again at each of
+ * [rootRestarts], when the agent list's stream starts afresh, since a
+ * deletion before then would go unseen. [onParent] hears it, or null when
+ * Fleet no longer has it, as when the stream reports a subagent deleted:
+ * a subagent goes only with its root, so the parent's tree is gone.
  *
  * Use it from the main thread. Pages are decoded on [decoding].
  */
@@ -79,13 +101,16 @@ class SubagentsModel(
     val parent: String,
     val call: String? = null,
     private val read: suspend (path: String) -> ApiResponse,
-    changes: Flow<CollectionChange> = emptyFlow(),
+    private val follow: (path: String, after: String?) -> Flow<SubscriptionUpdate> = { _, _ -> emptyFlow() },
+    foreground: Flow<Boolean> = flowOf(true),
+    rootRestarts: Flow<Unit> = emptyFlow(),
     scope: CoroutineScope,
     restore: PagesRead? = null,
     parentKnown: Boolean = true,
     private val onParent: (AgentDetails?) -> Unit = {},
     private val decoding: CoroutineDispatcher = Dispatchers.Default,
     private val slowAfter: Duration = 1.seconds,
+    private val retryDelay: Duration = 5.seconds,
 ) : ViewModel(scope) {
 
     private var list = SubagentList(parent, call)
@@ -96,8 +121,24 @@ class SubagentsModel(
     /** How many pages a restore after process death reads, kept to read again after a failure. */
     private var restoring: PagesRead? = null
 
-    /** The oldest revision a page was read at, or null before any. */
-    private var oldestRead: String? = null
+    /** Where the stream resumes: the lowest revision a page was read at, then each update's. Null before any page. */
+    private var revision: String? = null
+
+    /** Whether Fleet has accepted a stream from [revision], or one it led to, rather than only given it with a page. */
+    private var accepted = false
+
+    /** Whether Fleet refused a stream from a revision it had just given, which waits for **Retry**. */
+    private var refused = false
+
+    /** The revision after which the stream has every change, since the list was first read or read again. Null until it starts. */
+    private var coveredFrom: String? = null
+    private var streaming: Job? = null
+    private var following = false
+    private val showing = MutableStateFlow(false)
+
+    /** The status of the stream while it runs, for the connection status of the screen showing it. */
+    var streamStatus by mutableStateOf<SubscriptionStatus?>(null)
+        private set
     private val loading = HashMap<SubagentView, Job>()
     private val slow = HashSet<SubagentView>()
     private val failed = HashSet<SubagentView>()
@@ -113,32 +154,119 @@ class SubagentsModel(
 
     init {
         viewModelScope.launch {
-            changes.collect { change ->
-                when (change) {
-                    is CollectionChange.Update -> {
-                        fresh?.update(change.update.agents, change.update.removed)
-                        if (list.update(change.update.agents, change.update.removed)) publish()
-                    }
-                    is CollectionChange.Restart -> {
-                        if (missed(change)) refresh()
-                        // The stream starts after this revision, so a deletion of the parent before it would go unseen.
-                        readParent()
-                    }
-                }
+            combine(foreground, showing) { inForeground, shown -> inForeground && shown }.distinctUntilChanged().collect {
+                following = it
+                if (it) follow() else stopFollowing()
             }
+        }
+        viewModelScope.launch {
+            // The agent stream starts after its first page, so a deletion of the parent before it would go unseen.
+            rootRestarts.collect { readParent() }
         }
         if (!parentKnown) readParent()
         if (restore != null && restore.any { it > 0 }) restore(restore)
     }
 
+    /** Says whether the screen shows. Until it first does, nothing is followed. */
+    fun showing(shown: Boolean) {
+        showing.value = shown
+    }
+
     /** How many pages of each state have been read, or are being read again, for [restore]. */
     fun pagesRead(): PagesRead = restoring ?: IntArray(ChildState.entries.size) { list.pages(ChildState.entries[it]) }
 
-    /** Whether what was read, or is on its way, may lack changes from before [restart]. */
-    private fun missed(restart: CollectionChange.Restart): Boolean {
-        if (loading.values.any { it.isActive } || refreshing?.isActive == true) return true
-        val oldest = oldestRead ?: return fresh != null
-        return restart.reset || compareDecimal(oldest, restart.revision) < 0
+    /**
+     * Follows the stream from [revision], unless it is running or nothing
+     * has been read or a list is being read again. With [restart], a running
+     * stream starts again from there.
+     */
+    private fun follow(restart: Boolean = false) {
+        val after = revision
+        if (!following || after == null || fresh != null || refused || (streaming?.isActive == true && !restart)) return
+        // Restarting keeps the status the screen shows until the new stream reports its own.
+        streaming?.cancel()
+        if (coveredFrom == null) coveredFrom = after
+        val scope = call?.let { "&call=${encode(it)}" }.orEmpty()
+        streaming = viewModelScope.launch {
+            try {
+                follow("/agents/subscription?parent=${encode(parent)}$scope", after)
+                    .mapNotNull { update ->
+                        when (update) {
+                            is SubscriptionUpdate.Status -> StreamItem.Status(update.status)
+                            is SubscriptionUpdate.Reset -> StreamItem.Reset
+                            is ServerSentEvent ->
+                                if (update.type != "update" || update.id == null) {
+                                    null
+                                } else {
+                                    StreamItem.Changes(update.id, FleetJson.decodeFromString(AgentsUpdate.serializer(), update.data))
+                                }
+                        }
+                    }
+                    .flowOn(decoding)
+                    .collect { item ->
+                        when (item) {
+                            is StreamItem.Status -> {
+                                if (item.status == SubscriptionStatus.Live) accepted = true
+                                streamStatus = item.status
+                            }
+                            // Fleet may have started again with fewer revisions, so no earlier read can be trusted.
+                            StreamItem.Reset -> if (accepted) refresh() else refuse()
+                            is StreamItem.Changes -> {
+                                // An update without changes only moves the stream on.
+                                revision = item.revision
+                                accepted = true
+                                if (list.update(item.update.agents, item.update.removed)) publish()
+                                if (item.update.removed.isNotEmpty()) onParent(null)
+                            }
+                        }
+                    }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // An update that cannot be read is not passed over: the stream resumes before it after a pause.
+                streamStatus = SubscriptionStatus.Offline
+                delay(retryDelay)
+                streaming = null
+                follow()
+            }
+        }
+    }
+
+    private fun stopFollowing() {
+        streaming?.cancel()
+        streaming = null
+        streamStatus = null
+    }
+
+    /** Stops at a refusal of what was just read, which the views show as a failure until **Retry**. */
+    private fun refuse() {
+        stopFollowing()
+        refused = true
+        failed += shown
+        publish()
+    }
+
+    /**
+     * Notes a page of [list] read at [read]. Before the stream starts, it
+     * starts from the lowest such revision. Once it has, a page read at a
+     * lower revision than it has every change from starts it again from
+     * there, so that no change between them is missed.
+     */
+    private fun readAt(read: String) {
+        val covered = coveredFrom
+        val pending = revision
+        if (covered == null) {
+            if (pending == null || compareDecimal(read, pending) < 0) {
+                revision = read
+                accepted = false
+            }
+            follow()
+        } else if (compareDecimal(read, covered) < 0) {
+            coveredFrom = read
+            revision = read
+            accepted = false
+            follow(restart = true)
+        }
     }
 
     private fun readParent() {
@@ -158,14 +286,22 @@ class SubagentsModel(
 
     /** Says that [view] is showing. Showing it for the first time reads its first page. */
     fun show(view: SubagentView) {
-        if (shown.add(view) && !started(view)) load(view)
+        if (!shown.add(view) || started(view)) return
+        // A refused stream waits for Retry in every view.
+        if (refused) {
+            failed += view
+            publish()
+        } else {
+            load(view)
+        }
     }
 
     /** Reads the next page of [view], or retries its last read. */
     fun load(view: SubagentView) {
         if (refreshing?.isActive == true) return
-        // A replacement that failed is read again first, so that nothing is read into the list it replaces.
-        if (fresh != null) {
+        // A replacement that failed is read again first, so that nothing is read into the list it replaces,
+        // and so is a list whose stream Fleet refused.
+        if (fresh != null || refused) {
             refresh()
             return
         }
@@ -207,34 +343,43 @@ class SubagentsModel(
         }
     }
 
-    private suspend fun readPage(into: SubagentList, state: ChildState) {
+    /** Reads the next page of [state] into [into]. Returns the revision it was read at. */
+    private suspend fun readPage(into: SubagentList, state: ChildState): String {
         val from = into.next(state)?.let { "&from=${encode(it)}" }.orEmpty()
         val scope = call?.let { "&call=${encode(it)}" }.orEmpty()
         val response = read("/agents?parent=${encode(parent)}$scope&state=${state.query}&direction=backward&limit=$PAGE_SIZE$from")
         val page = withContext(decoding) { FleetJson.decodeFromJsonElement(AgentsPage.serializer(), response.data ?: JsonNull) }
         into.page(state, page.agents, page.next)
         val revision = response.revision ?: "0"
-        oldestRead = oldestRead?.takeIf { compareDecimal(it, revision) <= 0 } ?: revision
-        if (into === list) publish()
+        if (into === list) {
+            readAt(revision)
+            publish()
+        }
+        return revision
     }
 
     /**
-     * Reads again into a new list, which replaces the old one once read, as
-     * far down as the old one reached, or after process death as many pages
-     * as were read.
+     * Reads again into a new list, which replaces the old one once read and
+     * is followed from there, as far down as the old one reached, or after
+     * process death as many pages as were read.
      */
     private fun refresh(slowly: Boolean = false) {
         for (job in loading.values) job.cancel()
         loading.clear()
+        stopFollowing()
+        coveredFrom = null
+        refused = false
         val next = SubagentList(parent, call)
         val reach = Reach(like = if (restoring == null) list else null, pages = restoring)
         fresh = next
-        oldestRead = null
         failed.clear()
-        catchUp(next, reach, slowly) {
+        catchUp(next, reach, slowly) { lowest ->
             list = next
             fresh = null
             restoring = null
+            revision = lowest
+            accepted = false
+            follow()
         }
     }
 
@@ -247,9 +392,10 @@ class SubagentsModel(
 
     /**
      * Reads into [into] as far as [reach] while the views wait, then calls
-     * [done] and reads the first page of any view that showed meanwhile.
+     * [done] with the lowest revision read, and reads the first page of any
+     * view that showed meanwhile.
      */
-    private fun catchUp(into: SubagentList, reach: Reach, slowly: Boolean = false, done: () -> Unit) {
+    private fun catchUp(into: SubagentList, reach: Reach, slowly: Boolean = false, done: (lowest: String?) -> Unit) {
         refreshing?.cancel()
         refreshing = viewModelScope.launch {
             val waiting = if (slowly) {
@@ -263,8 +409,7 @@ class SubagentsModel(
             }
             var read = false
             try {
-                readPages(into, reach)
-                done()
+                done(readPages(into, reach))
                 read = true
             } catch (e: CancellationException) {
                 throw e
@@ -282,12 +427,20 @@ class SubagentsModel(
         publish()
     }
 
-    /** Reads each state as far as [reach], and idle pages only once the working ones run out, as Live does. */
-    private suspend fun readPages(into: SubagentList, reach: Reach) {
+    /**
+     * Reads each state as far as [reach], and idle pages only once the
+     * working ones run out, as Live does. Returns the lowest revision read.
+     */
+    private suspend fun readPages(into: SubagentList, reach: Reach): String? {
+        var lowest: String? = null
         for (state in ChildState.entries) {
             if (state == ChildState.Idle && !into.exhausted(ChildState.Working)) continue
-            while (!into.exhausted(state) && !reach.reached(into, state)) readPage(into, state)
+            while (!into.exhausted(state) && !reach.reached(into, state)) {
+                val read = readPage(into, state)
+                lowest = lowest?.takeIf { compareDecimal(it, read) <= 0 } ?: read
+            }
         }
+        return lowest
     }
 
     /**
@@ -346,6 +499,12 @@ class SubagentsModel(
             ChildState.Idle -> "idle"
             ChildState.Ended -> "ended"
         }
+
+    private sealed interface StreamItem {
+        class Status(val status: SubscriptionStatus) : StreamItem
+        data object Reset : StreamItem
+        class Changes(val revision: String, val update: AgentsUpdate) : StreamItem
+    }
 
     private companion object {
         const val PAGE_SIZE = 100

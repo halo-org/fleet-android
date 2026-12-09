@@ -41,6 +41,12 @@ Some lists can hold thousands of things, such as an agent's subagents.
   reader scrolls, so the end of the list stays still and reachable.
   Only a view left with no rows, as its rows move to the other view,
   reads its next page by itself rather than show **Load more** alone.
+- **Follow only what is shown.** A long list follows its own stream of
+  changes, narrowed as the list is, only while it shows and the app is in
+  the foreground, and resumes where it was when it shows again. Nothing
+  else follows those things, so a busy list costs nothing while no screen
+  shows it, and however deep the back stack, the open streams are the
+  agent list's, the screen's and the few conversations kept live.
 - **Counts only where the server keeps them.** Without a count from Fleet,
   labels and menu items show none rather than counting what happens to be
   loaded.

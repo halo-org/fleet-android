@@ -64,8 +64,12 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -74,7 +78,9 @@ import org.halo.fleet.SignedInSession
 import org.halo.fleet.sync.Agents
 import org.halo.fleet.sync.ChildSummary
 import org.halo.fleet.sync.agentTitle
+import org.halo.fleet.sync.link
 import org.halo.fleet.sync.newestMetadata
+import org.halo.fleet.sync.rememberAncestors
 import org.halo.fleet.sync.roleTitle
 import org.halo.fleet.ui.DetailChrome
 import org.halo.fleet.ui.DetailScreen
@@ -96,9 +102,10 @@ import org.halo.fleet.ui.trace.subagentStatus
 /**
  * The subagents of agent [parent], or only those its tool [call] created,
  * over the agent in its pane. Its pages, view and places last as long as
- * the screen's place in the back stack, and through process death the
- * view, places and how many pages were read. A call is named as Trace last
- * showed it, or by its ID when this session has not shown it.
+ * the screen's place in the back stack, kept current while it shows, and
+ * through process death the view, places and how many pages were read. A
+ * call is named as Trace last showed it, or by its ID when this session
+ * has not shown it.
  */
 @Composable
 fun SubagentsScreen(
@@ -116,7 +123,9 @@ fun SubagentsScreen(
             parent = parent,
             call = call,
             read = signedIn::read,
-            changes = signedIn.agents.changes,
+            follow = signedIn::follow,
+            foreground = signedIn.foreground,
+            rootRestarts = signedIn.agents.restarts,
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
             restore = pages.takeIf { it.isNotEmpty() },
             // As after process death: an agent deleted meanwhile leaves, as its conversation would.
@@ -127,7 +136,7 @@ fun SubagentsScreen(
                     val above = newestMetadata(signedIn.agents.state.value.agents[parent], signedIn.knownAgents[parent])?.parent?.agent
                     signedIn.agents.deleteTree(parent, above)
                 } else {
-                    signedIn.knownAgents.remember(details)
+                    signedIn.knownAgents.link(details, signedIn.agents)
                 }
             },
         )
@@ -135,13 +144,41 @@ fun SubagentsScreen(
     LaunchedEffect(model) {
         snapshotFlow { model.live to model.ended }.collect { pages = model.pagesRead() }
     }
+    // It follows its subagents only while it shows, and its stream then counts for the connection status, as an open
+    // conversation's does.
+    val owner = remember { Any() }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(model, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            model.showing(true)
+            try {
+                snapshotFlow { model.streamStatus }.collect { signedIn.conversationStatus(owner, it) }
+            } finally {
+                model.showing(false)
+                signedIn.conversationStatus(owner, null)
+            }
+        }
+    }
     var view by rememberSaveable { mutableStateOf(SubagentView.Live) }
     LaunchedEffect(model, view) { model.show(view) }
     val summary = agents[parent]
     // The collection starts again without a settled or nested agent after a reconnect, so its newest name is kept.
     LaunchedEffect(summary) { summary?.let(signedIn.knownAgents::remember) }
-    val parentTitle = newestMetadata(summary, known[parent])?.let { agentTitle(it, roleTitles.roleTitle(it.role)) }
+    val parentMetadata = newestMetadata(summary, known[parent])
+    val parentTitle = parentMetadata?.let { agentTitle(it, roleTitles.roleTitle(it.role)) }
         ?: stringResource(R.string.agent_fallback_title, parent.takeLast(6))
+    // The screen closes with its root only once the agents between them are known, as after process death.
+    val above = parentMetadata?.parent?.agent
+    LaunchedEffect(above) {
+        if (above == null) return@LaunchedEffect
+        try {
+            signedIn.knownAgents.rememberAncestors(above, signedIn.agents, signedIn::read)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Showing this screen again tries again.
+        }
+    }
     // Read once and kept, since a call's name and arguments never change.
     val scope = call?.let {
         rememberSaveable(saver = CallScopeSaver) {

@@ -2,7 +2,11 @@ package org.halo.fleet.ui.subagents
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
@@ -11,12 +15,14 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
 import org.halo.fleet.api.ApiError
 import org.halo.fleet.api.ApiResponse
+import org.halo.fleet.api.ServerSentEvent
+import org.halo.fleet.api.SubscriptionStatus
+import org.halo.fleet.api.SubscriptionUpdate
 import org.halo.fleet.sync.AgentParent
 import org.halo.fleet.sync.AgentsPage
 import org.halo.fleet.sync.AgentsUpdate
 import org.halo.fleet.sync.ChildState
 import org.halo.fleet.sync.ChildSummary
-import org.halo.fleet.sync.CollectionChange
 import org.halo.fleet.sync.FleetJson
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -46,20 +52,35 @@ class SubagentsModelTest {
             yield()
             return checkNotNull(pages[path]) { "Unexpected read of $path" }()
         }
+
+        /** Each subscription as its path and the revision it resumes after. */
+        val subscriptions = mutableListOf<Pair<String, String?>>()
+        var stream = Channel<SubscriptionUpdate>(Channel.UNLIMITED)
+
+        fun follow(path: String, after: String?): Flow<SubscriptionUpdate> {
+            subscriptions += path to after
+            stream = Channel(Channel.UNLIMITED)
+            return stream.receiveAsFlow()
+        }
+
+        fun update(id: String, agents: List<ChildSummary> = emptyList(), removed: List<String> = emptyList()) {
+            stream.trySend(ServerSentEvent("update", FleetJson.encodeToString(AgentsUpdate.serializer(), AgentsUpdate(agents, removed)), id))
+        }
     }
 
     private val fleet = FakeFleet()
-    private val changes = MutableSharedFlow<CollectionChange>(extraBufferCapacity = 64)
+    private val foreground = MutableStateFlow(true)
 
     private fun TestScope.model(restore: PagesRead? = null, call: String? = null) = SubagentsModel(
         parent = "1",
         call = call,
         read = fleet::read,
-        changes = changes,
+        follow = fleet::follow,
+        foreground = foreground,
         scope = backgroundScope,
         restore = restore,
         decoding = UnconfinedTestDispatcher(testScheduler),
-    )
+    ).also { it.showing(true) }
 
     private fun child(id: String, state: ChildState, order: Long, version: String = "10", call: String = "call") = ChildSummary(
         id = id,
@@ -75,6 +96,8 @@ class SubagentsModelTest {
             (from?.let { "&from=" + it.replace(":", "%3A") } ?: "")
 
     private val SubagentRows.ids get() = rows.map { it.id }
+
+    private fun stream(call: String? = null) = "/agents/subscription?parent=1" + (call?.let { "&call=$it" } ?: "")
 
     @Test
     fun `Live reads working subagents, then idle ones as soon as working runs out`() = runTest {
@@ -177,48 +200,266 @@ class SubagentsModelTest {
     }
 
     @Test
-    fun `collection updates move subagents between the views at once`() = runTest {
+    fun `it follows its subagents from the first page's revision, and their updates move them between the views at once`() = runTest {
         fleet.page(path("working"), "10", listOf(child("3", ChildState.Working, 30)))
-        fleet.page(path("idle"), "10", listOf(child("2", ChildState.Idle, 20)))
-        fleet.page(path("ended"), "10", emptyList())
+        fleet.page(path("idle"), "11", listOf(child("2", ChildState.Idle, 20)))
+        fleet.page(path("ended"), "12", emptyList())
         val model = model()
         model.show(SubagentView.Live)
         model.show(SubagentView.Ended)
         runCurrent()
+        assertEquals(listOf(stream() to "10"), fleet.subscriptions)
 
-        changes.emit(CollectionChange.Update(AgentsUpdate(listOf(child("3", ChildState.Ended, 40, version = "11"))), "11"))
-        changes.emit(CollectionChange.Update(AgentsUpdate(listOf(child("4", ChildState.Working, 45, version = "12"))), "12"))
+        fleet.update("13", listOf(child("3", ChildState.Ended, 40, version = "13")))
+        fleet.update("14", listOf(child("4", ChildState.Working, 45, version = "14")))
         runCurrent()
 
         assertEquals(listOf("4", "2"), model.live.ids)
         assertEquals(listOf("3"), model.ended.ids)
 
-        changes.emit(CollectionChange.Update(AgentsUpdate(removed = listOf("2")), "13"))
+        fleet.update("15", removed = listOf("2"))
         runCurrent()
         assertEquals(listOf("4"), model.live.ids)
     }
 
     @Test
-    fun `a fresh start of the stream after the pages were read reads them again`() = runTest {
+    fun `a page read at a lower revision than the stream started from starts it again from there`() = runTest {
+        val held = CompletableDeferred<Unit>()
+        fleet.page(path("working"), "10", listOf(child("3", ChildState.Working, 30)), next = "working:30:3")
+        fleet.pages[path("ended")] = {
+            held.await()
+            ApiResponse(FleetJson.encodeToJsonElement(AgentsPage.serializer(), AgentsPage(listOf(child("1", ChildState.Ended, 10)))), "8")
+        }
+        val model = model()
+        model.show(SubagentView.Ended)
+        model.show(SubagentView.Live)
+        runCurrent()
+        fleet.update("11", listOf(child("4", ChildState.Working, 40, version = "11")))
+        runCurrent()
+
+        held.complete(Unit)
+        runCurrent()
+        assertEquals(listOf(stream() to "10", stream() to "8"), fleet.subscriptions)
+
+        // A page read later, at a revision the stream already covers, starts nothing.
+        fleet.page(path("working", "working:30:3"), "20", emptyList())
+        fleet.page(path("idle"), "20", emptyList())
+        model.load(SubagentView.Live)
+        runCurrent()
+        assertEquals(2, fleet.subscriptions.size)
+        assertEquals(listOf("4", "3"), model.live.ids)
+    }
+
+    @Test
+    fun `an update without changes moves the stream on, and it resumes from there after the background`() = runTest {
         fleet.page(path("working"), "10", listOf(child("3", ChildState.Working, 30)))
-        fleet.page(path("idle"), "10", listOf(child("2", ChildState.Idle, 20)))
+        fleet.page(path("idle"), "10", emptyList())
+        val model = model()
+        model.show(SubagentView.Live)
+        runCurrent()
+        val shown = model.live
+
+        fleet.stream.trySend(ServerSentEvent("update", "{}", "300"))
+        runCurrent()
+        assertTrue(shown === model.live)
+
+        foreground.value = false
+        runCurrent()
+        foreground.value = true
+        runCurrent()
+
+        assertEquals(listOf(stream() to "10", stream() to "300"), fleet.subscriptions)
+        assertEquals(2, fleet.reads.size)
+    }
+
+    @Test
+    fun `while the app is in the background, nothing is followed, and the stream starts from the lowest page read meanwhile`() = runTest {
+        foreground.value = false
+        fleet.page(path("working"), "10", listOf(child("3", ChildState.Working, 30)))
+        fleet.page(path("idle"), "12", emptyList())
+        val model = model()
+        model.show(SubagentView.Live)
+        runCurrent()
+        assertEquals(emptyList<Pair<String, String?>>(), fleet.subscriptions)
+
+        foreground.value = true
+        runCurrent()
+        assertEquals(listOf(stream() to "10"), fleet.subscriptions)
+    }
+
+    @Test
+    fun `a screen that never shows follows nothing`() = runTest {
+        fleet.page(path("working"), "10", listOf(child("3", ChildState.Working, 30)))
+        fleet.page(path("idle"), "10", emptyList())
+        val model = SubagentsModel(
+            parent = "1",
+            read = fleet::read,
+            follow = fleet::follow,
+            scope = backgroundScope,
+            decoding = UnconfinedTestDispatcher(testScheduler),
+        )
+        model.show(SubagentView.Live)
+        runCurrent()
+
+        assertEquals(listOf("3"), model.live.ids)
+        assertEquals(emptyList<Pair<String, String?>>(), fleet.subscriptions)
+    }
+
+    @Test
+    fun `it follows only while the screen shows, and resumes where it was when shown again`() = runTest {
+        fleet.page(path("working"), "10", listOf(child("3", ChildState.Working, 30)))
+        fleet.page(path("idle"), "10", emptyList())
+        val model = model()
+        model.show(SubagentView.Live)
+        runCurrent()
+        fleet.update("11", listOf(child("4", ChildState.Working, 40, version = "11")))
+        runCurrent()
+
+        // A subagent opens over the screen.
+        model.showing(false)
+        runCurrent()
+        fleet.update("12", listOf(child("5", ChildState.Working, 50, version = "12")))
+        runCurrent()
+        assertEquals(listOf("4", "3"), model.live.ids)
+
+        model.showing(true)
+        runCurrent()
+        assertEquals(listOf(stream() to "10", stream() to "11"), fleet.subscriptions)
+        assertEquals(2, fleet.reads.size)
+    }
+
+    @Test
+    fun `the stream's status is the screen's to report while it runs`() = runTest {
+        fleet.page(path("working"), "10", emptyList())
+        fleet.page(path("idle"), "10", emptyList())
+        val model = model()
+        assertEquals(null, model.streamStatus)
+        model.show(SubagentView.Live)
+        runCurrent()
+
+        fleet.stream.trySend(SubscriptionUpdate.Status(SubscriptionStatus.Live))
+        runCurrent()
+        assertEquals(SubscriptionStatus.Live, model.streamStatus)
+
+        // Started again from a page read earlier, the stream keeps its status until the new one reports.
+        fleet.page(path("ended"), "8", emptyList())
+        model.show(SubagentView.Ended)
+        runCurrent()
+        assertEquals(stream() to "8", fleet.subscriptions.last())
+        assertEquals(SubscriptionStatus.Live, model.streamStatus)
+
+        foreground.value = false
+        runCurrent()
+        assertEquals(null, model.streamStatus)
+    }
+
+    @Test
+    fun `a refusal of the revision just read waits for Retry, which reads again, so a Fleet that keeps refusing is not asked in a loop`() = runTest {
+        fleet.page(path("working"), "10", listOf(child("3", ChildState.Working, 30)))
+        fleet.page(path("idle"), "10", emptyList())
         val model = model()
         model.show(SubagentView.Live)
         runCurrent()
 
-        // Resuming loses nothing, so a restart from a revision the pages already cover reads nothing.
-        changes.emit(CollectionChange.Restart("9", reset = false))
+        fleet.stream.trySend(SubscriptionUpdate.Reset(400))
         runCurrent()
-        assertEquals(2, fleet.pagesRead)
+        advanceTimeBy(60_000)
+        assertEquals(2, fleet.reads.size)
+        assertEquals(1, fleet.subscriptions.size)
+        assertTrue(model.live.failed)
+        assertEquals(listOf("3"), model.live.ids)
+        assertEquals(null, model.streamStatus)
 
-        // Meanwhile 3 ended unseen, and 4 started working.
-        fleet.page(path("working"), "20", listOf(child("4", ChildState.Working, 50, version = "20")))
-        fleet.page(path("idle"), "20", listOf(child("2", ChildState.Idle, 20)))
-        changes.emit(CollectionChange.Restart("20", reset = false))
+        // Ended, first shown now, fails with the rest rather than read again by itself.
+        model.show(SubagentView.Ended)
+        runCurrent()
+        assertTrue(model.ended.failed)
+        assertEquals(2, fleet.reads.size)
+        assertEquals(1, fleet.subscriptions.size)
+
+        fleet.page(path("ended"), "10", emptyList())
+        model.load(SubagentView.Live)
+        runCurrent()
+        assertEquals(5, fleet.reads.size)
+        assertEquals(listOf(stream() to "10", stream() to "10"), fleet.subscriptions)
+        assertFalse(model.live.failed)
+        assertFalse(model.ended.failed)
+
+        // Once Fleet has accepted the stream, a refusal means it can no longer resume, and the pages are read again at once.
+        fleet.stream.trySend(SubscriptionUpdate.Status(SubscriptionStatus.Live))
+        fleet.stream.trySend(SubscriptionUpdate.Reset(410))
+        runCurrent()
+        assertEquals(8, fleet.reads.size)
+        assertEquals(3, fleet.subscriptions.size)
+    }
+
+    @Test
+    fun `a subagent the stream reports deleted means the parent's tree is gone`() = runTest {
+        val heard = mutableListOf<String?>()
+        fleet.page(path("working"), "10", listOf(child("3", ChildState.Working, 30)))
+        fleet.page(path("idle"), "10", emptyList())
+        val model = SubagentsModel(
+            parent = "1",
+            read = fleet::read,
+            follow = fleet::follow,
+            scope = backgroundScope,
+            onParent = { heard += it?.id },
+            decoding = UnconfinedTestDispatcher(testScheduler),
+        )
+        model.showing(true)
+        model.show(SubagentView.Live)
+        runCurrent()
+        fleet.update("11", listOf(child("3", ChildState.Idle, 31, version = "11")))
+        runCurrent()
+        assertEquals(emptyList<String?>(), heard)
+
+        fleet.update("12", removed = listOf("3"))
         runCurrent()
 
-        assertEquals(4, fleet.pagesRead)
-        assertEquals(listOf("4", "2"), model.live.ids)
+        assertEquals(listOf<String?>(null), heard)
+    }
+
+    @Test
+    fun `an update that cannot be read is not passed over, and the stream resumes before it after a pause`() = runTest {
+        fleet.page(path("working"), "10", listOf(child("3", ChildState.Working, 30)))
+        fleet.page(path("idle"), "10", emptyList())
+        val model = model()
+        model.show(SubagentView.Live)
+        runCurrent()
+        fleet.update("11", listOf(child("4", ChildState.Working, 40, version = "11")))
+        runCurrent()
+        fleet.stream.trySend(ServerSentEvent("update", """{"removed":{}}""", "12"))
+        runCurrent()
+
+        assertEquals(listOf("4", "3"), model.live.ids)
+        assertEquals(SubscriptionStatus.Offline, model.streamStatus)
+        advanceTimeBy(5_001)
+        runCurrent()
+        assertEquals(listOf(stream() to "10", stream() to "11"), fleet.subscriptions)
+        assertEquals(2, fleet.reads.size)
+    }
+
+    @Test
+    fun `when Fleet refuses to resume, pages are read again whatever their revision, and followed from there`() = runTest {
+        fleet.page(path("working"), "80", listOf(child("3", ChildState.Working, 30)))
+        fleet.page(path("idle"), "80", emptyList())
+        val model = model()
+        model.show(SubagentView.Live)
+        runCurrent()
+        fleet.update("81")
+        foreground.value = false
+        runCurrent()
+        foreground.value = true
+        runCurrent()
+
+        // Fleet started again with fewer revisions, and without 3.
+        fleet.page(path("working"), "20", emptyList())
+        fleet.page(path("idle"), "21", emptyList())
+        fleet.stream.trySend(SubscriptionUpdate.Reset(410))
+        runCurrent()
+
+        assertEquals(emptyList<String>(), model.live.ids)
+        assertEquals(listOf(stream() to "80", stream() to "81", stream() to "20"), fleet.subscriptions)
     }
 
     @Test
@@ -241,45 +482,7 @@ class SubagentsModelTest {
         assertEquals(listOf(path("working"), path("working", "working:40:4"), path("idle")), fleet.reads)
         assertEquals(listOf("4", "3", "2"), after.live.ids)
         assertTrue(after.live.more)
-    }
-
-    @Test
-    fun `a fresh start while the first page is on its way reads it again`() = runTest {
-        val held = CompletableDeferred<Unit>()
-        fleet.pages[path("working")] = {
-            held.await()
-            ApiResponse(FleetJson.encodeToJsonElement(AgentsPage.serializer(), AgentsPage(listOf(child("3", ChildState.Working, 30)))), "10")
-        }
-        fleet.page(path("idle"), "10", emptyList())
-        val model = model()
-        model.show(SubagentView.Live)
-        runCurrent()
-
-        // 3 ended before the stream started again, and the page on its way is older than that.
-        changes.emit(CollectionChange.Restart("20", reset = false))
-        fleet.page(path("working"), "20", emptyList())
-        held.complete(Unit)
-        runCurrent()
-
-        assertEquals(emptyList<String>(), model.live.ids)
-        assertTrue(model.live.loaded)
-    }
-
-    @Test
-    fun `after Fleet refuses to resume, pages are read again whatever their revision`() = runTest {
-        fleet.page(path("working"), "80", listOf(child("3", ChildState.Working, 30)))
-        fleet.page(path("idle"), "80", emptyList())
-        val model = model()
-        model.show(SubagentView.Live)
-        runCurrent()
-
-        // Fleet started again with fewer revisions, and without 3.
-        fleet.page(path("working"), "20", emptyList())
-        fleet.page(path("idle"), "20", emptyList())
-        changes.emit(CollectionChange.Restart("20", reset = true))
-        runCurrent()
-
-        assertEquals(emptyList<String>(), model.live.ids)
+        assertEquals(stream() to "10", fleet.subscriptions.last())
     }
 
     @Test
@@ -292,10 +495,13 @@ class SubagentsModelTest {
         // Meanwhile 3 went idle unseen.
         fleet.page(path("working"), "20", emptyList())
         fleet.page(path("idle"), "20", listOf(child("3", ChildState.Idle, 40, version = "20")))
-        changes.emit(CollectionChange.Restart("20", reset = true))
+        fleet.stream.trySend(SubscriptionUpdate.Status(SubscriptionStatus.Live))
+        fleet.stream.trySend(SubscriptionUpdate.Reset(410))
         runCurrent()
 
+        assertEquals(listOf(ChildState.Idle), model.live.rows.map { it.state })
         assertEquals(listOf("3"), model.live.ids)
+        assertEquals(stream() to "20", fleet.subscriptions.last())
     }
 
     @Test
@@ -320,7 +526,7 @@ class SubagentsModelTest {
     }
 
     @Test
-    fun `a call's subagents are read with the call, and only that call's updates reach them`() = runTest {
+    fun `a call's subagents are read and followed with the call, and only that call's updates reach them`() = runTest {
         fleet.page(path("working", call = "call_1"), "10", listOf(child("3", ChildState.Working, 30, call = "call_1")))
         fleet.page(path("idle", call = "call_1"), "10", emptyList())
         fleet.page(path("ended", call = "call_1"), "10", emptyList())
@@ -331,10 +537,11 @@ class SubagentsModelTest {
         runCurrent()
         assertEquals(setOf(path("working", call = "call_1"), path("idle", call = "call_1"), path("ended", call = "call_1")), fleet.reads.toSet())
         assertEquals(3, fleet.reads.size)
+        assertEquals(listOf(stream("call_1") to "10"), fleet.subscriptions)
 
-        changes.emit(CollectionChange.Update(AgentsUpdate(listOf(child("4", ChildState.Working, 40, version = "11", call = "call_2"))), "11"))
-        changes.emit(CollectionChange.Update(AgentsUpdate(listOf(child("5", ChildState.Working, 50, version = "12", call = "call_1"))), "12"))
-        changes.emit(CollectionChange.Update(AgentsUpdate(listOf(child("3", ChildState.Ended, 60, version = "13", call = "call_1"))), "13"))
+        fleet.update("11", listOf(child("4", ChildState.Working, 40, version = "11", call = "call_2")))
+        fleet.update("12", listOf(child("5", ChildState.Working, 50, version = "12", call = "call_1")))
+        fleet.update("13", listOf(child("3", ChildState.Ended, 60, version = "13", call = "call_1")))
         runCurrent()
 
         assertEquals(listOf("5"), model.live.ids)
@@ -342,14 +549,15 @@ class SubagentsModelTest {
     }
 
     @Test
-    fun `a call's subagents are read again with the call, after a fresh start and after process death`() = runTest {
+    fun `a call's subagents are read again with the call, after a refused resume and after process death`() = runTest {
         fleet.page(path("working", call = "call_1"), "10", listOf(child("3", ChildState.Working, 30, call = "call_1")))
         fleet.page(path("idle", call = "call_1"), "10", emptyList())
         val before = model(call = "call_1")
         before.show(SubagentView.Live)
         runCurrent()
 
-        changes.emit(CollectionChange.Restart("20", reset = true))
+        fleet.stream.trySend(SubscriptionUpdate.Status(SubscriptionStatus.Live))
+        fleet.stream.trySend(SubscriptionUpdate.Reset(410))
         runCurrent()
         val pages = before.pagesRead()
         val after = model(restore = pages, call = "call_1")
@@ -359,6 +567,7 @@ class SubagentsModelTest {
         val scans = fleet.reads.filter { it.startsWith("/agents?") }
         assertEquals(List(3) { listOf(path("working", call = "call_1"), path("idle", call = "call_1")) }.flatten(), scans)
         assertEquals(listOf("3"), after.live.ids)
+        assertEquals(List(3) { stream("call_1") to "10" }, fleet.subscriptions)
     }
 
     @Test
@@ -380,24 +589,25 @@ class SubagentsModelTest {
     }
 
     @Test
-    fun `whenever the collection stream starts afresh, the parent is read again, and one deleted meanwhile is reported gone`() = runTest {
+    fun `whenever the agent list's stream starts afresh, the parent is read again, and one deleted meanwhile is reported gone`() = runTest {
         val heard = mutableListOf<String?>()
+        val rootRestarts = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
         SubagentsModel(
             parent = "1",
             read = fleet::read,
-            changes = changes,
+            rootRestarts = rootRestarts,
             scope = backgroundScope,
             onParent = { heard += it?.id },
             decoding = UnconfinedTestDispatcher(testScheduler),
         )
         runCurrent()
         fleet.pages["/agents/1"] = { ApiResponse(FleetJson.parseToJsonElement("""{"id":"1","role":"assistant","metadata_version":"3"}"""), "10") }
-        changes.emit(CollectionChange.Restart("10", reset = false))
+        rootRestarts.emit(Unit)
         runCurrent()
         assertEquals(listOf<String?>("1"), heard)
 
         fleet.pages["/agents/1"] = { throw ApiError(404, null, "Not found") }
-        changes.emit(CollectionChange.Restart("20", reset = true))
+        rootRestarts.emit(Unit)
         runCurrent()
 
         assertEquals(listOf("/agents/1", "/agents/1"), fleet.reads)
@@ -418,9 +628,11 @@ class SubagentsModelTest {
         fleet.page(path("working"), "20", newer, next = "working:1001:1001")
         fleet.page(path("working", "working:1001:1001"), "20", listOf(child("3", ChildState.Working, 30)))
         fleet.page(path("idle"), "20", listOf(child("2", ChildState.Idle, 20)))
-        changes.emit(CollectionChange.Restart("20", reset = true))
+        fleet.update("11")
+        fleet.stream.trySend(SubscriptionUpdate.Reset(410))
         runCurrent()
 
         assertEquals(newer.map { it.id } + listOf("3", "2"), model.live.ids)
+        assertEquals(stream() to "20", fleet.subscriptions.last())
     }
 }

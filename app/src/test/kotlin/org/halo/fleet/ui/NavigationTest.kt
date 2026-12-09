@@ -3,11 +3,27 @@ package org.halo.fleet.ui
 import android.os.Looper
 import androidx.navigation3.runtime.NavBackStack
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import org.halo.fleet.api.ApiResponse
+import org.halo.fleet.api.ServerSentEvent
+import org.halo.fleet.api.SubscriptionUpdate
+import org.halo.fleet.sync.AgentCollection
+import org.halo.fleet.sync.AgentDetails
+import org.halo.fleet.sync.AgentParent
 import org.halo.fleet.sync.AgentSummary
 import org.halo.fleet.sync.Agents
+import org.halo.fleet.sync.AgentsPage
+import org.halo.fleet.sync.ChildSummary
+import org.halo.fleet.sync.FleetJson
+import org.halo.fleet.sync.KnownAgents
 import org.halo.fleet.sync.Inbox
 import org.halo.fleet.sync.Roles
 import org.halo.fleet.ui.newagent.LastRole
@@ -161,6 +177,43 @@ class NavigationTest {
         val scoped = stack(Destination.Agent("1"), Destination.Subagents("1", "call"))
         assertTrue(scoped.closeRemoved(listOf("1")) { false })
         assertEquals(listOf(Destination.AgentList), scoped.toList())
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `a root deleted elsewhere closes the subagents and lists of them open below it`() = runTest {
+        val stream = Channel<SubscriptionUpdate>(Channel.UNLIMITED)
+        val known = KnownAgents()
+        val agents = AgentCollection(
+            backgroundScope,
+            read = { ApiResponse(FleetJson.encodeToJsonElement(AgentsPage.serializer(), AgentsPage(listOf(RootSummary(id = "1", role = "lead")))), "10") },
+            follow = { _, _ -> stream.receiveAsFlow() },
+            known = known,
+            decoding = UnconfinedTestDispatcher(testScheduler),
+        )
+        val stack = stack(
+            Destination.Agent("1"),
+            Destination.Subagents("1"),
+            Destination.Agent("2"),
+            Destination.Subagents("2", "call"),
+            Destination.Agent("3"),
+        )
+        val closed = mutableListOf<Boolean>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            agents.removals.collect { closed += stack.closeRemoved(it) { false } }
+        }
+        agents.start()
+        runCurrent()
+        // 2 was opened from the list of 1's subagents, and 3 from the list of 2's.
+        agents.merge(ChildSummary(id = "2", parent = AgentParent("1", "a")))
+        known.remember(AgentDetails(id = "3", parent = AgentParent("2", "call")))
+
+        // Fleet reports only the root's deletion to the root subscription.
+        stream.trySend(ServerSentEvent("update", """{"removed":["1"]}""", "11"))
+        runCurrent()
+
+        assertEquals(listOf(true), closed)
+        assertEquals(listOf(Destination.AgentList), stack.toList())
     }
 
     @Test

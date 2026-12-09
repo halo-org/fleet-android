@@ -80,6 +80,14 @@ For each, swipe back slowly, cancel, then swipe again and complete. → The pred
 - [ ] Turn on airplane mode, tap **Load more**, then turn it off and tap **Retry**. → “Could not load subagents.” shows under the rows with **Retry**, and the rows stay.
 - [ ] With an agent with a few thousand subagents, tap **Load more** until thousands show, then fling up and down while some change state. → Scrolling stays smooth.
 - [ ] Delete the agent from Fleet Web while its **Subagents** shows. → The screen closes with “This agent was deleted.”
+- [ ] Open **Subagents** of an agent, open a subagent, then its **Subagents** and one of those. Delete the first agent from Fleet Web. → Every screen of the tree closes at once, back at the list, with “This agent was deleted.”
+- [ ] Do the same after killing Fleet in the background with the innermost subagent showing (`adb shell am kill org.halo.fleet`) and returning to it. → Every screen of the tree still closes.
+- [ ] With **Subagents** showing, turn on airplane mode for 20 s, then turn it off. → The connection status shows as it does over a conversation, then clears, and the rows catch up.
+- [ ] Leave the app on the agent list while another agent runs hundreds of subagents. → Nothing in the list visibly churns: no flicker or jumps, scrolling stays smooth, and only that agent's own row changes as its state does.
+- [ ] On an agent whose subagents keep changing, open **Subagents**, open a subagent, wait a minute, then go back. → The rows catch up within a moment, at the same place, without “Loading…” and with none shown twice.
+- [ ] With **Subagents** open on such an agent, go to the home screen for a minute, then return. → Rows catch up without “Loading…”, and none shows twice.
+- [ ] Have an agent's subagent stall, as with a role naming a missing tool, and open the agent. → The notice says “A subagent can’t continue.” with that subagent's reason. Fix the role and tap **Retry**. → The notice leaves. Break the role again and have the agent delegate again. → The notice returns, naming the subagent stalled now.
+- [ ] With that notice showing, change the stalled subagent's reason without resuming it, as by renaming the missing tool in its role. → Within a minute, the notice gives the new reason.
 
 ### A call's subagents
 
