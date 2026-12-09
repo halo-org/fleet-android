@@ -15,8 +15,8 @@ android {
         applicationId = "org.halo.fleet"
         minSdk = 37
         targetSdk = 37
-        versionCode = 46
-        versionName = "0.5.7"
+        versionCode = 47
+        versionName = "0.5.8"
     }
 
     signingConfigs {
