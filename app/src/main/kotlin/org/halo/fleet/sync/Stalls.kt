@@ -90,8 +90,9 @@ fun stallNotice(activity: StallReport, descendant: StallReport? = null): StallNo
 
 /**
  * Finds a stalled agent below [id], nearest first. [children] reads an
- * agent's children. Only branches that report stalled agents are visited,
- * so a search that races with a cleared stall finds nothing.
+ * agent's children on stalled branches, as `stalled=true` scans them. Only
+ * branches that report stalled agents are visited, so a search that races
+ * with a cleared stall finds nothing.
  */
 suspend fun findStalled(id: String, children: suspend (String) -> List<AgentSummary>): AgentSummary? {
     val queue = ArrayDeque(listOf(id))

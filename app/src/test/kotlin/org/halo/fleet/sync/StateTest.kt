@@ -293,8 +293,8 @@ class StateTest {
         for (inbox in listOf(Inbox.BUSY, Inbox.SNOOZED, Inbox.SETTLED)) {
             assertEquals(emptyList<AgentSummary>(), list.snapshot.section(inbox))
         }
-        assertEquals(children, list.snapshot.children("1"))
-        assertEquals(emptyList<AgentSummary>(), list.snapshot.children("7"))
+        assertEquals(children, list.snapshot.childrenOf("1"))
+        assertEquals(emptyList<AgentSummary>(), list.snapshot.childrenOf("7"))
     }
 
     @Test
@@ -304,27 +304,11 @@ class StateTest {
         val current = child.copy(version = "12", state = ChildState.Working, title = "Working")
         list.update(AgentsUpdate(agents = listOf(current)), "12")
         list.page(listOf(child))
-        assertEquals(listOf(current), list.snapshot.children("1"))
+        assertEquals(listOf(current), list.snapshot.childrenOf("1"))
 
         list.update(AgentsUpdate(removed = listOf(child.id)), "13")
         list.page(listOf(current))
-        assertEquals(emptyList<AgentSummary>(), list.snapshot.children("1"))
-    }
-
-    @Test
-    fun `child lists include only direct children and order large IDs without loss of precision`() {
-        val list = AgentList()
-        val small = "340282366920938463463374607431768211454"
-        val large = "340282366920938463463374607431768211455"
-        list.page(
-            listOf(
-                summary("1").copy(id = large).under(AgentParent("1", "a")),
-                summary("1").copy(id = "3").under(AgentParent(large, "a")),
-                summary("1").copy(id = small).under(AgentParent("1", "b")),
-            ),
-        )
-        assertEquals(listOf(small, large), ids(list.snapshot.children("1")))
-        assertEquals(listOf("3"), ids(list.snapshot.children(large)))
+        assertEquals(emptyList<AgentSummary>(), list.snapshot.childrenOf("1"))
     }
 
     @Test
@@ -360,4 +344,6 @@ class StateTest {
         assertEquals(emptyList<AgentSummary>(), list.snapshot.all)
         assertEquals(listOf("7", "8", "10"), list.snapshot.deleted.toList())
     }
+
+    private fun Agents.childrenOf(parent: String) = all.filter { it.parent?.agent == parent }
 }

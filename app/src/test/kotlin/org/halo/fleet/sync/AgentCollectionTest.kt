@@ -2,7 +2,6 @@ package org.halo.fleet.sync
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -77,46 +76,21 @@ class AgentCollectionTest {
     private val AgentCollection.ids get() = state.value.agents.all.map { it.id }.sorted()
 
     @Test
-    fun `children read for Trace merge by version and stay out of the list's sections`() = runTest {
+    fun `a subagent about to open joins the list by version, without a scan of its siblings`() = runTest {
         fleet.page(UNSETTLED, "10", listOf(agent("1", "10")))
-        val child = agent("2", "12", Inbox.BUSY).under(AgentParent("1", "call-a"))
-        fleet.page("/agents?parent=1&limit=100", "12", listOf(child.copy(version = "11")), next = "busy:2:2")
-        fleet.page("/agents?parent=1&limit=100&from=busy%3A2%3A2", "12", listOf(agent("3", "12").under(AgentParent("1", "call-b"))))
         val list = collection()
         list.start()
         runCurrent()
-        fleet.update("12", listOf(child))
-        runCurrent()
+        val child = agent("2", "12").under(AgentParent("1", "call-a"))
+        list.merge(child.copy(version = "13", title = "Newer"))
 
-        val read = backgroundScope.async { list.loadChildren("1") }
-        runCurrent()
+        list.merge(child)
 
-        assertTrue(read.await())
-        val agents = list.state.value.agents
-        assertEquals(listOf("2", "3"), agents.children("1").map { it.id })
-        // The page was older than the update, which keeps its version.
-        assertEquals("12", agents["2"]?.version)
-        assertEquals(listOf("1"), agents.section(Inbox.PENDING).map { it.id })
-        assertEquals(emptyList<AgentSummary>(), agents.section(Inbox.BUSY))
-    }
-
-    @Test
-    fun `children read across a rebuild are dropped and need reading again`() = runTest {
-        fleet.page(UNSETTLED, "10", listOf(agent("1", "10")))
-        fleet.page("/agents?parent=1&limit=100", "12", listOf(agent("2", "12").under(AgentParent("1", "a"))))
-        val list = collection()
-        list.start()
-        runCurrent()
-        val generation = list.state.value.generation
-
-        // The list rebuilds while the children's page is on its way.
-        list.reconnect()
-        val read = backgroundScope.async { list.loadChildren("1") }
-        runCurrent()
-
-        assertFalse(read.await())
-        assertEquals(generation + 1, list.state.value.generation)
-        assertEquals(emptyList<AgentSummary>(), list.state.value.agents.children("1"))
+        assertEquals("Newer", list.state.value.agents["2"]?.title)
+        assertTrue(fleet.reads.none { "parent=" in it })
+        list.merge(agent("3", "12").under(AgentParent("1", "call-a")))
+        assertEquals(listOf("1", "2", "3"), list.ids)
+        assertEquals(listOf("1"), list.state.value.agents.section(Inbox.PENDING).map { it.id })
     }
 
     @Test

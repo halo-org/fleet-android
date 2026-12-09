@@ -62,6 +62,7 @@ import org.halo.fleet.ui.trace.RenderedTrace
 import org.halo.fleet.ui.trace.TraceRenderer
 import org.halo.fleet.ui.trace.TraceState
 import org.halo.fleet.ui.trace.update
+import java.net.URLEncoder
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -649,10 +650,9 @@ class ConversationModel(
     /**
      * A stalled agent below this one, as a search for the current activity
      * found it. Any change to the activity starts a new search, since a
-     * change below can leave the count as it was, and so do a retry and a
-     * rebuild of the collection, which drops the children the search read.
-     * Until the search ends, the agent found before keeps its place unless
-     * the count fell, as it does when that agent recovers. A stalled agent's
+     * change below can leave the count as it was, and so does a retry. Until
+     * the search ends, the agent found before keeps its place unless the
+     * count fell, as it does when that agent recovers. A stalled agent's
      * reason or deadline can change while it stays stalled, which Fleet
      * reports nothing of here, so the agent found is read again each minute
      * while the notice names it, as Fleet Web does. A failed search tries
@@ -668,26 +668,22 @@ class ConversationModel(
             stallSearch = null
             return null
         }
-        val generation = agents.state.value.generation
         val search = stallSearch
-        if (started && (search == null || search.revision != log.activityRevision || search.generation != generation)) {
+        if (started && (search == null || search.revision != log.activityRevision)) {
             search?.job?.cancel()
-            searchStalled(log.activityRevision, generation)
+            searchStalled(log.activityRevision)
         }
         val current = stallSearch
         val found = if (current == null || !current.done) stalledFound else current.found
         return found?.report?.takeIf { it.stalled != null }
     }
 
-    private fun searchStalled(revision: String, generation: Int) {
-        val search = StallSearch(revision, generation)
+    private fun searchStalled(revision: String) {
+        val search = StallSearch(revision)
         stallSearch = search
         search.job = viewModelScope.launch {
             try {
-                val found = findStalled(agent) { parent ->
-                    if (!agents.loadChildren(parent)) throw SearchReplaced()
-                    agents.state.value.agents.children(parent)
-                }?.let { StalledAgent(it.id, it) }
+                val found = findStalled(agent, ::stalledChildren)?.let { StalledAgent(it.id, it) }
                 search.found = found
                 stalledFound = found
             } catch (e: CancellationException) {
@@ -748,10 +744,22 @@ class ConversationModel(
         return id
     }
 
-    private class SearchReplaced : Exception()
+    /** Every child of [parent] that is stalled or has stalled agents below it, page by page, by ID as the search takes them. */
+    private suspend fun stalledChildren(parent: String): List<AgentSummary> {
+        val children = ArrayList<AgentSummary>()
+        var next: String? = null
+        do {
+            val from = next?.let { "&from=${URLEncoder.encode(it, Charsets.UTF_8)}" }.orEmpty()
+            val response = read("/agents?parent=$parent&stalled=true&limit=$PAGE_SIZE$from")
+            val page = withContext(decoding) { FleetJson.decodeFromJsonElement(AgentsPage.serializer(), response.data ?: JsonNull) }
+            children += page.agents
+            next = page.next
+        } while (next != null)
+        return children.sortedWith { a, b -> compareDecimal(a.id, b.id) }
+    }
 
-    /** A search for a stalled agent below, for one activity revision and collection generation. */
-    private class StallSearch(val revision: String, val generation: Int) {
+    /** A search for a stalled agent below, for one activity revision. */
+    private class StallSearch(val revision: String) {
         var job: Job? = null
         var done = false
         var found: StalledAgent? = null

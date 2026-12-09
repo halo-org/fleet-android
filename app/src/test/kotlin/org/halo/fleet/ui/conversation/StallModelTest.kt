@@ -41,7 +41,7 @@ import java.io.IOException
 class StallModelTest {
 
     private companion object {
-        const val CHILDREN = "/agents?parent=7&limit=100"
+        const val CHILDREN = "/agents?parent=7&stalled=true&limit=100"
     }
 
     private val answers = mutableMapOf<String, suspend () -> ApiResponse>()
@@ -194,7 +194,7 @@ class StallModelTest {
     fun `a stall below names the stalled subagent once the search finds it`() = runTest {
         agent(activity(below = 1))
         answer(
-            "/agents?parent=7&limit=100",
+            CHILDREN,
             "11",
             buildJsonObject {
                 putJsonArray("agents") {
@@ -212,7 +212,7 @@ class StallModelTest {
         model.start()
         runCurrent()
 
-        assertTrue("/agents?parent=7&limit=100" in reads)
+        assertTrue(CHILDREN in reads)
         val notice = model.chat.stall!!.notice!!
         assertFalse(notice.own)
         assertEquals(1L, notice.below)
@@ -223,7 +223,7 @@ class StallModelTest {
     fun `the search runs again when the activity changes`() = runTest {
         agent(activity(below = 1))
         fun children(stalled: Boolean) = answer(
-            "/agents?parent=7&limit=100",
+            CHILDREN,
             "11",
             buildJsonObject {
                 putJsonArray("agents") {
@@ -247,7 +247,7 @@ class StallModelTest {
         update("12", buildJsonObject { put("activity", activity(below = 1)) })
         runCurrent()
 
-        assertEquals(2, reads.count { it == "/agents?parent=7&limit=100" })
+        assertEquals(2, reads.count { it == CHILDREN })
         assertEquals(StallReason("role_not_found", role = "gone"), model.chat.stall!!.notice!!.reason)
     }
 
@@ -368,9 +368,41 @@ class StallModelTest {
     }
 
     @Test
+    fun `the search follows stalled branches down with the stalled scan, nearest first and by ID`() = runTest {
+        fun page(path: String, next: String?, vararg agents: JsonObject) = answer(
+            path,
+            "11",
+            buildJsonObject {
+                putJsonArray("agents") { agents.forEach(::add) }
+                put("next", next)
+            },
+        )
+        fun child(id: String, parent: String, below: Int = 0, reason: StallReason? = null) = buildJsonObject {
+            put("id", id)
+            putJsonObject("parent") { put("agent", parent); put("call", "c") }
+            if (reason != null) putJsonObject("stalled") { put("kind", reason.kind); reason.role?.let { put("role", it) } }
+            put("stalled_descendants", below)
+        }
+        agent(activity(below = 2))
+        page(CHILDREN, "idle:5:12", child("12", "7", below = 1))
+        page("$CHILDREN&from=idle%3A5%3A12", null, child("9", "7", below = 1))
+        page("/agents?parent=9&stalled=true&limit=100", null, child("20", "9", reason = gone))
+        page("/agents?parent=12&stalled=true&limit=100", null, child("15", "12", reason = missing))
+        val model = model()
+        model.start()
+        runCurrent()
+
+        assertEquals(gone, model.chat.stall!!.notice!!.reason)
+        assertEquals(
+            listOf(CHILDREN, "$CHILDREN&from=idle%3A5%3A12", "/agents?parent=9&stalled=true&limit=100"),
+            reads.filter { "stalled=true" in it },
+        )
+    }
+
+    @Test
     fun `a failed search keeps the general line`() = runTest {
         agent(activity(below = 2))
-        answers["/agents?parent=7&limit=100"] = { throw IOException("unreachable") }
+        answers[CHILDREN] = { throw IOException("unreachable") }
         val model = model()
         model.start()
         runCurrent()

@@ -36,7 +36,7 @@ data class AgentListState(
     val settled: SettledPages = SettledPages(),
     /** The collection stream's status. */
     val status: SubscriptionStatus = SubscriptionStatus.Connecting,
-    /** Counts rebuilds of the list. Children read before a rebuild need reading again. */
+    /** Counts rebuilds of the list, which drop the subagents merged into it. */
     val generation: Int = 0,
 )
 
@@ -156,25 +156,6 @@ class AgentCollection(
     /** Loads the next settled page, or retries a failed one. */
     fun loadSettled() {
         connection?.launch { readSettled() }
-    }
-
-    /**
-     * Reads every page of [parent]'s children into the list. Returns false
-     * when the list was rebuilt meanwhile, which drops them, so they need
-     * reading again.
-     */
-    suspend fun loadChildren(parent: String): Boolean {
-        val reading = list
-        var next: String? = null
-        do {
-            val from = next?.let { "&from=${encode(it)}" }.orEmpty()
-            val page = readPage("/agents?parent=${encode(parent)}&limit=100$from").page
-            if (list !== reading) return false
-            list.page(page.agents)
-            publish()
-            next = page.next
-        } while (next != null)
-        return true
     }
 
     private suspend fun run() {

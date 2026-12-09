@@ -132,10 +132,6 @@ class Agents(
         roots.filter { it.isPinned }
             .sortedWith(compareBy<RootSummary> { it.pinned }.then(byId))
 
-    /** An agent's direct subagents, by ID. */
-    fun children(parent: String): List<ChildSummary> =
-        all.filterIsInstance<ChildSummary>().filter { it.parent.agent == parent }.sortedWith(byId)
-
     /**
      * Root agents in an inbox section, apart from pins. Agents in [stalled]
      * lead the pending section instead, newest first, whatever their inbox.
