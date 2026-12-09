@@ -147,7 +147,7 @@ fun <T : Any> BackPreviewNavDisplay(
             sceneState = scenes,
             navigationEventState = shownBack,
             modifier = modifier,
-            transitionSpec = { transitionSpec(back.from(initialState)) },
+            transitionSpec = { if (back.goesBack(initialState, targetState)) backTransform() else transitionSpec(back.from(initialState)) },
             popTransitionSpec = { backTransform() },
             predictivePopTransitionSpec = { backTransform() },
         )
@@ -194,6 +194,9 @@ private class SceneBack(
     private var closed: PreviewedScene<*>? = null
     private var wentTo: Scene<*>? = null
 
+    /** The scene back took away and the back stack shows again, while it does. */
+    private var reopened: SceneId? = null
+
     /** The gesture's preview. */
     private var preview: BackPreview? by mutableStateOf(null)
 
@@ -234,15 +237,30 @@ private class SceneBack(
 
     /**
      * The scene on screen that [scene] is again, if any: the one a committed
-     * gesture revealed, where back has gone there, or the one back is taking
-     * away, where it is opened again. NavDisplay carries on with the scene
-     * it shows, where one made anew in its place would have it start over
-     * and come in again. The screen back is taking away returns to its place
-     * by itself.
+     * gesture revealed, where back has gone there. NavDisplay carries on to
+     * the scene it is moving to, where one made anew in its place would
+     * have it start over and come in again.
+     *
+     * The scene back is taking away is made anew when it is opened again:
+     * NavDisplay would take that scene for one a cancelled gesture leaves
+     * and settle back to it, which back soon after cuts short and leaves
+     * NavDisplay showing a scene it has let go of.
      */
     @Suppress("UNCHECKED_CAST")
-    fun <T : Any> reusing(scene: Scene<T>): Scene<T>? =
-        listOfNotNull(revealed, closed).firstOrNull { it.shows(scene) } as Scene<T>?
+    fun <T : Any> reusing(scene: Scene<T>): Scene<T>? = revealed?.takeIf { it.shows(scene) } as Scene<T>?
+
+    /**
+     * Whether a change of scene from [initial] to [target] is back, which
+     * the screens play themselves: from the scene back took away to the one
+     * it went to, though NavDisplay may take it for a change of its own
+     * where the back stack has moved on since, or to the scene back took
+     * away, opened again, which returns to its place from where back had
+     * taken it.
+     */
+    fun goesBack(initial: Scene<*>, target: Scene<*>): Boolean {
+        val closedId = closed?.let(::SceneId)
+        return reopened == SceneId(target) || closedId == SceneId(initial) && wentTo?.let(::SceneId) == SceneId(target)
+    }
 
     /**
      * The scene a change of scene from [initial] comes from as the screens
@@ -314,7 +332,9 @@ private class SceneBack(
      */
     fun stackChanged() {
         revealed = null
-        if (closed?.let { shows(SceneId(it.scene)) } == true) {
+        if (reopened?.let(::shows) != true) reopened = null
+        closed?.let(::SceneId)?.takeIf(::shows)?.let {
+            reopened = it
             closed = null
             wentTo = null
         }
@@ -337,6 +357,7 @@ private class SceneBack(
 
     /** Hears that the scene [id] has gone from the screen. */
     fun gone(id: SceneId) {
+        if (reopened == id) reopened = null
         if (departed?.scenes?.leaving == id) departed = null
         if (closed?.let { SceneId(it.scene) } == id) {
             closed = null
