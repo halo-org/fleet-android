@@ -45,7 +45,9 @@ import kotlin.math.sign
  * button or key, plays out the whole way from where the gesture starts.
  * The revealed surface waits set back to the left, all the way unless
  * [setBack] says it is still on its way there, as when the gesture takes
- * over a screen that was in view.
+ * over a screen that was in view. A closing surface opened again before
+ * back has played out [returned] to its place, from where back had taken
+ * it, 0, to at rest, 1.
  */
 @Immutable
 data class BackPreview(
@@ -55,6 +57,7 @@ data class BackPreview(
     val exit: Float = 0f,
     val bounce: Float = 1f,
     val setBack: Float = 1f,
+    val returned: Float = 0f,
 )
 
 /** How far the surfaces have followed the gesture. */
@@ -70,7 +73,7 @@ private val BackPreview.settled: Float
     get() = EmphasizedEasing.transform(played)
 
 /** How dark a scrim of at most [max] over what the surface reveals is: at its darkest until back plays out, then fading. */
-internal fun BackPreview.scrim(max: Float): Float = max * (1f - played)
+internal fun BackPreview.scrim(max: Float): Float = max * (1f - played) * (1f - returned.coerceIn(0f, 1f))
 
 /** How a surface is drawn for a [BackPreview]. Lengths are in pixels. */
 @Immutable
@@ -117,6 +120,23 @@ internal fun BackPreview.look(size: Size, margin: Float, cornerRadius: Float, of
         translationY = lerp(lift(size, scale, margin), 0f, settled),
         cornerRadius = rounding(cornerRadius, drawnScale),
         alpha = (1f - played / FADE_END).coerceAtLeast(0f),
+    ).returning(returned, cornerRadius)
+}
+
+/**
+ * This look carried [returned] of the way back to rest. The surface turns
+ * opaque early in its return, so that what it covers does not show
+ * through as it settles.
+ */
+private fun BackLook.returning(returned: Float, cornerRadius: Float): BackLook {
+    if (returned <= 0f) return this
+    val returnedScale = lerp(scale, 1f, returned.coerceAtMost(1f))
+    return BackLook(
+        scale = returnedScale,
+        translationX = lerp(translationX, 0f, returned.coerceAtMost(1f)),
+        translationY = lerp(translationY, 0f, returned.coerceAtMost(1f)),
+        cornerRadius = rounding(cornerRadius, returnedScale),
+        alpha = lerp(alpha, 1f, (returned / OPAQUE_RETURNED).coerceAtMost(1f)),
     )
 }
 
@@ -261,6 +281,9 @@ internal const val MIN_SCALE = 0.9f
 
 /** How far a surface shrinks, as part of the way to [MIN_SCALE], before its corners are fully round. */
 private const val CORNER_RAMP = 0.25f
+
+/** How far a surface opened again has returned to its place when it is opaque again. */
+private const val OPAQUE_RETURNED = 0.4f
 
 /** How far back has played out, as the system's animator has it, when the closing surface has faded away. */
 private const val FADE_END = 0.2f

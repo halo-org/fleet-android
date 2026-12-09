@@ -8,6 +8,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -47,6 +48,14 @@ class BackPreviewState internal constructor(
     /** Whether there is a [preview], which changes far less often than the preview itself. */
     val previewing: Boolean by derivedStateOf { preview != null }
 
+    /** Whether a gesture holds the surface, from its start until it commits or the surface has settled back. */
+    var following by mutableStateOf(false)
+        private set
+
+    /** How many gestures the surface has followed, which tells one from the next. */
+    var gestures by mutableIntStateOf(0)
+        private set
+
     private var handOver: CompletableDeferred<Unit>? = null
 
     private var settling: Job? = null
@@ -80,6 +89,8 @@ class BackPreviewState internal constructor(
         startY = Float.NaN
         last = null
         velocity.reset()
+        following = true
+        gestures++
         return BackGesture.Followed
     }
 
@@ -92,11 +103,15 @@ class BackPreviewState internal constructor(
     }
 
     internal fun cancel() {
-        last?.let { from ->
-            settling = scope.launch {
-                springBack(from, velocity.current()) { preview = it }
-                preview = null
-            }
+        val from = last
+        if (from == null) {
+            following = false
+            return
+        }
+        settling = scope.launch {
+            springBack(from, velocity.current()) { preview = it }
+            preview = null
+            following = false
         }
     }
 
@@ -105,8 +120,20 @@ class BackPreviewState internal constructor(
         handOver?.complete(Unit)
     }
 
+    /**
+     * Hears that the surface shows something newer than where back went,
+     * as when another screen opens as back plays out. Back has nothing more
+     * to play out, and a gesture now starts afresh.
+     */
+    internal fun superseded() {
+        if (!committed || !replaces) return
+        settling?.cancel()
+        end()
+    }
+
     /** Plays the surface out and goes back with [onBack]: at once where back replaces its content, and otherwise once it has played out. */
     internal fun commit(onBack: () -> Unit) {
+        following = false
         val from = last
         if (from == null) {
             // Back from a button or key, or with animations off, takes effect at once.
@@ -150,6 +177,7 @@ class BackPreviewState internal constructor(
         handOver = null
         preview = null
         committed = false
+        following = false
     }
 }
 

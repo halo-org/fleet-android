@@ -44,7 +44,7 @@ import org.robolectric.annotation.Config
  * Opening an agent again just after back closed it: back goes the moment it
  * commits, the list takes touches while the closed screen plays out over
  * it, and the agent opens at once, the same screen where it is the one
- * closing, without waiting for the play-out.
+ * closing, returning to its place without waiting for the play-out.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w411dp-h891dp-xxhdpi")
@@ -149,7 +149,7 @@ class ReopenAfterBackTest {
         assertNotNull("the list shows", bounds(rowA))
     }
 
-    /** Asserts back went at once, then taps A's row while its screen plays out, and asserts A is open again at once, as it was. */
+    /** Asserts back went at once, then taps A's row while its screen plays out, and asserts A is open again at once, and settles as it was. */
     private fun reopensAtOnce(rest: Rect) {
         assertEquals("back goes as it commits", listOf<Destination>(Destination.AgentList), backStack.toList())
         awaitList()
@@ -157,7 +157,7 @@ class ReopenAfterBackTest {
         assertEquals("the row takes the touch", listOf(Destination.AgentList, agentA), backStack.toList())
         assertEquals("the screen closing is not touched", emptyList<String>(), screenTaps)
         frame()
-        assertEquals("the screen shows in place by the next frame", rest, bounds(hasTestTag(agentA.id)))
+        assertNotNull("the screen shows again at once, returning from where back took it", bounds(hasTestTag(agentA.id)))
         assertEquals("it is the same screen, not loaded again", listOf(agentA.id), screensComposed)
         settle()
         assertEquals(rest, bounds(hasTestTag(agentA.id)))

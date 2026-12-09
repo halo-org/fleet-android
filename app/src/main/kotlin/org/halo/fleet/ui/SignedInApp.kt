@@ -370,7 +370,7 @@ fun AgentNavigation(
         }
     }
     val newAgentPane = rememberUpdatedState<@Composable () -> Unit> { pane(null) { newAgentScreen() } }
-    val paneTransitions = remember(paneBack, newAgentPane) { DetailPaneTransitions(paneBack, newAgentPane) }
+    val paneTransitions = remember(paneBack, newAgentPane, backStack) { DetailPaneTransitions(paneBack, newAgentPane, backStack) }
     CompositionLocalProvider(LocalAppFocused provides { appFocused }) {
         Box(Modifier.fillMaxSize().onFocusChanged { appFocused = it.hasFocus }) {
             // Composed first, so that keyboards reach it before the panes, and drawn over them.
@@ -385,8 +385,8 @@ fun AgentNavigation(
                 sceneStrategies = listOf(listDetailStrategy(hidden, paneTransitions)),
                 // A screen opened over another comes forward along the shared axis, and one that replaces it, such as the
                 // next agent, fades through. Back moves as the predictive back gesture does, with or without one.
-                transitionSpec = {
-                    val opened = targetState.previousEntries.lastOrNull()?.contentKey == initialState.entries.lastOrNull()?.contentKey
+                transitionSpec = { from ->
+                    val opened = targetState.previousEntries.lastOrNull()?.contentKey == from.entries.lastOrNull()?.contentKey
                     if (opened) transitions.sharedAxisX() else transitions.fadeThrough()
                 },
                 entryProvider = entryProvider {

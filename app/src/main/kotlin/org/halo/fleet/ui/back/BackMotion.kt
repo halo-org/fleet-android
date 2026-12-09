@@ -9,6 +9,7 @@ import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.TargetBasedAnimation
@@ -28,6 +29,8 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -41,6 +44,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.util.lerp
 import kotlinx.coroutines.currentCoroutineContext
 
 /** How fast a back gesture's progress is changing, and the surfaces following it, from the times of its events. */
@@ -145,8 +149,10 @@ internal enum class BackPart {
  * under it. When [popping], a back without a gesture, the screen plays out
  * the same way from the start, while the transition, which should use
  * [backTransform], keeps it until back has played out. Touches pass through
- * a screen back takes away to the one below, and a screen [reopened] as
- * back takes it away is back in place at once. Pages the screen opens over
+ * a screen back takes away to the one below. The screen carries on from
+ * where back left it should back stop moving it before it has played out:
+ * opened again, it returns to its place, and still leaving, as when another
+ * screen opens over it, it goes on out quickly. Pages the screen opens over
  * the whole window show with [WindowPages].
  */
 @Composable
@@ -170,9 +176,12 @@ internal fun AnimatedVisibilityScope.BackScreen(
     // A pop plays out from where the screen is as it starts, which a back cut short by another leaves in place.
     val popped = remember(leaving, revealed) { Animatable(0f) }
     if (withPop && part == null) LaunchedEffect(popped) { popped.animateTo(1f, PopTween) }
+    // Where back last drew the screen leaving, to carry on from should back stop moving it.
+    val drawn = remember { DrawnLeaving() }
+    val carried = remember(leaving, part, withPop) { if (part == null && !withPop) drawn.takeOver(leaving) else null }
     val scrim = if (isSystemInDarkTheme()) DARK_SCRIM else LIGHT_SCRIM
     val modifier = when (part) {
-        BackPart.Leaving -> Modifier.backPreview(scrim = scrim, preview = preview)
+        BackPart.Leaving -> Modifier.backPreview(scrim = scrim, preview = drawn.recording(preview))
         BackPart.Revealed -> {
             // A screen still in view when the gesture took it over, as one an opening screen was covering, moves to where it waits.
             val inView = remember { transition.currentState == EnterExitState.Visible }
@@ -184,19 +193,69 @@ internal fun AnimatedVisibilityScope.BackScreen(
         }
         BackPart.Returned -> Modifier.backReveal(preview = NoPreview)
         null -> when {
-            withPop && leaving -> Modifier.backPreview(scrim = scrim) { BackPreview(0f, exit = popped.value) }
+            carried != null && carried.drawn -> {
+                LaunchedEffect(carried) { carried.play() }
+                Modifier.backPreview(scrim = scrim, preview = drawn.recording(carried::look))
+            }
+            withPop && leaving -> Modifier.backPreview(scrim = scrim, preview = drawn.recording { BackPreview(0f, exit = popped.value) })
             withPop -> Modifier.backReveal { BackPreview(0f, exit = popped.value) }
             leaving -> Modifier.backPreview(scrim = scrim, preview = NoPreview)
             else -> Modifier.backReveal(preview = NoPreview)
         }
     }
-    val moved: () -> Boolean = when (part) {
-        BackPart.Leaving, BackPart.Revealed -> { { preview() != null } }
-        BackPart.Returned -> Still
-        null -> if (withPop) Moving else Still
+    val moved: () -> Boolean = when {
+        part == BackPart.Leaving || part == BackPart.Revealed -> { { preview() != null } }
+        carried != null && carried.drawn -> carried::moving
+        part == null && withPop -> Moving
+        else -> Still
     }
-    val closing = leaving && (withPop || part == BackPart.Leaving)
+    val closing = leaving && (withPop || part == BackPart.Leaving || carried != null)
     TouchesPassing(closing, modifier) { UnfocusedWhile(moved) { WindowPages(content) } }
+}
+
+/** Where back last drew a screen leaving, until something carries on from there. */
+private class DrawnLeaving {
+    private var look: BackPreview? = null
+
+    /**
+     * [preview], noting each look it gives. Where it gives none, as when
+     * back stops moving the screen before the screen has recomposed for
+     * that, the screen stays where it was drawn last.
+     */
+    fun recording(preview: () -> BackPreview?): () -> BackPreview? = { preview()?.also { look = it } ?: look }
+
+    /**
+     * The motion that carries on from the look last drawn, if it is away
+     * from rest: on out where the screen is still [leaving], and otherwise
+     * back to its place.
+     */
+    fun takeOver(leaving: Boolean): CarriedOn? {
+        val from = look?.takeIf { it.progress > 0f || it.exit > 0f }
+        look = null
+        return from?.let { CarriedOn(it, leaving) }
+    }
+}
+
+/**
+ * A screen back stopped moving part way, which carries on from [from]: on
+ * out where [leaving], where it stays gone, and otherwise back to its
+ * place, where it is drawn as usual again.
+ */
+private class CarriedOn(private val from: BackPreview, val leaving: Boolean) {
+    private val played = Animatable(0f)
+
+    /** Whether the screen is still drawn with [look]. */
+    var drawn by mutableStateOf(true)
+        private set
+
+    fun look(): BackPreview = if (leaving) from.copy(exit = lerp(from.exit, 1f, played.value)) else from.copy(returned = played.value)
+
+    fun moving(): Boolean = played.value < 1f
+
+    suspend fun play() {
+        played.animateTo(1f, if (leaving) CarryOutTween else ReturnTween)
+        drawn = leaving
+    }
 }
 
 /**
@@ -258,6 +317,10 @@ private val NoPreview: () -> BackPreview? = { null }
 /** How long a committed back plays out, as Android's default cross-activity animation does. */
 private const val POST_COMMIT_MILLIS = 450
 private const val POST_COMMIT_NANOS = POST_COMMIT_MILLIS * 1_000_000L
+
+/** How long a screen still leaving takes to go once back no longer moves it, and how long one opened again takes to return. */
+private val CarryOutTween = tween<Float>(150, easing = LinearEasing)
+private val ReturnTween = tween<Float>(350, easing = FastOutSlowInEasing)
 
 /** Back without a gesture plays out in the same time, eased as a released gesture is by [BackPreview]. */
 private val PopTween = tween<Float>(POST_COMMIT_MILLIS, easing = LinearEasing)
