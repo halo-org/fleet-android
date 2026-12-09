@@ -8,7 +8,6 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -31,7 +30,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -64,6 +62,9 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -72,9 +73,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.halo.fleet.R
 import org.halo.fleet.ui.itemMotion
-import org.halo.fleet.sync.agentTitle
 import org.halo.fleet.sync.compareDecimal
-import org.halo.fleet.sync.roleTitle
 import org.halo.fleet.ui.conversation.ChatScroll
 import org.halo.fleet.ui.conversation.END_GAP
 import org.halo.fleet.ui.conversation.edgeFades
@@ -102,12 +101,9 @@ fun TraceList(
     trace: TraceState,
     older: OlderHistory,
     latestRequests: () -> Int,
-    roleTitles: Map<String, String>,
     onSelectRow: (String) -> Unit,
-    onOpenAgent: (String) -> Unit,
     onShowCall: (String) -> Unit,
     onRevealed: (String) -> Unit,
-    onRetryChildren: () -> Unit,
     onLoadOlder: () -> Unit,
     onLeave: (ReadingPosition) -> Unit,
     modifier: Modifier = Modifier,
@@ -123,7 +119,7 @@ fun TraceList(
         with(density) { ChatScroll(list, scope, margin = 16.dp.toPx(), latestDistance = 80.dp.toPx()) { null } }
     }
     var positioned by remember { mutableStateOf(false) }
-    val focus = remember { TraceFocus(scope) }
+    val focus = remember { TraceFocus() }
     val header = LocalHeaderFocus.current
     val currentLoadOlder by rememberUpdatedState(onLoadOlder)
     val currentLeave by rememberUpdatedState(onLeave)
@@ -146,7 +142,7 @@ fun TraceList(
     val restore = remember { trace.restore?.takeUnless { it.end } }
     val restoreIndex = remember { restore?.let { rows.indexOfPosition(it) } }
     val itemCount = rows.size + live.size + pending.size + (if (indicator != null) 1 else 0) +
-        (if (trace.childrenFailed) 1 else 0) + (if (running.isNotEmpty()) running.size + 1 else 0) + (if (trace.empty) 1 else 0)
+        (if (running.isNotEmpty()) running.size + 1 else 0) + (if (trace.empty) 1 else 0)
     val requested = remember { BooleanArray(1) }
     SideEffect {
         if (!requested[0] && itemCount > 0) {
@@ -158,14 +154,10 @@ fun TraceList(
         snapshotFlow { list.layoutInfo.totalItemsCount }.first { it > 0 }
         if (restore != null && restoreIndex != null) scroll.place(restoreIndex, restore.offset) else scroll.toLatest(smooth = false)
         positioned = true
-        // Focus goes back to the agent link it was on, or to a call opened from its subagent.
+        // Focus goes to a call opened from its subagent.
         val saved = trace.restore
         val key = saved?.key
-        when {
-            saved?.focusAgent != null -> focus.target = TraceTarget.Link(saved.focusAgent, saved.focusRunning)
-            saved?.focusRow == true && key != null && restoreIndex != null -> focus.target = TraceTarget.Row(key)
-            else -> header?.requestIfNowhere()
-        }
+        if (saved?.focusRow == true && key != null && restoreIndex != null) focus.target = TraceTarget.Row(key) else header?.requestIfNowhere()
         scroll.keepFollowing()
     }
     LaunchedEffect(scroll) {
@@ -193,8 +185,7 @@ fun TraceList(
         trace.position = { scroll.eventPosition { key -> trace.rows.find { it.key == key }?.cursor } }
         onDispose {
             trace.position = null
-            val link = focus.link
-            if (positioned) currentLeave(scroll.readingPosition().copy(focusAgent = link?.agent, focusRunning = link?.running == true))
+            if (positioned) currentLeave(scroll.readingPosition())
         }
     }
     // Closing a row's details gives focus back to the row.
@@ -211,7 +202,7 @@ fun TraceList(
         focus.target = null
     }
     LaunchedEffect(running) {
-        // A finished call takes its links with it. Focus goes to the first call still running, or to the header.
+        // Focus on a call that finishes goes to the first call still running, or to the header.
         val call = focus.runningCall ?: return@LaunchedEffect
         if (running.any { it.id == call }) return@LaunchedEffect
         focus.runningCall = null
@@ -248,17 +239,12 @@ fun TraceList(
                 if (indicator != null) {
                     item(key = INDICATOR, contentType = INDICATOR) { IndicatorLine(indicator, Modifier.itemMotion(this, move = false, fadeOut = false)) }
                 }
-                if (trace.childrenFailed) {
-                    item(key = CHILDREN_FAILED, contentType = CHILDREN_FAILED) { ChildrenFailed(onRetryChildren, Modifier.itemMotion(this, move = false)) }
-                }
                 if (running.isNotEmpty()) {
                     item(key = RUNNING, contentType = RUNNING) { RunningHeading(Modifier.itemMotion(this, move = false)) }
                     items(running, key = { "running:${it.id}" }, contentType = { RUNNING_CALL }) { call ->
                         RunningCall(
                             call,
-                            roleTitles,
                             onShowCall,
-                            onOpenAgent,
                             Modifier.itemMotion(this, move = false).onFocusChanged {
                                 if (it.hasFocus) {
                                     focus.runningCall = call.id
@@ -349,25 +335,6 @@ private fun IndicatorLine(indicator: TraceIndicator, modifier: Modifier) {
 }
 
 @Composable
-private fun ChildrenFailed(onRetry: () -> Unit, modifier: Modifier) {
-    Row(
-        modifier
-            .fillMaxWidth()
-            .padding(start = 12.dp)
-            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            stringResource(R.string.trace_subagents_failed),
-            Modifier.weight(1f),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.error,
-        )
-        TextButton(onClick = onRetry) { Text(stringResource(R.string.retry)) }
-    }
-}
-
-@Composable
 private fun RunningHeading(modifier: Modifier) {
     Text(
         stringResource(R.string.running_in_background),
@@ -379,68 +346,58 @@ private fun RunningHeading(modifier: Modifier) {
     )
 }
 
-/** A running async call: its name and arguments linking to the call, and the agents it created. */
+/** A running async call: its name, arguments and count of agents created, linking to the call. */
 @Composable
 private fun RunningCall(
     call: BackgroundCall,
-    roleTitles: Map<String, String>,
     onShowCall: (String) -> Unit,
-    onOpenAgent: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // Agents' titles often repeat the arguments. Their links say enough on their own.
-    val repeated = call.children.isNotEmpty() && call.children.all { agentTitle(it, roleTitles.roleTitle(it.role)) == call.summary }
     val summary = when {
-        repeated || (call.summary.isEmpty() && call.children.isNotEmpty()) -> ""
         call.summary.isNotEmpty() -> call.summary
         call.loaded -> stringResource(R.string.trace_no_arguments)
         else -> stringResource(R.string.trace_earlier_call_not_loaded)
     }
+    val count = subagentCount(call.subagents)
     val show = stringResource(R.string.trace_show_call)
-    val description = listOf(call.name, summary, show).filter { it.isNotEmpty() }.joinToString(" · ")
+    val description = listOfNotNull(call.name, summary, count, show).filter { it.isNotEmpty() }.joinToString(" · ")
     Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = modifier.fillMaxWidth()) {
-        Column(Modifier.padding(bottom = if (call.children.isEmpty()) 0.dp else 4.dp)) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .traceFocus(TraceTarget.Call(call.id))
-                    .clickable(onClickLabel = show, role = Role.Button) { onShowCall(call.id) }
-                    .clearAndSetSemantics {
-                        contentDescription = description
-                        role = Role.Button
-                        onClick(show) { onShowCall(call.id); true }
-                    }
-                    .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Icon(painterResource(R.drawable.ic_schedule), contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.tertiary)
-                Text(
-                    call.name,
-                    style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1,
-                )
-                Text(
-                    summary,
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Icon(painterResource(R.drawable.ic_arrow_upward), contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            if (call.children.isNotEmpty()) {
-                AgentLinks(call.children, roleTitles, onOpenAgent, Modifier.padding(horizontal = 4.dp), running = true)
-            }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .traceFocus(TraceTarget.Call(call.id))
+                .clickable(onClickLabel = show, role = Role.Button) { onShowCall(call.id) }
+                .clearAndSetSemantics {
+                    contentDescription = description
+                    role = Role.Button
+                    onClick(show) { onShowCall(call.id); true }
+                }
+                .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(painterResource(R.drawable.ic_schedule), contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.tertiary)
+            // One line for the name and arguments, which give way to the count however long the name.
+            Text(
+                buildAnnotatedString {
+                    withStyle(MaterialTheme.typography.labelLarge.toSpanStyle()) { append(call.name) }
+                    append("  ")
+                    withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant)) { append(summary) }
+                },
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (count != null) SubagentCount(count)
+            Icon(painterResource(R.drawable.ic_arrow_upward), contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
 private const val PENDING = "pending"
 private const val INDICATOR = "indicator"
-private const val CHILDREN_FAILED = "children-failed"
 private const val RUNNING = "running"
 private const val RUNNING_CALL = "running-call"
 private const val EMPTY = "empty"

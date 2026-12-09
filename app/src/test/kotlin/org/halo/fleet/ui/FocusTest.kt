@@ -1,8 +1,13 @@
 package org.halo.fleet.ui
 
+import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.hasContentDescriptionExactly
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.InputMode
@@ -33,7 +38,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import org.halo.fleet.sync.AgentParent
 import org.halo.fleet.sync.AgentSummary
 import org.halo.fleet.sync.Inbox
 import org.halo.fleet.sync.StallNotice
@@ -73,8 +77,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.halo.fleet.sync.ChildSummary
-import org.halo.fleet.sync.ChildState
 
 /** Where keyboard focus goes when the control that has it moves, goes or reveals something. */
 @OptIn(ExperimentalTestApi::class)
@@ -231,30 +233,54 @@ class FocusTest {
     }
 
     @Test
-    fun `leaving Trace remembers the focused agent link, and coming back focuses it again`() {
-        val child = ChildSummary(id = "20", parent = AgentParent("1", "a"), title = "Check auth", state = ChildState.Working)
-        val events = listOf(response("2", call("a", async = true)))
-        val tools = listOf(pending("a", async = true))
-        val left = mutableListOf<ReadingPosition>()
+    @Config(qualifiers = "w1000dp-h800dp")
+    fun `coming back from a call's subagents gives focus back to Subagents in the details pane`() = subagentsReturn()
+
+    @Test
+    fun `coming back from a call's subagents gives focus back to Subagents in the details sheet`() = subagentsReturn()
+
+    @Test
+    fun `focus comes back to Subagents in the pane when the window widened while the subagents showed`() = subagentsReturn(widen = true)
+
+    /**
+     * Opens a call's subagents from its details by keyboard, and comes back to the details as the agent's screen
+     * does, on a window that has grown wide enough for the details pane if asked to [widen] meanwhile.
+     */
+    private fun subagentsReturn(widen: Boolean = false) {
+        val trace = TraceState()
+        trace.rows = traceRows(listOf(response("2", call("a", path("a.txt"), tool = "delegate"))), listOf(pending("a")), subagents = mapOf("a" to 2L))
+        trace.showing = true
+        trace.selected = "tool:a"
+        val opened = mutableListOf<String>()
         var showing by mutableStateOf(true)
-        var trace by mutableStateOf(TraceState())
-        trace.rows = traceRows(events, tools, children = listOf(child))
-        trace.running = backgroundCalls(events, tools, listOf(child))
-        show { if (showing) Trace(trace, onLeave = { left += it }) }
-        compose.onNodeWithContentDescription("Check auth · Working", substring = true).focus()
-
-        showing = false
-        compose.waitForIdle()
-        assertEquals("20", left.single().focusAgent)
-
-        trace = TraceState().apply {
-            rows = traceRows(events, tools, children = listOf(child))
-            running = backgroundCalls(events, tools, listOf(child))
-            restore = left.single()
+        var wide by mutableStateOf(false)
+        show {
+            val screens = rememberSaveableStateHolder()
+            if (showing) {
+                screens.SaveableStateProvider("agent") {
+                    WithTraceDetails(
+                        modifier = if (wide) Modifier.requiredWidth(1000.dp) else Modifier,
+                        trace = trace,
+                        images = BlobImages(fetch = { error("No images") }, decoding = Dispatchers.Unconfined),
+                        onOpenSubagents = { opened += it; showing = false },
+                        onClose = { trace.selected = null },
+                    ) { Trace(trace) }
+                }
+            }
         }
+        val subagents = compose.onNode(hasContentDescriptionExactly("Subagents") and hasClickAction())
+        subagents.focus()
+
+        subagents.performKeyInput { pressKey(Key.Enter) }
+        compose.waitForIdle()
+        assertEquals(listOf("a"), opened)
+
+        wide = widen
         showing = true
         compose.waitForIdle()
-        compose.onNodeWithContentDescription("Check auth · Working", substring = true).assertIsFocused()
+        assertEquals("tool:a", trace.selected)
+        if (widen) compose.onNodeWithContentDescription("Close details").assertExists()
+        compose.onNode(hasContentDescriptionExactly("Subagents") and hasClickAction()).assertIsFocused()
     }
 
     @Test
@@ -267,8 +293,7 @@ class FocusTest {
             WithTraceDetails(
                 trace = trace,
                 images = BlobImages(fetch = { error("No images") }, decoding = Dispatchers.Unconfined),
-                roleTitles = emptyMap(),
-                onOpenAgent = {},
+                onOpenSubagents = {},
                 onClose = { trace.selected = null },
             ) { Trace(trace) }
         }
@@ -295,8 +320,7 @@ class FocusTest {
             WithTraceDetails(
                 trace = trace,
                 images = BlobImages(fetch = { error("No images") }, decoding = Dispatchers.Unconfined),
-                roleTitles = emptyMap(),
-                onOpenAgent = {},
+                onOpenSubagents = {},
                 onClose = { trace.selected = null },
             ) { Trace(trace) }
         }
@@ -323,12 +347,9 @@ class FocusTest {
             trace = trace,
             older = OlderHistory.None,
             latestRequests = { 0 },
-            roleTitles = emptyMap(),
             onSelectRow = { trace.selected = it },
-            onOpenAgent = {},
             onShowCall = {},
             onRevealed = { trace.reveal = null },
-            onRetryChildren = {},
             onLoadOlder = {},
             onLeave = onLeave,
         )

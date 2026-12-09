@@ -30,7 +30,7 @@ class TraceRendererTest {
         messages: List<MessageRecord> = emptyList(),
     ) = ConversationState(null, activity, events, messages, tools)
 
-    private fun indicator(state: ConversationState, preview: Preview? = null) = TraceRenderer().render(state, preview, emptyList()).indicator
+    private fun indicator(state: ConversationState, preview: Preview? = null) = TraceRenderer().render(state, preview).indicator
 
     @Test
     fun `the indicator names the synchronous tools that run, unless their rows already show it`() {
@@ -63,7 +63,7 @@ class TraceRendererTest {
             MessageRecord("pending", "2", "2", "steer", listOf(ContentBlock.Text(long))),
             MessageRecord("pending", "3", "3", "queue", listOf(ContentBlock.Text("Later"))),
         )
-        val pending = TraceRenderer().render(state(messages = messages), null, emptyList()).pending
+        val pending = TraceRenderer().render(state(messages = messages), null).pending
         assertEquals(listOf("message:1", "message:2"), pending.map { it.key })
         assertEquals("Check the build", pending[0].text)
         assertEquals(400, pending[1].text.length)
@@ -73,8 +73,8 @@ class TraceRendererTest {
     fun `a streamed token rebuilds only the preview's rows`() {
         val renderer = TraceRenderer()
         val durable = state(listOf(input("1", "Hi")))
-        val first = renderer.render(durable, preview("1", PreviewBlock(0, "text", text = "Hel")), emptyList())
-        val second = renderer.render(durable, preview("1", PreviewBlock(0, "text", text = "Hello")), emptyList())
+        val first = renderer.render(durable, preview("1", PreviewBlock(0, "text", text = "Hel")))
+        val second = renderer.render(durable, preview("1", PreviewBlock(0, "text", text = "Hello")))
         assertSame(first.rows, second.rows)
         assertEquals("Hello", second.live.single().summary)
     }
@@ -173,7 +173,6 @@ class TraceRendererTest {
         val rendered = TraceRenderer().render(
             state(listOf(response("1", call("a", async = true))), listOf(pending("a", async = true)), Activity(turn = Turn.ACTIVE)),
             null,
-            emptyList(),
         )
         assertEquals(listOf("a"), rendered.running.map { it.id })
         assertTrue(!rendered.empty)

@@ -12,6 +12,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
@@ -33,7 +34,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
 
-/** Trace in an open agent: its children, open rows, switching from and to chat, and showing calls. */
+/** Trace in an open agent: counts of the agents calls created, open rows, switching from and to chat, and showing calls. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class TraceModelTest {
 
@@ -80,6 +81,29 @@ class TraceModelTest {
         put("next", next)
     }
 
+    private fun pendingCall(id: String, async: Boolean = false, subagents: Int = 0) = buildJsonObject {
+        put("status", "pending")
+        put("id", id)
+        put("tool", "delegate")
+        put("is_async", async)
+        put("interrupt_pending", false)
+        if (subagents > 0) put("subagents", subagents)
+    }
+
+    /** [event] as an events page reports it, with the counts of the agents its calls created. */
+    private fun counted(event: Event, vararg counts: Pair<String, Int>): Event =
+        Event.from(JsonObject(event.raw + ("subagents" to buildJsonObject { for ((call, count) in counts) put(call, count) })))
+
+    private fun updateTools(id: String, vararg tools: JsonElement, events: List<Event> = emptyList()) {
+        val data = buildJsonObject {
+            put("tool_calls", JsonArray(tools.toList()))
+            put("events", JsonArray(events.map { it.raw }))
+        }
+        streams.getValue("$BASE/subscription").trySend(ServerSentEvent("update", data.toString(), id))
+    }
+
+    private fun updateTools(id: String, tool: JsonElement, event: Event) = updateTools(id, tool, events = listOf(event))
+
     private fun update(id: String, events: List<Event>) {
         val data = buildJsonObject { put("events", JsonArray(events.map { it.raw })) }
         streams.getValue("$BASE/subscription").trySend(ServerSentEvent("update", data.toString(), id))
@@ -102,14 +126,17 @@ class TraceModelTest {
     )
 
     @Test
-    fun `opening Trace reads every page of children once, and they join the calls that created them`() = runTest {
-        agent(listOf(input("1", "Go"), response("2", call("a"), call("b"))))
-        answer("/agents?parent=7&limit=100", children("20" to "a", next = "x"))
-        answer("/agents?parent=7&limit=100&from=x", children("21" to "b"))
+    fun `opening Trace reads no subagents, and calls count the agents Fleet reports they created`() = runTest {
+        agent(
+            // Read at one revision, the page and the tool calls agree.
+            listOf(input("1", "Go"), counted(response("2", call("a"), call("b"), call("c")), "a" to 2, "b" to 1)),
+            tools = JsonArray(listOf(pendingCall("b", subagents = 1))),
+        )
+        answer("/agents?parent=7&limit=1", children("20" to "a"))
         val model = model()
         model.start()
         runCurrent()
-        assertFalse(reads.any { it.startsWith("/agents?parent") && it.endsWith("limit=100") })
+        val opened = reads.size
 
         model.showTrace(true)
         runCurrent()
@@ -117,34 +144,67 @@ class TraceModelTest {
         model.showTrace(true)
         runCurrent()
 
-        assertEquals(listOf("/agents?parent=7&limit=100", "/agents?parent=7&limit=100&from=x"), reads.filter { it.startsWith("/agents?parent") && "limit=100" in it })
+        assertEquals(emptyList<String>(), reads.drop(opened))
+        assertFalse(reads.any { it.startsWith("/agents?parent=") && !it.endsWith("limit=1") })
         val rows = model.trace.rows.associateBy { it.key }
-        assertEquals(listOf("20"), rows.getValue("tool:a").children.map { it.id })
-        assertEquals(listOf("21"), rows.getValue("tool:b").children.map { it.id })
+        assertEquals(listOf(2L, 1L, 0L), listOf("a", "b", "c").map { rows.getValue("tool:$it").subagents })
     }
 
     @Test
-    fun `a failed child listing keeps the conversation and offers a retry that reads again`() = runTest {
-        agent(listOf(response("2", call("a"))))
-        answers["/agents?parent=7&limit=100"] = { throw IOException("unreachable") }
+    fun `a running call's count follows its updates, and its result keeps the final count`() = runTest {
+        agent(listOf(response("2", call("b", async = true))), tools = JsonArray(listOf(pendingCall("b", async = true))))
         val model = model()
         model.start()
         model.showTrace(true)
         runCurrent()
-        assertTrue(model.trace.childrenFailed)
-        assertEquals(LoadState.Ready, model.chat.load)
+        assertEquals(0L, model.trace.running.single().subagents)
 
-        answer("/agents?parent=7&limit=100", children("20" to "a"))
-        model.loadChildren()
+        updateTools("11", pendingCall("b", async = true, subagents = 1))
         runCurrent()
-        assertFalse(model.trace.childrenFailed)
-        assertEquals(listOf("20"), model.trace.rows.single().children.map { it.id })
+        assertEquals(1L, model.trace.running.single().subagents)
+        assertEquals(1L, model.trace.rows.single { it.key == "tool:b" }.subagents)
+
+        updateTools("12", buildJsonObject { put("status", "resolved"); put("id", "b"); put("subagents", 3) }, result("3", "b"))
+        runCurrent()
+        assertEquals(emptyList<Any>(), model.trace.running)
+        val row = model.trace.rows.single { it.key == "tool:b" }
+        assertEquals(org.halo.fleet.ui.trace.TraceStatus.Complete to 3L, row.status to row.subagents)
+    }
+
+    @Test
+    fun `a call whose history loads later counts its agents from that page`() = runTest {
+        val older = (1..100).map { input("${it + 100}", "Message $it") }.reversed()
+        agent(older)
+        answer("$BASE/events?direction=backward&limit=100&from=101", JsonArray(listOf(counted(response("50", call("old")), "old" to 7).raw)), revision = "12")
+        val model = model()
+        model.start()
+        model.showTrace(true)
+        runCurrent()
+        assertTrue(model.trace.rows.none { it.key == "tool:old" })
+
+        model.loadOlder()
+        runCurrent()
+
+        assertEquals(7L, model.trace.rows.single { it.key == "tool:old" }.subagents)
+        assertTrue(model.chat.hasSubagents)
+    }
+
+    @Test
+    fun `an older Fleet reports no counts, so Trace shows none and reads no subagents`() = runTest {
+        agent(listOf(response("2", call("a"))), tools = JsonArray(listOf(pendingCall("a"))))
+        answer("/agents?parent=7&limit=1", children("20" to "a"))
+        val model = model()
+        model.start()
+        model.showTrace(true)
+        runCurrent()
+
+        assertEquals(0L, model.trace.rows.single().subagents)
+        assertEquals(listOf("/agents?parent=7&limit=1"), reads.filter { it.startsWith("/agents?") })
     }
 
     @Test
     fun `a selected row keeps its details open through live updates, switching views and leaving the agent`() = runTest {
         agent(listOf(response("2", call("a"))), tools = JsonArray(listOf(buildJsonObject { put("status", "pending"); put("id", "a"); put("tool", "read") })))
-        answer("/agents?parent=7&limit=100", children())
         val model = model()
         model.start()
         model.showTrace(true)
@@ -279,7 +339,6 @@ class TraceModelTest {
         agent((300 downTo 201).map { input("$it", "Message $it") })
         answer("$FIRST_PAGE&from=201", JsonArray((200 downTo 101).map { input("$it", "Message $it").raw }))
         answer("$FIRST_PAGE&from=101", JsonArray(listOf(response("100", call("old", async = true)).raw) + (99 downTo 1).map { input("$it", "x").raw }))
-        answer("/agents?parent=7&limit=100", children())
         val model = model()
         model.start()
         model.showTrace(true)
@@ -337,16 +396,15 @@ class TraceModelTest {
     }
 
     @Test
-    fun `subagents read for Trace show Subagents even when the first read failed`() = runTest {
+    fun `a call's count shows Subagents even when the first read failed`() = runTest {
         agent(listOf(input("1", "Go"), response("2", call("a"))))
         answers["/agents?parent=7&limit=1"] = { throw IOException("unreachable") }
-        answer("/agents?parent=7&limit=100", children("20" to "a"))
         val model = model()
         model.start()
         runCurrent()
         assertFalse(model.chat.hasSubagents)
 
-        model.showTrace(true)
+        updateTools("11", pendingCall("a", subagents = 1))
         runCurrent()
 
         assertTrue(model.chat.hasSubagents)

@@ -17,6 +17,7 @@ import kotlinx.serialization.json.JsonEncoder
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.longOrNull
 
 /**
  * An event in an agent's history. [raw] is the object as Fleet sent it, for
@@ -28,6 +29,12 @@ data class Event(
     val status: String,
     val payload: EventPayload?,
     val raw: JsonObject,
+    /**
+     * How many agents each tool call of a model response had created, as an
+     * events page reports them at its read revision. Calls that created none
+     * are left out, and events of the update stream never have any.
+     */
+    val subagents: Map<String, Long> = emptyMap(),
 ) {
     val isDeleted: Boolean get() = status == DELETED
 
@@ -39,7 +46,14 @@ data class Event(
         fun from(raw: JsonObject, json: Json = FleetJson): Event {
             val cursor = raw.string("cursor") ?: throw SerializationException("An event has no cursor")
             val payload = raw["payload"] as? JsonObject
-            return Event(cursor, raw.string("status") ?: SETTLED, payload?.let { payload(it, json) }, raw)
+            return Event(cursor, raw.string("status") ?: SETTLED, payload?.let { payload(it, json) }, raw, subagents(raw["subagents"]))
+        }
+
+        private fun subagents(raw: JsonElement?): Map<String, Long> {
+            if (raw !is JsonObject) return emptyMap()
+            return buildMap {
+                for ((call, count) in raw) (count as? JsonPrimitive)?.longOrNull?.takeIf { it > 0 }?.let { put(call, it) }
+            }
         }
 
         private fun payload(raw: JsonObject, json: Json): EventPayload {

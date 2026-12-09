@@ -41,7 +41,7 @@ class TraceSandboxTest {
     private val url: String? = System.getenv("FLEET_SANDBOX_URL")
 
     @Test
-    fun `Trace shows calls, their agents, and async calls running after the turn until they resolve`() = runBlocking {
+    fun `Trace shows calls, how many agents they created, and async calls running after the turn until they resolve`() = runBlocking {
         assumeTrue("FLEET_SANDBOX_URL is not set", url != null)
         val slow = buildJsonObject {
             putJsonArray("steps") { addJsonObject { put("text", "Reviewing the queries slowly, one word at a time."); put("delay_ms", 300) } }
@@ -69,25 +69,26 @@ class TraceSandboxTest {
             }
         }
         follow(script, "Android Trace test") { model, agents ->
-            // The turn ends while the async call still runs, listed with the agent it created.
+            // The turn ends while the async call still runs, listed with its count of the agent it created.
             withTimeout(30.seconds) {
-                while (model.trace.rows.none { it.kind == TraceKind.TurnEnd } || model.trace.running.firstOrNull()?.children.isNullOrEmpty()) delay(20)
+                while (model.trace.rows.none { it.kind == TraceKind.TurnEnd } || (model.trace.running.firstOrNull()?.subagents ?: 0L) == 0L) delay(20)
             }
             val tools = model.trace.rows.filter { it.kind == TraceKind.Tool }
             assertEquals(listOf("bash", "delegate", "delegate_async"), tools.map { it.name })
             assertEquals(listOf(TraceStatus.Complete, TraceStatus.Complete, TraceStatus.Pending), tools.map { it.status })
-            assertEquals(listOf("Check auth"), tools[1].children.map { it.title })
+            assertEquals(listOf(0L, 1L, 1L), tools.map { it.subagents })
             val running = model.trace.running.single()
             assertEquals("delegate_async", running.name)
-            assertEquals(listOf("Check queries"), running.children.map { it.title })
+            assertEquals(1L, running.subagents)
             assertEquals(running.id, tools[2].call?.id)
-            assertTrue(agents.state.value.agents.section(org.halo.fleet.sync.Inbox.BUSY).none { it.id == running.children.single().id })
+            assertTrue(agents.state.value.agents.section(org.halo.fleet.sync.Inbox.BUSY).none { it.parent?.agent == model.agent })
 
             // The async call resolves in place and leaves the running list.
             withTimeout(60.seconds) {
                 while (model.trace.running.isNotEmpty()) delay(50)
             }
-            assertEquals(TraceStatus.Complete, model.trace.rows.single { it.key == "tool:${running.id}" }.status)
+            val resolved = model.trace.rows.single { it.key == "tool:${running.id}" }
+            assertEquals(TraceStatus.Complete to 1L, resolved.status to resolved.subagents)
             println("Sandbox: followed ${model.agent} in Trace through ${model.trace.rows.size} rows")
         }
     }

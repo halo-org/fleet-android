@@ -38,6 +38,11 @@ import org.halo.fleet.ui.theme.FleetTheme
 import org.halo.fleet.ui.theme.fleetColorScheme
 import org.halo.fleet.ui.trace.TraceList
 import org.halo.fleet.ui.trace.TraceState
+import org.halo.fleet.ui.subagents.CallScope
+import org.halo.fleet.ui.subagents.SampleSubagents
+import org.halo.fleet.ui.subagents.SubagentRows
+import org.halo.fleet.ui.subagents.SubagentView
+import org.halo.fleet.ui.subagents.SubagentsContent
 import org.halo.fleet.ui.trace.WithTraceDetails
 import org.junit.Before
 import org.junit.Rule
@@ -95,27 +100,27 @@ class PredictiveBackScreenshotTest {
     }
 
     /**
-     * A subagent opened from its parent's Trace details, halfway through a
-     * gesture back: the parent shows set back under it with its details
-     * sheet still open, as part of its screen.
+     * A call's subagents opened from its details in the parent's Trace,
+     * halfway through a gesture back: the parent shows set back under them
+     * with its details sheet still open, as part of its screen.
      */
     @Test
     @Config(qualifiers = RobolectricDeviceQualifiers.Pixel7)
-    fun fromSubagentOverDetailsSheet() {
+    fun fromCallSubagentsOverDetailsSheet() {
         val preview = BackPreview(0.5f, BackEventCompat.EDGE_LEFT, dragY = 200f)
         val parent = Destination.Agent(SampleAgents.READY)
         show {
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
                 Box(Modifier.fillMaxSize().backReveal { preview }) { AgentWithTrace(listOf(Destination.AgentList, parent)) }
                 Box(Modifier.fillMaxSize().backPreview(scrim = LIGHT_SCRIM) { preview }) {
-                    AgentWithTrace(listOf(Destination.AgentList, parent, Destination.Agent(SampleTrace.AUTH)))
+                    AgentWithTrace(listOf(Destination.AgentList, parent, Destination.Subagents(SampleAgents.READY, "call_auth")))
                 }
             }
         }
-        compose.onRoot().captureRoboImage("src/test/screenshots/predictive_back_subagent_sheet_phone_light.png")
+        compose.onRoot().captureRoboImage("src/test/screenshots/predictive_back_call_subagents_sheet_phone_light.png")
     }
 
-    /** The agent last in [stack], with Trace showing and, for the parent, the details of the call that created the subagent. */
+    /** The screen last in [stack]: the agent with Trace showing and the details of the call that created agents, or that call's subagents. */
     @Composable
     private fun AgentWithTrace(stack: List<Destination>) {
         val list = AgentListState(
@@ -139,8 +144,7 @@ class PredictiveBackScreenshotTest {
                 WithTraceDetails(
                     trace = trace,
                     images = SampleConversation.images,
-                    roleTitles = SampleAgents.roleTitles,
-                    onOpenAgent = {},
+                    onOpenSubagents = {},
                     onClose = {},
                     onTop = chrome.onTop,
                 ) {
@@ -157,12 +161,9 @@ class PredictiveBackScreenshotTest {
                                     trace = trace,
                                     older = chat.older,
                                     latestRequests = { 0 },
-                                    roleTitles = SampleAgents.roleTitles,
                                     onSelectRow = {},
-                                    onOpenAgent = {},
                                     onShowCall = {},
                                     onRevealed = {},
-                                    onRetryChildren = {},
                                     onLoadOlder = {},
                                     onLeave = {},
                                 )
@@ -170,6 +171,19 @@ class PredictiveBackScreenshotTest {
                         )
                     }
                 }
+            },
+            subagentsScreen = { destination, chrome ->
+                SubagentsContent(
+                    view = SubagentView.Live,
+                    live = SubagentRows(SampleSubagents.working.take(1), loaded = true),
+                    ended = SubagentRows(),
+                    roleTitles = SampleAgents.roleTitles,
+                    parentTitle = "Summarize customer feedback",
+                    chrome = chrome,
+                    onChooseView = {},
+                    onLoad = {},
+                    scope = destination.call?.let { CallScope(it, "delegate", "Check auth") },
+                )
             },
         )
     }

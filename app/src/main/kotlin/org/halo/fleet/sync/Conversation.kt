@@ -13,12 +13,17 @@ import kotlinx.coroutines.flow.asStateFlow
  * for the response in progress. Both hold immutable snapshots, and streamed
  * text only changes [previewState], so durable content is not rebuilt for
  * each token.
+ *
+ * Each tool call's count of the agents it created comes from tool call
+ * reads and updates and from events pages, never from events of the update
+ * stream. The count read at the highest revision wins.
  */
 class Conversation {
 
     private val events = VersionedMap<Event>(DecimalOrder)
     private val messages = VersionedMap<MessageRecord>()
     private val tools = VersionedMap<ToolCallRecord>()
+    private val counts = HashMap<String, SubagentCount>()
     private val loadedRanges = mutableListOf<LoadedRange>()
 
     var metadata: AgentDetails? = null
@@ -37,9 +42,10 @@ class Conversation {
     private var eventsCache: List<Event>? = emptyList()
     private var pendingMessagesCache: List<MessageRecord>? = emptyList()
     private var pendingToolCallsCache: List<ToolCallRecord>? = emptyList()
+    private var subagentsCache: Map<String, Long>? = emptyMap()
     private var changed = false
 
-    private val mutableState = MutableStateFlow(ConversationState(null, activity, emptyList(), emptyList(), emptyList()))
+    private val mutableState = MutableStateFlow(ConversationState(null, activity, emptyList(), emptyList(), emptyList(), emptyMap()))
     private val mutablePreview = MutableStateFlow<Preview?>(null)
 
     val state: StateFlow<ConversationState> = mutableState.asStateFlow()
@@ -77,6 +83,7 @@ class Conversation {
     /** Sets the pending tool calls from `GET /agents/{id}/tool-calls`. */
     fun loadToolCalls(records: List<ToolCallRecord>, revision: String) {
         tools.snapshot(records, revision) { it.id }
+        for (record in records) setCount(record.id, record.subagents, revision)
         pendingToolCallsCache = null
         changed = true
         publish()
@@ -87,7 +94,15 @@ class Conversation {
      * [until], the cursor it was loaded before, or to the end when null.
      */
     fun eventPage(page: List<Event>, revision: String, until: String? = null) {
-        for (event in page) setEvent(event, revision)
+        for (event in page) {
+            setEvent(event, revision)
+            val payload = event.payload
+            if (payload is EventPayload.ModelResponse && !event.isDeleted) {
+                for (block in payload.output) {
+                    if (block is OutputBlock.ToolCall) setCount(block.id, event.subagents[block.id] ?: 0, revision)
+                }
+            }
+        }
         val oldest = page.minOfWithOrNull(DecimalOrder) { it.cursor } ?: "0"
         loadedRanges += LoadedRange(oldest, until, revision)
         // The events first, so that a reader never sees the preview gone before what replaced it.
@@ -118,6 +133,7 @@ class Conversation {
                 pendingToolCallsCache = null
                 changed = true
             }
+            setCount(tool.id, tool.subagents, revision)
         }
         for (event in update.events) {
             // A page read later than this update already holds what Fleet had then.
@@ -185,6 +201,22 @@ class Conversation {
     /** Tool calls without a committed result. */
     fun pendingToolCalls(): List<ToolCallRecord> = pendingToolCallsCache ?: tools.values().also { pendingToolCallsCache = it }
 
+    /** How many agents each tool call has created, for calls that created any. */
+    fun subagents(): Map<String, Long> = subagentsCache ?: buildMap {
+        for ((call, count) in counts) if (count.count > 0) put(call, count.count)
+    }.also { subagentsCache = it }
+
+    /** Keeps [count] for [call] unless a count read at a higher revision is known. */
+    private fun setCount(call: String, count: Long, revision: String) {
+        val known = counts[call]
+        if (known != null && compareDecimal(revision, known.revision) < 0) return
+        counts[call] = SubagentCount(count, revision)
+        if ((known?.count ?: 0L) != count) {
+            subagentsCache = null
+            changed = true
+        }
+    }
+
     private fun setEvent(event: Event, revision: String) {
         if (events.set(event.cursor, event.takeUnless { it.isDeleted }, revision)) {
             eventsCache = null
@@ -206,7 +238,7 @@ class Conversation {
     private fun publish() {
         if (!changed) return
         changed = false
-        mutableState.value = ConversationState(metadata, activity, orderedEvents(), pendingMessages(), pendingToolCalls())
+        mutableState.value = ConversationState(metadata, activity, orderedEvents(), pendingMessages(), pendingToolCalls(), subagents())
     }
 
     private companion object {
@@ -224,7 +256,12 @@ class ConversationState(
     val pendingMessages: List<MessageRecord>,
     /** Tool calls without a committed result. */
     val pendingToolCalls: List<ToolCallRecord>,
+    /** How many agents each tool call has created, by call ID, for calls that created any. */
+    val subagents: Map<String, Long> = emptyMap(),
 )
+
+/** A call's count of the agents it created, as read at [revision]. */
+private class SubagentCount(val count: Long, val revision: String)
 
 /** Events from [from] up to [until] (exclusive, or open when null) as read at [revision]. */
 data class LoadedRange(val from: String, val until: String?, val revision: String) {

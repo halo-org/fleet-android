@@ -189,6 +189,42 @@ class ConversationCacheTest {
     }
 
     @Test
+    fun `a call's count of its subagents stays with the cached conversation, and the resumed stream raises it`() = runTest {
+        val cache = cache()
+        fleet.agent("7", "10", 1)
+        fun call(subagents: Int) = buildJsonObject {
+            put("status", "pending")
+            put("id", "a")
+            put("tool", "delegate")
+            put("is_async", true)
+            put("subagents", subagents)
+        }
+        fun count(revision: String, subagents: Int) =
+            fleet.send("7", ServerSentEvent("update", buildJsonObject { put("tool_calls", JsonArray(listOf(call(subagents)))) }.toString(), revision))
+        fleet.answers["/agents/7/tool-calls"] = ApiResponse(JsonArray(listOf(call(2))), "10")
+        visit("7", cache)
+        count("12", 3)
+        runCurrent()
+        cache.stop()
+        runCurrent()
+
+        val again = show("7", cache)
+        again.model.showTrace(true)
+        runCurrent()
+        assertEquals(3L, again.model.trace.running.single().subagents)
+        assertEquals(5, fleet.readsOf("7"))
+        assertEquals(updates("7") to "12", fleet.subscriptions.last { it.first == updates("7") })
+
+        // An update from before the count it holds, as a resumed stream can replay, leaves it; a newer one raises it.
+        count("11", 2)
+        runCurrent()
+        assertEquals(3L, again.model.trace.running.single().subagents)
+        count("13", 4)
+        runCurrent()
+        assertEquals(4L, again.model.trace.running.single().subagents)
+    }
+
+    @Test
     fun `updates that arrive while an agent stays live are there on return without reading it`() = runTest {
         val cache = cache()
         fleet.agent("7", "10", 1)

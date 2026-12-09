@@ -121,6 +121,9 @@ object SampleTrace {
         ),
     )
 
+    /** How many agents each call created, as Fleet counts them. */
+    val counts = mapOf("call_auth" to 1L, "call_queries" to 12L, "call_tokens" to 1L, "call_bench" to 2L)
+
     private fun child(id: String, call: String, title: String, state: ChildState, since: Long) = ChildSummary(
         id = id,
         role = "reviewer",
@@ -134,8 +137,8 @@ object SampleTrace {
 
     private fun state(events: List<Event>, selected: String? = null, restore: ReadingPosition? = null) = TraceState().apply {
         showing = true
-        rows = traceRows(events, tools, children = children)
-        running = backgroundCalls(events, tools, children)
+        rows = traceRows(events, tools, subagents = counts)
+        running = backgroundCalls(events, tools, counts)
         this.selected = selected
         this.restore = restore
     }
@@ -146,13 +149,13 @@ object SampleTrace {
     /** From its first message, with a toolkit call's arguments and structured output open beside it. */
     fun issue() = top(selected = "tool:call_issue")
 
-    /** At its end: markers, the interrupted turn and the calls still running with their agents. */
+    /** At its end: markers, the interrupted turn and the calls still running, with their counts of agents. */
     fun end() = state(history)
 
     /** A call's arguments and text output open. */
     fun details() = state(history, selected = "tool:call_build", restore = ReadingPosition(end = false, key = "tool:call_build"))
 
-    /** The call that created an agent, open on its link. */
+    /** The details of a call that created an agent, with **Subagents**. */
     fun subagents() = state(history, selected = "tool:call_auth", restore = ReadingPosition(end = false, key = "tool:call_auth"))
 
     /** A response streaming in: reasoning, text and a call whose arguments are still being written. */

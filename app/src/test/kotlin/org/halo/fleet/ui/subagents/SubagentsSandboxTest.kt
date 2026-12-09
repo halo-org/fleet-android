@@ -6,6 +6,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -19,7 +20,11 @@ import org.halo.fleet.api.prepareWrite
 import org.halo.fleet.session.ServerAddress
 import org.halo.fleet.session.Session
 import org.halo.fleet.sync.AgentsPage
+import org.halo.fleet.sync.ChildSummary
+import org.halo.fleet.sync.Conversation
+import org.halo.fleet.sync.Event
 import org.halo.fleet.sync.FleetJson
+import org.halo.fleet.sync.ToolCallRecord
 import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -28,8 +33,8 @@ import kotlin.time.Duration.Companion.seconds
 /**
  * Reads a scripted agent's subagents by state from a running Fleet sandbox:
  * one created by a call that has finished, and one by an async call that
- * still runs and then finishes. Set FLEET_SANDBOX_URL and
- * FLEET_SANDBOX_TOKEN to run it.
+ * still runs and then finishes; and each call's count and its own
+ * subagents. Set FLEET_SANDBOX_URL and FLEET_SANDBOX_TOKEN to run it.
  */
 class SubagentsSandboxTest {
 
@@ -113,6 +118,104 @@ class SubagentsSandboxTest {
             val ended = read(SubagentView.Ended)
             assertEquals(listOf("Check queries", "Check auth"), ended.ended.rows.map { it.title })
             assertEquals(emptyList<String>(), read(SubagentView.Live).live.rows.map { it.title })
+        } finally {
+            api.request(session, "/agents/$id", method = "DELETE")
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `each call counts the agents it created, in tool calls and events pages, and lists only its own`() = runBlocking {
+        assumeTrue("FLEET_SANDBOX_URL is not set", url != null)
+        val server = (ServerAddress.parse(url!!) as ServerAddress.Parsed.Valid).address
+        val session = Session(server, System.getenv("FLEET_SANDBOX_TOKEN").orEmpty())
+        val api = FleetApi(lazyOf(OkHttpClient()))
+        val scope = CoroutineScope(coroutineContext + Job())
+        val slow = buildJsonObject {
+            putJsonArray("steps") {
+                addJsonObject { put("text", "Reading every page slowly, one word at a time, before it ends."); put("delay_ms", 500) }
+            }
+        }
+        val script = buildJsonObject {
+            putJsonArray("steps") {
+                addJsonObject {
+                    putJsonArray("tool_calls") {
+                        addJsonObject {
+                            put("tool", "delegate")
+                            putJsonObject("input") { put("role", "helper"); put("prompt", "hello"); put("title", "Check auth") }
+                        }
+                    }
+                }
+                addJsonObject {
+                    putJsonArray("tool_calls") {
+                        addJsonObject {
+                            put("tool", "delegate_async")
+                            putJsonObject("input") { put("role", "helper"); put("prompt", slow.toString()); put("task", "docs"); put("title", "Check docs") }
+                        }
+                    }
+                }
+                addJsonObject { put("text", "Started.") }
+            }
+        }
+        val id = newId()
+        api.write(
+            session,
+            prepareWrite(
+                "/agents",
+                buildJsonObject {
+                    put("id", id)
+                    put("role", "assistant")
+                    putJsonObject("parameters") {}
+                    put("title", "Android call count test")
+                    putJsonObject("message") {
+                        put("id", newId())
+                        put("mode", "steer")
+                        putJsonArray("content") { addJsonObject { put("type", "text"); put("text", script.toString()) } }
+                    }
+                },
+            ),
+        )
+        suspend fun children(state: String): List<ChildSummary> {
+            val response = api.request(session, "/agents?parent=$id&state=$state&direction=backward&limit=100")
+            return FleetJson.decodeFromJsonElement(AgentsPage.serializer(), response.data ?: JsonNull).agents.filterIsInstance<ChildSummary>()
+        }
+        try {
+            // The first call has finished, and the async one runs on.
+            val (auth, docs) = withTimeout(30.seconds) {
+                var ended: List<ChildSummary>
+                var live: List<ChildSummary>
+                do {
+                    delay(100)
+                    ended = children("ended")
+                    live = children("working") + children("idle")
+                } while (ended.isEmpty() || live.isEmpty())
+                ended.single().parent.call to live.single().parent.call
+            }
+
+            // The tool calls read counts the call still running on its own.
+            val pending = Conversation()
+            val tools = api.request(session, "/agents/$id/tool-calls")
+            pending.loadToolCalls(FleetJson.decodeFromJsonElement(ListSerializer(ToolCallRecord.serializer()), tools.data ?: JsonNull), tools.revision ?: "0")
+            assertEquals(mapOf(docs to 1L), pending.state.value.subagents)
+
+            // An events page counts both calls, the finished one and the running one.
+            val history = Conversation()
+            val events = api.request(session, "/agents/$id/events?direction=backward&limit=100")
+            history.eventPage(FleetJson.decodeFromJsonElement(ListSerializer(Event.serializer()), events.data ?: JsonNull), events.revision ?: "0")
+            assertEquals(mapOf(auth to 1L, docs to 1L), history.state.value.subagents)
+
+            // Each call's Subagents screen reads and lists only the subagent that call created.
+            suspend fun read(call: String, view: SubagentView): SubagentRows {
+                val model = SubagentsModel(parent = id, call = call, read = { api.request(session, it) }, scope = scope)
+                model.show(view)
+                withTimeout(15.seconds) {
+                    while (!(if (view == SubagentView.Live) model.live else model.ended).let { it.loaded && !it.loading }) delay(20)
+                }
+                return if (view == SubagentView.Live) model.live else model.ended
+            }
+            assertEquals(listOf("Check docs"), read(docs, SubagentView.Live).rows.map { it.title })
+            assertEquals(emptyList<String>(), read(docs, SubagentView.Ended).rows.map { it.title })
+            assertEquals(listOf("Check auth"), read(auth, SubagentView.Ended).rows.map { it.title })
         } finally {
             api.request(session, "/agents/$id", method = "DELETE")
             scope.cancel()

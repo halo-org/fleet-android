@@ -3,10 +3,14 @@ package org.halo.fleet.ui.trace
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,6 +51,8 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -60,6 +66,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -72,10 +79,15 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextOverflow
@@ -108,14 +120,14 @@ import org.halo.fleet.ui.sheetCatchPoint
  * so it leaves with the screen when another opens over it, shows under
  * that screen as back previews the way back, and is there as it was left
  * once back has gone. Back and focus reach the pane and the sheet only
- * while the screen is [onTop].
+ * while the screen is [onTop]. A call that created agents opens its
+ * Subagents screen with [onOpenSubagents].
  */
 @Composable
 fun WithTraceDetails(
     trace: TraceState,
     images: BlobImages,
-    roleTitles: Map<String, String>,
-    onOpenAgent: (String) -> Unit,
+    onOpenSubagents: (call: String) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
     onTop: Boolean = true,
@@ -129,6 +141,8 @@ fun WithTraceDetails(
     // The sheet's place, kept while it hides under another screen and dropped when its details close.
     val sheetPlaces = rememberSaveableStateHolder()
     var placedSheet by rememberSaveable { mutableStateOf<String?>(null) }
+    // Shared by the pane and the sheet, so focus comes back to **Subagents** whichever shows on return.
+    val subagents = rememberSubagentsReturn(onOpenSubagents)
     BoxWithConstraints(modifier.fillMaxSize()) {
         val beside = listMakesRoom || maxWidth >= TraceBesideDetails
         val paneWidth = (maxWidth * PANE_SHARE).coerceIn(MIN_PANE, MAX_PANE)
@@ -158,8 +172,7 @@ fun WithTraceDetails(
                         trace,
                         key,
                         images,
-                        roleTitles,
-                        onOpenAgent,
+                        subagents,
                         onClose,
                         onTop,
                         // The pane's surface rounds its own corners.
@@ -176,7 +189,7 @@ fun WithTraceDetails(
         }
         if (sheetRow != null) {
             sheetPlaces.SaveableStateProvider(sheetRow) {
-                trace.selected?.let { key -> DetailsSheet(trace, key, images, roleTitles, onOpenAgent, onClose, onTop) }
+                trace.selected?.let { key -> DetailsSheet(trace, key, images, subagents, onClose, onTop) }
             }
         }
         if (inPane && onTop) {
@@ -195,8 +208,7 @@ private fun DetailsPane(
     trace: TraceState,
     key: String,
     images: BlobImages,
-    roleTitles: Map<String, String>,
-    onOpenAgent: (String) -> Unit,
+    subagents: SubagentsReturn,
     onClose: () -> Unit,
     onTop: Boolean,
     modifier: Modifier,
@@ -204,8 +216,11 @@ private fun DetailsPane(
     val row = trace.row(key) ?: return
     val title = detailsTitle(row)
     val close = remember { FocusRequester() }
-    // Opening details from the keyboard moves focus into them, once their screen is on top. A preview row committing keeps them as they are.
-    LaunchedEffect(row.identity, onTop) { if (onTop) runCatching { close.requestFocus() } }
+    // Opening details from the keyboard moves focus into them, once their screen is on top, and coming back from
+    // the call's subagents gives it back to **Subagents**. A preview row committing keeps them as they are.
+    LaunchedEffect(row.identity, onTop) {
+        if (onTop && !subagents.returned()) runCatching { close.requestFocus() }
+    }
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         shape = MaterialTheme.shapes.extraLarge,
@@ -227,7 +242,7 @@ private fun DetailsPane(
                     Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.trace_close_details))
                 }
             }
-            DetailsBody(row, key(row.identity) { rememberScrollState() }, images, roleTitles, onOpenAgent)
+            DetailsBody(row, key(row.identity) { rememberScrollState() }, images, subagents)
         }
     }
 }
@@ -245,8 +260,7 @@ private fun DetailsSheet(
     trace: TraceState,
     key: String,
     images: BlobImages,
-    roleTitles: Map<String, String>,
-    onOpenAgent: (String) -> Unit,
+    subagents: SubagentsReturn,
     onClose: () -> Unit,
     onTop: Boolean,
 ) {
@@ -267,9 +281,9 @@ private fun DetailsSheet(
         if (onTop) {
             // As a sheet's window would, it takes focus from the composer, which hides the keyboard.
             focusManager.clearFocus()
-            // Focus enters the sheet once it is laid out, as it would enter a window.
+            // Focus enters the sheet once it is laid out, as it would enter a window, or goes back to **Subagents**.
             withFrameNanos {}
-            runCatching { focus.requestFocus() }
+            if (!subagents.returned()) runCatching { focus.requestFocus() }
         }
     }
     val scrimShows by remember(state) { derivedStateOf { state.targetValue != SheetValue.Hidden } }
@@ -295,7 +309,7 @@ private fun DetailsSheet(
             contentWindowInsets = { BottomSheetDefaults.modalWindowInsets },
         ) {
             DetailsTitle(row, title, Modifier.fillMaxWidth().padding(horizontal = 16.dp))
-            DetailsBody(row, scroll, images, roleTitles, onOpenAgent)
+            DetailsBody(row, scroll, images, subagents)
         }
     }
 }
@@ -349,17 +363,17 @@ private fun DetailsTitle(row: TraceRow, title: String, modifier: Modifier = Modi
 }
 
 /**
- * The row's details, scrolling on their own with [scroll]: the agents a
- * call created, its sections and **Raw events**. Its caller gives another
- * row a fresh [scroll], so it starts at the top, and keeps a preview row's
- * when it commits.
+ * The row's details, scrolling on their own with [scroll]: **Subagents**
+ * for a call that created agents, its sections and **Raw events**. Its
+ * caller gives another row a fresh [scroll], so it starts at the top, and
+ * keeps a preview row's when it commits.
  */
 @Composable
-private fun DetailsBody(row: TraceRow, scroll: ScrollState, images: BlobImages, roleTitles: Map<String, String>, onOpenAgent: (String) -> Unit) {
+private fun DetailsBody(row: TraceRow, scroll: ScrollState, images: BlobImages, subagents: SubagentsReturn) {
     var viewing by remember { mutableStateOf<String?>(null) }
     var raw by remember { mutableStateOf<TraceRow?>(null) }
     Column(Modifier.fillMaxWidth().sheetCatchPoint(scroll).verticalScroll(scroll)) {
-        RowDetails(row, images, roleTitles, onOpenAgent, { viewing = it }, { raw = it })
+        RowDetails(row, images, subagents, { viewing = it }, { raw = it })
     }
     viewing?.let { ImageViewer(it, images, onClose = { viewing = null }) }
     raw?.let { shown -> RawEventsDialog(shown.rawEvents(), onClose = { raw = null }) }
@@ -369,8 +383,7 @@ private fun DetailsBody(row: TraceRow, scroll: ScrollState, images: BlobImages, 
 private fun RowDetails(
     row: TraceRow,
     images: BlobImages,
-    roleTitles: Map<String, String>,
-    onOpenAgent: (String) -> Unit,
+    subagents: SubagentsReturn,
     onOpenImage: (String) -> Unit,
     onRawEvents: (TraceRow) -> Unit,
 ) {
@@ -379,10 +392,18 @@ private fun RowDetails(
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (row.children.isNotEmpty()) {
-            Column {
-                SectionLabel(stringResource(R.string.trace_agents_created))
-                AgentLinks(row.children, roleTitles, onOpenAgent)
+        val call = row.call
+        // A call's first subagent opens the way to them while its details show, easing the sections down rather than
+        // moving them at once. Another row's details show as they are.
+        key(row.identity) {
+            AnimatedVisibility(
+                visible = call != null && row.subagents > 0,
+                enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec(), expandFrom = Alignment.Top) +
+                    fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
+                exit = shrinkVertically(MaterialTheme.motionScheme.defaultSpatialSpec(), shrinkTowards = Alignment.Top) +
+                    fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
+            ) {
+                if (call != null) SubagentsRow(row.subagents, subagents.focus) { subagents.open(call.id) }
             }
         }
         // Keyed by what they hold, so output arriving before a section keeps that section's state.
@@ -450,6 +471,68 @@ private val SectionKind.slot: SectionKind
         SectionKind.Error -> SectionKind.Result
         else -> this
     }
+
+/**
+ * The way to the Subagents screen of the call whose details these are: a
+ * row with its [count] that leads on, as a settings row does, rather than
+ * the subagents themselves, however many there are.
+ */
+@Composable
+private fun SubagentsRow(count: Long, focus: FocusRequester, onClick: () -> Unit) {
+    val label = stringResource(R.string.subagents)
+    val show = pluralStringResource(R.plurals.trace_show_subagents, count.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), count)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .focusRequester(focus)
+            .clip(MaterialTheme.shapes.large)
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            .clickable(onClickLabel = show, role = Role.Button, onClick = onClick)
+            .clearAndSetSemantics {
+                contentDescription = label
+                role = Role.Button
+                onClick(show) { onClick(); true }
+            }
+            .heightIn(min = 56.dp)
+            .padding(start = 16.dp, end = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        val supporting = MaterialTheme.colorScheme.onSurfaceVariant
+        Icon(painterResource(R.drawable.ic_account_tree), contentDescription = null, modifier = Modifier.size(24.dp), tint = supporting)
+        Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(count.toString(), style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"), color = supporting, maxLines = 1)
+        Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null, modifier = Modifier.size(20.dp), tint = supporting)
+    }
+}
+
+/**
+ * Opening a call's Subagents screen from its details, and coming back to
+ * them: focus goes back to **Subagents** rather than where details first put it.
+ */
+@Stable
+private class SubagentsReturn(private val left: MutableState<Boolean>, private val onOpen: (call: String) -> Unit) {
+    val focus = FocusRequester()
+
+    fun open(call: String) {
+        left.value = true
+        onOpen(call)
+    }
+
+    /** Gives focus back to **Subagents** if the details were left for them, and says whether it did. */
+    fun returned(): Boolean {
+        if (!left.value) return false
+        left.value = false
+        return runCatching { focus.requestFocus() }.getOrDefault(false)
+    }
+}
+
+@Composable
+private fun rememberSubagentsReturn(onOpen: (call: String) -> Unit): SubagentsReturn {
+    val left = rememberSaveable { mutableStateOf(false) }
+    val currentOpen by rememberUpdatedState(onOpen)
+    return remember(left) { SubagentsReturn(left) { currentOpen(it) } }
+}
 
 @Composable
 private fun SectionLabel(text: String, modifier: Modifier = Modifier) {

@@ -5,7 +5,6 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import org.halo.fleet.sync.ChildSummary
 import org.halo.fleet.sync.ConversationState
 import org.halo.fleet.sync.Preview
 import org.halo.fleet.sync.Turn
@@ -72,10 +71,6 @@ class TraceState {
 
     /** The cursor the response in [live] answers. */
     internal var liveCursor: String? = null
-
-    /** The last read of the agent's children failed. */
-    var childrenFailed: Boolean by mutableStateOf(false)
-        internal set
 
     /** A row to bring into view, once, such as a call shown from the running list. */
     var reveal: String? by mutableStateOf(null)
@@ -161,28 +156,26 @@ fun TraceState.row(key: String): TraceRow? =
 
 /**
  * Builds Trace from conversation snapshots, rebuilding history rows only when
- * the durable state or the children change, so that a streamed token only
+ * the durable state changes, so that a streamed token only
  * builds the preview's rows. Use one per conversation, from one coroutine at a
  * time, off the main thread.
  */
 class TraceRenderer {
     private var state: ConversationState? = null
-    private var children: List<ChildSummary>? = null
     private var projection: TraceProjection? = null
     private var running: List<BackgroundCall> = emptyList()
     private var pending: List<PendingLine> = emptyList()
 
-    fun render(state: ConversationState, preview: Preview?, children: List<ChildSummary>): RenderedTrace {
-        if (state !== this.state || children !== this.children) {
-            running = backgroundCalls(state.events, state.pendingToolCalls, children)
-            projection = TraceProjection(state.events, state.pendingToolCalls, children, state.activity)
+    fun render(state: ConversationState, preview: Preview?): RenderedTrace {
+        if (state !== this.state) {
+            running = backgroundCalls(state.events, state.pendingToolCalls, state.subagents)
+            projection = TraceProjection(state.events, state.pendingToolCalls, state.subagents, state.activity)
             if (this.state?.pendingMessages !== state.pendingMessages) {
                 pending = state.pendingMessages.filter { it.mode != QUEUE }.map { message ->
                     PendingLine("message:${message.id}", contentText(message.content).replace(WHITESPACE, " ").take(PENDING_LENGTH))
                 }
             }
             this.state = state
-            this.children = children
         }
         val history = checkNotNull(projection)
         val live = history.previewRows(preview)

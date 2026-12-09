@@ -307,12 +307,9 @@ class ComposerScreenshotTest(private val appearance: Appearance) {
                                         trace = shown,
                                         older = chat.older,
                                         latestRequests = { 0 },
-                                        roleTitles = SampleAgents.roleTitles,
                                         onSelectRow = {},
-                                        onOpenAgent = {},
                                         onShowCall = {},
                                         onRevealed = {},
-                                        onRetryChildren = {},
                                         onLoadOlder = {},
                                         onLeave = {},
                                     )

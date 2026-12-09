@@ -66,10 +66,10 @@ import kotlin.time.Duration.Companion.seconds
  * One open agent, as Fleet Web's `openAgent` and `loadOlder` keep it: five
  * reads in parallel, then the agent's update stream from the smallest of
  * their revisions and its preview stream, with earlier history a page at a
- * time. [chat] and [trace] are what the screen draws. While Trace shows, the
- * agent's children are read into [agents], once for each rebuild of the
- * collection. Whether the agent has any subagents at all is read once as it
- * opens, and collection updates keep it current.
+ * time. [chat] and [trace] are what the screen draws. Trace counts the
+ * agents each call created as Fleet reports them, without reading the
+ * agents. Whether the agent has any subagents at all is read once as it
+ * opens, and collection updates and those counts keep it current.
  *
  * The conversation and its revision belong to [cache], so an agent this
  * session already holds shows at once, as it was last drawn, and is not read
@@ -138,12 +138,8 @@ class ConversationModel(
     /** How far back a conversation reloaded after a reset loads, to keep the history the reader had. */
     private var reloadTo by cached::reloadTo
 
-    /** The collection's generation that the children were read into, or null to read them again. */
-    private var childrenRead: Int? = null
-
     /** The collection's generation when the parent was read, since its title may have changed unseen. */
     private var parentRead: Int? = null
-    private var readingChildren: Job? = null
     private var findingCall: Job? = null
 
     /** Whether a read has answered if the agent has subagents, since it opened or the stream last started afresh. */
@@ -201,11 +197,8 @@ class ConversationModel(
             }
         }
         viewModelScope.launch {
-            // A rebuilt collection has lost the children read into it.
-            agents.state.map { it.generation }.distinctUntilChanged().collect {
-                if (trace.showing) loadChildren()
-                nameParent(conversation.metadata)
-            }
+            // A rebuilt collection may have lost the parent read into it.
+            agents.state.map { it.generation }.distinctUntilChanged().collect { nameParent(conversation.metadata) }
         }
     }
 
@@ -214,7 +207,6 @@ class ConversationModel(
         if (!started) cache.attach(cached)
         started = true
         if (running == null && chat.load != LoadState.Deleted) running = viewModelScope.launch { run() }
-        if (trace.showing) loadChildren()
         readSubagents()
         updateStall()
     }
@@ -252,8 +244,6 @@ class ConversationModel(
             loadingOlder?.cancel()
             chat.older = OlderHistory.Available
         }
-        if (readingChildren?.isActive == true) childrenRead = null
-        readingChildren?.cancel()
         readingSubagents?.cancel()
         findingCall?.cancel()
         stallSearch?.job?.cancel()
@@ -328,7 +318,6 @@ class ConversationModel(
             moved = false
         }
         trace.showing = show
-        if (show) loadChildren()
     }
 
     /** Notes that the reader scrolled, so switching views keeps the event in view rather than the old place. */
@@ -366,24 +355,6 @@ class ConversationModel(
     /** Says that Trace has brought [key] into view. */
     fun revealed(key: String) {
         if (trace.reveal == key) trace.reveal = null
-    }
-
-    /** Reads the agent's children into the collection, unless they were read since it was rebuilt. Retries a failure. */
-    fun loadChildren() {
-        val generation = agents.state.value.generation
-        if (!started || (childrenRead == generation && !trace.childrenFailed)) return
-        readingChildren?.cancel()
-        childrenRead = generation
-        trace.childrenFailed = false
-        readingChildren = viewModelScope.launch {
-            try {
-                agents.loadChildren(agent)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                if (agents.state.value.generation == generation) trace.childrenFailed = true
-            }
-        }
     }
 
     /**
@@ -563,18 +534,17 @@ class ConversationModel(
         }
         tracing?.cancel()
         val traceRenderer = TraceRenderer()
-        val children = agents.state.map { it.agents.children(agent) }.distinctUntilChanged()
         tracing = viewModelScope.launch {
-            combine(log.state, log.previewState, children) { state, preview, agents -> Triple(state, preview, agents) }
+            combine(log.state, log.previewState) { state, preview -> state to preview }
                 .conflate()
-                .map { (state, preview, agents) -> traceRenderer.render(state, preview, agents) to agents.isNotEmpty() }
+                .map { (state, preview) -> traceRenderer.render(state, preview) to state.subagents.isNotEmpty() }
                 .flowOn(decoding)
                 .conflate()
-                .collect { (rendered, children) ->
+                .collect { (rendered, created) ->
                     if (log === conversation) cached.trace = rendered
                     trace.update(rendered)
-                    // Subagents read for Trace show that there are some.
-                    if (children && !chat.hasSubagents) foundSubagents()
+                    // A call that created agents shows that there are some.
+                    if (created && !chat.hasSubagents) foundSubagents()
                 }
         }
     }

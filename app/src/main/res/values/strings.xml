@@ -217,11 +217,14 @@
     <string name="trace_outcome_tool_error">Tool returned an error</string>
     <string name="trace_outcome_no_output">No output</string>
     <string name="trace_outcome_error">Error · %1$s</string>
-    <plurals name="trace_agents">
-        <item quantity="one">%1$d agent</item>
-        <item quantity="other">%1$d agents</item>
+    <plurals name="trace_subagents">
+        <item quantity="one">%1$d subagent</item>
+        <item quantity="other">%1$d subagents</item>
     </plurals>
-    <string name="trace_agents_created_by_call">Agents created by this call</string>
+    <plurals name="trace_show_subagents">
+        <item quantity="one">Show the %1$d subagent this call created</item>
+        <item quantity="other">Show the %1$d subagents this call created</item>
+    </plurals>
     <string name="trace_show_details">Show details</string>
     <string name="trace_close_details">Close details</string>
     <string name="trace_close_sheet">Close sheet</string>
@@ -254,14 +257,12 @@
     <string name="trace_provider_call">Provider call %1$s</string>
     <string name="trace_events">Events %1$s</string>
     <string name="trace_raw_events">Raw events</string>
-    <string name="trace_agents_created">Agents created</string>
     <string name="trace_pending">Pending</string>
     <string name="trace_running_tool">Running %1$s…</string>
     <plurals name="trace_running_tools">
         <item quantity="one">Running %1$d tool…</item>
         <item quantity="other">Running %1$d tools…</item>
     </plurals>
-    <string name="trace_subagents_failed">Could not load all subagents.</string>
     <string name="subagents">Subagents</string>
     <string name="subagents_of">Subagents of %1$s</string>
     <string name="subagents_of_call">Subagents of %1$s created by %2$s</string>

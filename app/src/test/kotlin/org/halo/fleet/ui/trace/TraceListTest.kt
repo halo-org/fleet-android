@@ -5,10 +5,12 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -44,7 +46,7 @@ import org.halo.fleet.sync.RootSummary
 import org.halo.fleet.sync.ChildSummary
 import org.halo.fleet.sync.ChildState
 
-/** How Trace selects rows, shows their details and links to agents. */
+/** How Trace selects rows, shows their details and leads to the agents a call created. */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w400dp-h700dp")
 class TraceListTest {
@@ -68,7 +70,6 @@ class TraceListTest {
     /** Trace with its details, as the agent's screen shows them, and an [onScreenBack] below them. */
     private fun show(
         trace: TraceState,
-        roleTitles: Map<String, String> = emptyMap(),
         onScreenBack: (() -> Unit)? = null,
         onBeside: (Boolean) -> Unit = {},
     ) {
@@ -80,8 +81,7 @@ class TraceListTest {
                 WithTraceDetails(
                     trace = trace,
                     images = images,
-                    roleTitles = roleTitles,
-                    onOpenAgent = { opened += it },
+                    onOpenSubagents = { opened += it },
                     onClose = { trace.selected = null },
                     onBeside = onBeside,
                 ) {
@@ -89,12 +89,9 @@ class TraceListTest {
                         trace = trace,
                         older = OlderHistory.None,
                         latestRequests = { 0 },
-                        roleTitles = roleTitles,
                         onSelectRow = { trace.selected = it },
-                        onOpenAgent = { opened += it },
                         onShowCall = {},
                         onRevealed = {},
-                        onRetryChildren = {},
                         onLoadOlder = {},
                         onLeave = {},
                         rowContent = countingRow,
@@ -200,7 +197,7 @@ class TraceListTest {
         val active = Activity(turn = Turn.ACTIVE)
         val asked = listOf(input("1", "Read the notes"))
         fun render(events: List<Event>, preview: Preview?) =
-            trace.update(renderer.render(ConversationState(null, active, events, emptyList(), emptyList()), preview, emptyList()))
+            trace.update(renderer.render(ConversationState(null, active, events, emptyList(), emptyList()), preview))
         render(asked, preview("1", PreviewBlock(0, "text", text = "The notes")))
         trace.selected = "preview:1:0"
         val beside = mutableListOf<Boolean>()
@@ -238,16 +235,87 @@ class TraceListTest {
     }
 
     @Test
-    fun `a call's agents link to them from its details`() {
+    fun `a call that created agents counts them and opens its Subagents screen from its details`() {
         val trace = TraceState()
-        val child = ChildSummary(id = "20", parent = AgentParent("1", "a"), title = "Check auth", state = ChildState.Working)
-        trace.rows = traceRows(listOf(response("2", call("a"))), listOf(pending("a")), children = listOf(child))
+        trace.rows = traceRows(listOf(response("2", call("a"))), listOf(pending("a")), subagents = mapOf("a" to 3))
         trace.selected = "tool:a"
         show(trace)
 
-        compose.onNodeWithContentDescription("Tool call · read · Running · public/render.js · 1 agent").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Check auth · Working", substring = true).performClick()
-        assertEquals(listOf("20"), opened)
+        compose.onNodeWithContentDescription("Tool call · read · Running · public/render.js · 3 subagents").assertIsDisplayed()
+        compose.onNodeWithText("Tool call · Running").assertIsDisplayed()
+        val subagents = compose.onNodeWithContentDescription("Subagents")
+        subagents.assert(SemanticsMatcher("is labelled with the count") { it.config[SemanticsActions.OnClick].label == "Show the 3 subagents this call created" })
+        subagents.performClick()
+        assertEquals(listOf("a"), opened)
+    }
+
+    @Test
+    fun `a call without agents offers no Subagents, and no details list agents`() {
+        val trace = TraceState()
+        trace.rows = traceRows(listOf(response("2", call("a")), result("3", "a")), subagents = mapOf("other" to 2))
+        trace.selected = "tool:a"
+        show(trace)
+
+        compose.onNodeWithContentDescription("Tool call · read · Completed · public/render.js · Done").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Subagents").assertDoesNotExist()
+        compose.onNodeWithText("subagent", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a first subagent arriving while a call's details show leads to it there`() {
+        val trace = TraceState()
+        val events = listOf(response("2", call("a")))
+        trace.rows = traceRows(events, listOf(pending("a")))
+        trace.selected = "tool:a"
+        show(trace)
+        compose.onNodeWithContentDescription("Subagents").assertDoesNotExist()
+
+        trace.rows = traceRows(events, listOf(pending("a")), subagents = mapOf("a" to 1))
+        compose.waitForIdle()
+
+        compose.onNodeWithContentDescription("Subagents").assertIsDisplayed().performClick()
+        assertEquals(listOf("a"), opened)
+    }
+
+    @Test
+    fun `one subagent is counted in the singular`() {
+        val trace = TraceState()
+        trace.rows = traceRows(listOf(response("2", call("a")), result("3", "a")), subagents = mapOf("a" to 1))
+        show(trace)
+
+        compose.onNodeWithContentDescription("1 subagent", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a count arriving or growing leaves the row's height as it was`() {
+        val trace = TraceState()
+        val events = listOf(response("2", call("a")))
+        trace.rows = traceRows(events, listOf(pending("a")))
+        show(trace)
+        val before = compose.onNodeWithContentDescription("Tool call", substring = true).fetchSemanticsNode().boundsInRoot
+
+        trace.rows = traceRows(events, listOf(pending("a")), subagents = mapOf("a" to 1))
+        compose.waitForIdle()
+        val counted = compose.onNodeWithContentDescription("Tool call", substring = true).fetchSemanticsNode().boundsInRoot
+        trace.rows = traceRows(events, listOf(pending("a")), subagents = mapOf("a" to 12))
+        compose.waitForIdle()
+        val grown = compose.onNodeWithContentDescription("Tool call", substring = true).fetchSemanticsNode().boundsInRoot
+
+        assertEquals(before, counted)
+        assertEquals(before, grown)
+    }
+
+    @Test
+    fun `running background calls show their count and no agents`() {
+        val trace = TraceState()
+        val events = listOf(response("2", call("a", async = true)))
+        val tools = listOf(pending("a", async = true))
+        trace.rows = traceRows(events, tools, subagents = mapOf("a" to 2))
+        trace.running = backgroundCalls(events, tools, mapOf("a" to 2))
+        show(trace)
+
+        compose.onNodeWithContentDescription("read · public/render.js · 2 subagents · Show call").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Subagents").assertDoesNotExist()
     }
 
     @Test
@@ -304,43 +372,6 @@ class TraceListTest {
         show(trace)
 
         compose.onNodeWithContentDescription("Your message · Message 5").assertIsDisplayed()
-    }
-
-    @Test
-    fun `agent links and the running list name a titled agent's role`() {
-        val trace = TraceState()
-        val titled = ChildSummary(id = "20", role = "reviewer", parent = AgentParent("1", "a"), title = "Check auth", state = ChildState.Working)
-        val untitled = ChildSummary(id = "100021", role = "reviewer", parent = AgentParent("1", "a"), state = ChildState.Working)
-        val events = listOf(response("2", call("a", async = true)))
-        val tools = listOf(pending("a", async = true))
-        trace.rows = traceRows(events, tools, children = listOf(titled, untitled))
-        trace.running = backgroundCalls(events, tools, listOf(titled, untitled))
-        trace.selected = "tool:a"
-        show(trace, roleTitles = mapOf("reviewer" to "Code reviewer"))
-
-        // Once in the call's details and once in the running list.
-        assertEquals(2, compose.onAllNodesWithContentDescription("Check auth · Code reviewer · Working").fetchSemanticsNodes().size)
-        assertEquals(2, compose.onAllNodesWithContentDescription("Code reviewer · 100021 · Working").fetchSemanticsNodes().size)
-    }
-
-    @Test
-    fun `an ended agent link says when it ended, quietly`() {
-        val trace = TraceState()
-        val ended = ChildSummary(
-            id = "20",
-            role = "reviewer",
-            parent = AgentParent("1", "a"),
-            title = "Check auth",
-            state = ChildState.Ended,
-            since = System.currentTimeMillis() - 5 * 60_000,
-            interruptPending = true,
-        )
-        val events = listOf(response("2", call("a")), result("3", "a"))
-        trace.rows = traceRows(events, children = listOf(ended))
-        trace.selected = "tool:a"
-        show(trace, roleTitles = mapOf("reviewer" to "Code reviewer"))
-
-        compose.onNodeWithContentDescription("Check auth · Code reviewer · Ended · 5m").assertIsDisplayed()
     }
 
     @Test

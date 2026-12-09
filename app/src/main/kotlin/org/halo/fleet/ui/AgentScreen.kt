@@ -34,6 +34,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -106,7 +107,7 @@ class DetailChrome(
     val connectionDown: Boolean,
     val onBack: () -> Unit,
     val onRetryConnection: () -> Unit,
-    /** Opens a subagent over the agent that created it, or over the list of them. */
+    /** Opens a subagent over the list of them. */
     val onOpenSubagent: (id: String) -> Unit = {},
     /** Opens the list of an agent's subagents over it, or only those its tool [call] created. */
     val onOpenSubagents: (parent: String, call: String?) -> Unit = { _, _ -> },
@@ -128,6 +129,13 @@ class DetailChrome(
 class BesideDetails(val close: () -> Unit)
 
 /**
+ * The call an agent's screen opens at: the call whose subagents showed over
+ * it when the process died, which the reader went to last, or else the
+ * call its destination names.
+ */
+internal fun openingCall(agent: Destination.Agent, subagentsOf: String?): String? = subagentsOf ?: agent.call
+
+/**
  * An open agent. Its conversation follows Fleet while the activity is
  * started, and lives as long as the agent's place in the back stack.
  */
@@ -140,10 +148,12 @@ fun AgentScreen(
     chrome: DetailChrome,
 ) {
     val owner = remember { Any() }
+    // The call whose subagents show over the agent, so that the agent comes back at that call's details after process death.
+    var subagentsOf by rememberSaveable { mutableStateOf<String?>(null) }
     val model = viewModel {
         ConversationModel(
             agent = agent.id,
-            call = agent.call,
+            call = openingCall(agent, subagentsOf),
             read = signedIn::read,
             follow = signedIn::follow,
             agents = signedIn.agents,
@@ -166,6 +176,7 @@ fun AgentScreen(
     LaunchedEffect(actions, agent.id) {
         actions.left.collect { if (it.agent == agent.id) currentChrome.onLeftInbox(it.agent) }
     }
+    LaunchedEffect(chrome.onTop) { if (chrome.onTop) subagentsOf = null }
     LifecycleStartEffect(model) {
         model.start()
         onStopOrDispose { model.stop() }
@@ -199,8 +210,10 @@ fun AgentScreen(
     WithTraceDetails(
         trace = trace,
         images = signedIn.images,
-        roleTitles = roleTitles,
-        onOpenAgent = chrome.onOpenSubagent,
+        onOpenSubagents = { call ->
+            subagentsOf = call
+            chrome.onOpenSubagents(agent.id, call)
+        },
         onClose = model::closeDetails,
         onTop = chrome.onTop,
         listMakesRoom = chrome.listMakesRoom,
@@ -276,12 +289,9 @@ fun AgentScreen(
                                     trace = trace,
                                     older = chat.older,
                                     latestRequests = { chat.latestRequests },
-                                    roleTitles = roleTitles,
                                     onSelectRow = model::selectRow,
-                                    onOpenAgent = chrome.onOpenSubagent,
                                     onShowCall = model::showCall,
                                     onRevealed = model::revealed,
-                                    onRetryChildren = model::loadChildren,
                                     onLoadOlder = model::loadOlder,
                                     onLeave = model::leaveTrace,
                                 )

@@ -19,15 +19,14 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescriptionExactly
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithContentDescription
-import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.navigation3.runtime.NavBackStack
@@ -44,6 +43,10 @@ import org.halo.fleet.ui.conversation.LoadState
 import org.halo.fleet.ui.theme.FleetTheme
 import org.halo.fleet.ui.trace.TraceList
 import org.halo.fleet.ui.trace.TraceState
+import org.halo.fleet.ui.subagents.CallScope
+import org.halo.fleet.ui.subagents.SubagentRows
+import org.halo.fleet.ui.subagents.SubagentView
+import org.halo.fleet.ui.subagents.SubagentsContent
 import org.halo.fleet.ui.trace.WithTraceDetails
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -56,7 +59,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import kotlin.math.abs
 
-/** Going back from a subagent opened from its parent's Trace, with the real navigation. */
+/** Going back from a call's subagents, opened from its details in the parent's Trace, with the real navigation. */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = PHONE)
 class SubagentBackTest {
@@ -107,8 +110,7 @@ class SubagentBackTest {
                 WithTraceDetails(
                     trace = trace,
                     images = SampleConversation.images,
-                    roleTitles = SampleAgents.roleTitles,
-                    onOpenAgent = chrome.onOpenSubagent,
+                    onOpenSubagents = { call -> chrome.onOpenSubagents(agent.id, call) },
                     onClose = { trace.selected = null },
                     onTop = chrome.onTop,
                     listMakesRoom = chrome.listMakesRoom,
@@ -127,12 +129,9 @@ class SubagentBackTest {
                                     trace = trace,
                                     older = chat.older,
                                     latestRequests = { 0 },
-                                    roleTitles = SampleAgents.roleTitles,
                                     onSelectRow = { trace.selected = it },
-                                    onOpenAgent = chrome.onOpenSubagent,
                                     onShowCall = {},
                                     onRevealed = {},
-                                    onRetryChildren = {},
                                     onLoadOlder = {},
                                     onLeave = {},
                                 )
@@ -141,16 +140,28 @@ class SubagentBackTest {
                     }
                 }
             },
+            subagentsScreen = { destination, chrome ->
+                SubagentsContent(
+                    view = SubagentView.Live,
+                    live = SubagentRows(loaded = true),
+                    ended = SubagentRows(),
+                    roleTitles = SampleAgents.roleTitles,
+                    parentTitle = "Review auth",
+                    chrome = chrome,
+                    onChooseView = {},
+                    onLoad = {},
+                    scope = destination.call?.let { CallScope(it, "delegate", "Check auth") },
+                    onShowAll = { chrome.onOpenSubagents(destination.parent, null) },
+                )
+            },
         )
     }
 
-    /** Opens a subagent from the last of its links, which is the one in the details where they show. */
-    private fun openChild(title: String, id: String) {
-        compose.onAllNodesWithContentDescription(title, substring = true).let { links ->
-            links.fetchSemanticsNodes().size.let { links[it - 1] }
-        }.performSemanticsAction(SemanticsActions.OnClick)
+    /** Opens the subagents of the call whose details show, with **Subagents**. */
+    private fun openSubagents() {
+        compose.onNode(subagentsButton).performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
-        assertEquals(Destination.Agent(id), backStack.last())
+        assertEquals(Destination.Subagents(parent.id, "call_auth"), backStack.last())
     }
 
     /** A back gesture from the edge, previewing the screen below before it commits unless not to [commit]. */
@@ -174,17 +185,18 @@ class SubagentBackTest {
     }
 
     @Test
-    fun `back from a subagent opened from a details sheet returns to the parent with the sheet open`() {
+    fun `back from a call's subagents opened from a details sheet returns to the parent with the sheet open`() {
         show(selected = "tool:call_auth")
-        compose.onNodeWithText("Agents created").assertIsDisplayed()
+        compose.onNode(subagentsButton).assertIsDisplayed()
 
-        openChild("Check auth", SampleTrace.AUTH)
-        compose.onNodeWithText("Agents created").assertDoesNotExist()
+        openSubagents()
+        compose.onNode(subagentsButton).assertDoesNotExist()
+        compose.onNodeWithContentDescription("Created by delegate Check auth").assertIsDisplayed()
 
         swipeBack()
         assertParentShowing()
         assertEquals("tool:call_auth", trace(parent.id).selected)
-        compose.onNodeWithText("Agents created").assertIsDisplayed()
+        compose.onNode(subagentsButton).assertIsDisplayed()
     }
 
     @Test
@@ -224,15 +236,15 @@ class SubagentBackTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun `a back gesture from a subagent shows the parent's details sheet under it, where it was left`() {
+    fun `a back gesture from a call's subagents shows the parent's details sheet under it, where it was left`() {
         show(selected = "tool:call_auth")
         val open = Sheet.read(compose)
-        openChild("Check auth", SampleTrace.AUTH)
+        openSubagents()
 
         swipeBack(commit = false)
-        assertEquals(Destination.Agent(SampleTrace.AUTH), backStack.last())
+        assertEquals(Destination.Subagents(parent.id, "call_auth"), backStack.last())
         compose.onNodeWithContentDescription("Drag handle").assertIsDisplayed()
-        compose.onNodeWithText("Agents created").assertIsDisplayed()
+        compose.onNode(subagentsButton).assertIsDisplayed()
         // Set back with the parent's screen, rather than in place over everything.
         val previewed = compose.onNodeWithContentDescription("Drag handle").fetchSemanticsNode().boundsInWindow
         assertTrue(previewed.top != open.top)
@@ -245,7 +257,7 @@ class SubagentBackTest {
      */
     private fun leaveAndReturn(): Sheet {
         val left = Sheet.read(compose)
-        openChild("Check auth", SampleTrace.AUTH)
+        openSubagents()
         swipeBack(commit = false)
         compose.mainClock.autoAdvance = false
         compose.runOnIdle { back.onBackPressed() }
@@ -286,7 +298,7 @@ class SubagentBackTest {
     private fun backTwiceQuickly(wait: () -> Unit = { repeat(3) { compose.mainClock.advanceTimeByFrame() } }, again: () -> Unit) {
         Settings.Global.putFloat(RuntimeEnvironment.getApplication().contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
         show(selected = "tool:call_auth")
-        openChild("Check auth", SampleTrace.AUTH)
+        openSubagents()
         swipeBack(commit = false)
         compose.mainClock.autoAdvance = false
         compose.runOnIdle { back.onBackPressed() }
@@ -335,32 +347,41 @@ class SubagentBackTest {
     }
 
     @Test
-    fun `back from a subagent opened from the running calls returns to the parent's Trace`() {
-        show()
-        openChild("Check queries", SampleTrace.QUERIES)
-
-        swipeBack()
-        assertParentShowing()
-    }
-
-    @Test
     @Config(qualifiers = WIDE_TABLET)
-    fun `back from a subagent opened from the details pane returns to the parent with the pane open`() {
+    fun `back from a call's subagents opened from the details pane returns to the parent with the pane open`() {
         show(selected = "tool:call_auth")
         compose.onNodeWithContentDescription("Close details").assertIsDisplayed()
 
-        openChild("Check auth", SampleTrace.AUTH)
+        openSubagents()
         compose.onNodeWithContentDescription("Close details").assertDoesNotExist()
 
         swipeBack()
         assertEquals(listOf(Destination.AgentList, parent), backStack.toList())
         assertEquals("tool:call_auth", trace(parent.id).selected)
         compose.onNodeWithContentDescription("Close details").assertIsDisplayed()
-        compose.onAllNodesWithContentDescription("Check auth", substring = true).onFirst().assertIsDisplayed()
+        compose.onNode(subagentsButton).assertIsDisplayed()
+    }
+
+    @Test
+    fun `the scope chip shows all of the agent's subagents, and back still returns to the call's details`() {
+        show(selected = "tool:call_auth")
+        openSubagents()
+
+        compose.onNodeWithContentDescription("Created by delegate Check auth").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        assertEquals(Destination.Subagents(parent.id), backStack.last())
+        compose.onNodeWithContentDescription("Created by", substring = true).assertDoesNotExist()
+
+        swipeBack()
+        assertParentShowing()
+        assertEquals("tool:call_auth", trace(parent.id).selected)
     }
 }
 
 private const val PHONE = "w411dp-h891dp-xxhdpi"
+
+/** **Subagents** in a call's details. */
+private val subagentsButton = hasContentDescriptionExactly("Subagents") and hasClickAction()
 /** The details in their sheet. */
 private val details = hasScrollAction() and
     hasAnyAncestor(SemanticsMatcher.keyIsDefined(SemanticsProperties.PaneTitle) and hasAnyDescendant(hasContentDescription("Drag handle")))

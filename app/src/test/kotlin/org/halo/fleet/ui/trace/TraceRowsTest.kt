@@ -9,8 +9,6 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.halo.fleet.sync.Activity
-import org.halo.fleet.sync.AgentParent
-import org.halo.fleet.sync.AgentSummary
 import org.halo.fleet.sync.AgentUpdate
 import org.halo.fleet.sync.Conversation
 import org.halo.fleet.sync.ConversationState
@@ -29,7 +27,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.halo.fleet.sync.ChildSummary
 
 /** Fleet Web's trace.test.mjs, case for case where it applies. */
 class TraceRowsTest {
@@ -140,7 +137,7 @@ class TraceRowsTest {
         }
 
         fun show(events: List<Event>, preview: Preview?, tools: List<ToolCallRecord> = emptyList(), activity: Activity = Activity(turn = Turn.ACTIVE)) {
-            trace.update(renderer.render(ConversationState(null, activity, events, emptyList(), tools), preview, emptyList()))
+            trace.update(renderer.render(ConversationState(null, activity, events, emptyList(), tools), preview))
         }
     }
 
@@ -342,10 +339,9 @@ class TraceRowsTest {
     }
 
     @Test
-    fun `background calls carry the agents they created, by creating call`() {
-        val children = listOf(child("12", "a"), child("9", "a"), child("13", "other"))
-        val running = backgroundCalls(emptyList(), listOf(pending("a", async = true)), children).single()
-        assertEquals(listOf("9", "12"), running.children.map { it.id })
+    fun `background calls carry their own count of agents created, and nothing about the agents`() {
+        val running = backgroundCalls(emptyList(), listOf(pending("a", async = true), pending("b", async = true)), mapOf("a" to 3L, "other" to 1L))
+        assertEquals(listOf(3L, 0L), running.map { it.subagents })
     }
 
     @Test
@@ -524,64 +520,37 @@ class TraceRowsTest {
     }
 
     @Test
-    fun `agents are attached by their creating call, regardless of tool names or results`() {
-        val children = listOf(child("2", "a", title = "Check auth"), child("3", "a", title = "Check queries"), child("4", "b", title = "Review"))
-        val rows = traceRows(listOf(response("1", call("a"), call("b")), result("2", "b")), listOf(pending("a")), children = children)
+    fun `counts belong to calls by ID, regardless of tool names or results`() {
+        val rows = traceRows(listOf(response("1", call("a"), call("b")), result("2", "b")), listOf(pending("a")), subagents = mapOf("a" to 2L, "b" to 1L))
 
-        assertEquals(children.take(2), rows[0].children)
+        assertEquals(2L, rows[0].subagents)
         assertEquals(TraceStatus.Pending, rows[0].status)
-        assertEquals(children.drop(2), rows[1].children)
+        assertEquals(1L, rows[1].subagents)
         assertEquals(TraceStatus.Complete, rows[1].status)
     }
 
     @Test
-    fun `agents from finished calls outside loaded history wait for their calls to load`() {
-        val finished = child("2", "old:call/1")
-        val running = child("3", "b")
+    fun `a running call outside loaded history counts its agents, and a finished one does once it loads`() {
+        val counts = mapOf("old:call/1" to 4L, "b" to 1L)
         val latest = listOf(end("9"))
 
-        val rows = traceRows(latest, listOf(pending("b")), children = listOf(finished, running))
-        assertEquals(listOf("event:9" to null, "tool:b" to TraceStatus.Pending), rows.map { it.key to it.status })
-        assertEquals(listOf(running), rows[1].children)
+        val rows = traceRows(latest, listOf(pending("b")), subagents = counts)
+        assertEquals(listOf("event:9" to 0L, "tool:b" to 1L), rows.map { it.key to it.subagents })
 
-        val loaded = traceRows(
-            listOf(response("1", call("old:call/1")), result("2", "old:call/1")) + latest,
-            listOf(pending("b")),
-            children = listOf(finished, running),
-        )
-        assertEquals("tool:old:call/1", loaded[0].key)
+        val loaded = traceRows(listOf(response("1", call("old:call/1")), result("2", "old:call/1")) + latest, listOf(pending("b")), subagents = counts)
+        assertEquals("tool:old:call/1" to 4L, loaded[0].key to loaded[0].subagents)
         assertEquals(TraceStatus.Complete, loaded[0].status)
-        assertEquals(listOf(finished), loaded[0].children)
     }
 
     @Test
-    fun `a child update arriving ahead of the committed call does not obscure its preview`() {
-        val child = child("2", "a")
-        val rows = traceRows(emptyList(), preview = preview("1", PreviewBlock(0, "tool_call", id = "a", tool = "read")), children = listOf(child))
-        assertEquals(1, rows.size)
-        assertEquals(TraceStatus.Generating, rows[0].status)
-        assertEquals(listOf(child), rows[0].children)
-    }
-
-    @Test
-    fun `tool input and structured output do not invent child associations for resumed agents`() {
-        val output = event(
-            "3",
-            buildJsonObject {
-                put("type", "tool_result")
-                put("call_id", "resume")
-                put("output", json("""{"content": [{"type": "text", "text": "Done"}], "structured_content": {"agent": "2"}}"""))
-            },
-        )
-        val child = child("2", "create")
-        val rows = traceRows(listOf(response("1", call("create"), call("resume", obj("agent" to "2"))), output), children = listOf(child))
-        assertEquals(listOf(child), rows[0].children)
-        assertEquals(emptyList<AgentSummary>(), rows[1].children)
+    fun `rows other than calls, and calls that created none, count nothing`() {
+        val rows = traceRows(listOf(input("1", "Hi"), response("2", text("On it"), call("a"))), subagents = mapOf("b" to 2L))
+        assertEquals(listOf(0L, 0L, 0L), rows.map { it.subagents })
     }
 
     @Test
     fun `the projection splits history from the preview so tokens only rebuild preview rows`() {
-        val history = TraceProjection(listOf(input("1", "Hi")), emptyList(), emptyList(), Activity())
+        val history = TraceProjection(listOf(input("1", "Hi")), emptyList(), emptyMap(), Activity())
         val first = history.previewRows(preview("1", PreviewBlock(0, "text", text = "Hel")))
         val second = history.previewRows(preview("1", PreviewBlock(0, "text", text = "Hello")))
         assertEquals(listOf("Hel", "Hello"), (first + second).map { it.summary })
@@ -676,6 +645,3 @@ fun end(cursor: String, reason: String = "completed"): Event = event(cursor, bui
 fun pending(id: String, async: Boolean = false) = ToolCallRecord(status = "pending", id = id, tool = "read", isAsync = async)
 
 fun preview(inputCursor: String, vararg blocks: PreviewBlock) = Preview(Preview.STREAMING, inputCursor, blocks.toList())
-
-fun child(id: String, call: String, title: String? = null, parent: String = "1") =
-    ChildSummary(id = id, parent = AgentParent(parent, call), title = title)

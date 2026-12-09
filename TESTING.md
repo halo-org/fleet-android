@@ -59,8 +59,8 @@ For each, swipe back slowly, cancel, then swipe again and complete. → The pred
 - [ ] Edit a provider and change a field, then swipe back. → The animation shows the provider page and “Discard changes?” asks first. Same for **Add provider**, **Add plugin** and **Upgrade**. On **Review access** (and a plugin's review), back returns to the form with nothing lost, and the form's action reopens the review.
 - [ ] Open the agent actions menu, turn it to **Snooze**, then open the role chooser and the snooze date and time pickers. → Back closes each (the menu at once, from either page), with the chooser sheet following the gesture.
 - [ ] Open an image full size. → It shrinks with rounded corners, toward the right from the left edge and in place from the right, and moves on to the right as it fades on closing.
-- [ ] Open a subagent's subagent from Trace, then go back twice. → Each step returns to the agent below, at its call.
-- [ ] On a phone, tap a Trace row of a call that created an agent, then its link in the details sheet. Swipe back slowly and cancel, then complete. → The sheet leaves with the parent as the subagent opens. As you swipe, the parent shows set back under the subagent with its sheet still open beneath it, dimmed with it; cancel and nothing of the parent stays over the subagent. On completing, the parent settles with the row selected and the sheet where it was, with no pop-in and no second opening. Expand and scroll the sheet first, and it comes back expanded and scrolled. Do the same on a tablet with the details pane, and from a running call's link.
+- [ ] Open a subagent's subagent through Trace (a call's **Subagents**, then a row), then go back until you reach the first agent. → Each step returns to the screen below: the list of the call's subagents, then the call's details as they were.
+- [ ] On a phone, tap a Trace row of a call that created an agent, then **Subagents** in the details sheet. Swipe back slowly and cancel, then complete. → The sheet leaves with the parent as the call's subagents open. As you swipe, the parent shows set back under them with its sheet still open beneath it, dimmed with it; cancel and nothing of the parent stays over the list. On completing, the parent settles with the row selected and the sheet where it was, with no pop-in and no second opening. Expand and scroll the sheet first, and it comes back expanded and scrolled. Do the same on a tablet with the details pane.
 - [ ] Open Trace from an agent's ⋮ menu (**Show trace**), then swipe back slowly, cancel, and swipe again to complete. → Trace only dims in place as you swipe, with no shrink, corners or scrim, and brightens on cancel; completing crossfades to chat without Trace brightening first. The next back leaves the agent.
 - [ ] Choose Working, Snoozed or Settled, then swipe back the same way. → Only the rows dim; the bars and New agent stay as they are. Cancelling restores them, and completing crossfades to Ready.
 - [ ] On a phone, tap a Trace row. → It highlights and its details open in a sheet partway up; drag it to full height and scroll inside. Swipe back slowly and cancel, then complete. → The sheet shrinks a little with the gesture, as Material's sheets do, and slides away on completing (from full height it first returns partway); Trace remains with nothing selected and back then returns to chat. With TalkBack, the sheet is announced by its title, the details behind it cannot be reached, and the scrim reads “Close sheet”.
@@ -80,6 +80,23 @@ For each, swipe back slowly, cancel, then swipe again and complete. → The pred
 - [ ] Turn on airplane mode, tap **Load more**, then turn it off and tap **Retry**. → “Could not load subagents.” shows under the rows with **Retry**, and the rows stay.
 - [ ] With an agent with a few thousand subagents, tap **Load more** until thousands show, then fling up and down while some change state. → Scrolling stays smooth.
 - [ ] Delete the agent from Fleet Web while its **Subagents** shows. → The screen closes with “This agent was deleted.”
+
+### A call's subagents
+
+These need a Fleet with halo-org/fleet#84, which counts the agents each call creates.
+
+- [ ] Start an agent that delegates to several subagents one after another, open Trace and watch the delegating call's row. → “1 subagent”, then “2 subagents” and so on appear beside its status as each starts, without the row or the rows below moving. Once the call finishes the count stays.
+- [ ] On an agent with thousands of subagents, open Trace. → It opens as quickly as on any agent, and nothing says it could not load subagents.
+- [ ] Scroll Trace up until a call that created agents long ago loads. → Its row shows its count as soon as it appears.
+- [ ] While an async call that starts subagents runs, look at **Running in background** at the end of Trace. → The call shows its count, and no agents are listed under it.
+- [ ] Tap a call with a count, then the **Subagents** row in its details, which shows the same count. → The Subagents screen opens with “Subagents” alone in the bar, and under the tabs a filled chip with a close icon naming the call as its Trace row does, cut short with “…” when long. Live and Ended list only that call's subagents; start another from the same call and it appears, while one from another call does not.
+- [ ] On that screen, tap the chip. → It becomes the screen of all the agent's subagents, with no chip. Go back. → Trace, with the call's details open as they were.
+- [ ] Open a call's subagents, swipe back slowly, cancel, then complete. → The details show behind, set back, and return as they were, on a phone (sheet) and a tablet (pane).
+- [ ] With TalkBack, focus a call's row with a count, then its details' **Subagents** row, and open it. → The call's row reads “… · 3 subagents · …”, and **Subagents** reads as a button that shows the 3 subagents this call created. The screen is announced as “Subagents of <agent> created by <call>”, and the chip reads “Created by <call>”, a button that shows all subagents.
+- [ ] With a keyboard, open a call's details, press Enter on **Subagents**, then go back. → Focus is on **Subagents** again.
+- [ ] Open a call's subagents, then kill Fleet in the background (`adb shell am kill org.halo.fleet`) and return. → The screen reads its pages again and lands where it was, and the chip still names the call. Go back. → The agent opens in Trace at that call, with its details open.
+- [ ] From a call's subagents, open an ended subagent. → It opens without a composer, its role at the bottom, from the first frame.
+- [ ] At the largest font size and on a tablet, look at a call's row with a count, its details and its Subagents screen. → Nothing clips or overlaps, and the chip's close icon always shows.
 
 ## Composer and keyboard (IME)
 

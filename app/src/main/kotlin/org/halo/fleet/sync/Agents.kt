@@ -237,6 +237,8 @@ data class ToolCallRecord(
     @SerialName("is_async") val isAsync: Boolean = false,
     /** Whether an interrupt is pending for this call alone. */
     @SerialName("interrupt_pending") val interruptPending: Boolean = false,
+    /** How many agents the call has created, pending or resolved. */
+    val subagents: Long = 0,
 )
 
 /** The changes of one revision of an agent (`/agents/{id}/subscription`). */

@@ -105,8 +105,7 @@ class ListToggleTest {
                         WithTraceDetails(
                             trace = trace,
                             images = SampleConversation.images,
-                            roleTitles = emptyMap(),
-                            onOpenAgent = {},
+                            onOpenSubagents = {},
                             onClose = { trace.selected = null },
                             listMakesRoom = chrome.listMakesRoom,
                             onBeside = { chrome.onDetailsBeside(beside, it) },

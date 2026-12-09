@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -28,12 +27,15 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.dp
 import org.halo.fleet.R
 import org.halo.fleet.sync.EventPayload
@@ -69,7 +71,7 @@ private fun RowLine(row: TraceRow, selected: Boolean, onSelect: (String) -> Unit
     val label = kindLabel(row.kind)
     val status = statusLabel(row)
     val summary = rowSummary(row)
-    val agents = row.children.size.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.trace_agents, it, it) }
+    val agents = subagentCount(row.subagents)
     val outcome = outcome(row, status)
     val description = listOf(label, row.name, status, summary, agents, outcome.takeIf { it != status })
         .filter { !it.isNullOrEmpty() }
@@ -104,7 +106,7 @@ private fun RowLine(row: TraceRow, selected: Boolean, onSelect: (String) -> Unit
             )
             if (outcome != null || agents != null) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (agents != null) AgentCount(agents, selected)
+                    if (agents != null) SubagentCount(agents, selected)
                     if (outcome != null) {
                         Text(
                             outcome,
@@ -156,20 +158,37 @@ private fun Modifier.selectRow(key: String, selected: Boolean, description: Stri
         }
 }
 
+/** How many agents a call has created, as “3 subagents”, or null for none. */
 @Composable
-private fun AgentCount(text: String, selected: Boolean) {
-    val label = stringResource(R.string.trace_agents_created_by_call)
+internal fun subagentCount(count: Long): String? =
+    if (count <= 0) null else pluralStringResource(R.plurals.trace_subagents, count.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), count)
+
+/**
+ * A call's count of the agents it created, set apart from its outcome. Its
+ * background reaches a little above and below its text without taking room,
+ * so a row is as tall with a count as without, and stays still when one arrives.
+ */
+@Composable
+internal fun SubagentCount(text: String, selected: Boolean = false) {
     // A selected row already has the count's color, so the count stands out from it.
     val color = if (selected) MaterialTheme.colorScheme.surfaceContainerLowest else MaterialTheme.colorScheme.secondaryContainer
-    Surface(shape = RoundedCornerShape(6.dp), color = color) {
-        Text(
-            text,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp).semantics { contentDescription = "$label: $text" },
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSecondaryContainer,
-        )
-    }
+    Text(
+        text,
+        modifier = Modifier
+            .drawBehind {
+                val outset = COUNT_OUTSET.toPx()
+                drawRoundRect(color, Offset(0f, -outset), Size(size.width, size.height + 2 * outset), CornerRadius(COUNT_CORNER.toPx()))
+            }
+            .padding(horizontal = 6.dp),
+        // Figures of one width, so a growing count does not shift the outcome beside it by a hair.
+        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+        color = MaterialTheme.colorScheme.onSecondaryContainer,
+        maxLines = 1,
+    )
 }
+
+private val COUNT_OUTSET = 1.dp
+private val COUNT_CORNER = 6.dp
 
 @Composable
 internal fun kindLabel(kind: TraceKind): String = stringResource(

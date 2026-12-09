@@ -10,7 +10,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import org.halo.fleet.sync.Activity
-import org.halo.fleet.sync.ChildSummary
 import org.halo.fleet.sync.ContentBlock
 import org.halo.fleet.sync.Event
 import org.halo.fleet.sync.EventPayload
@@ -98,8 +97,8 @@ data class TraceRow(
     val result: Event? = null,
     val call: TraceCall? = null,
     val providerCall: String? = null,
-    /** Agents this row's call created. */
-    val children: List<ChildSummary> = emptyList(),
+    /** How many agents this row's call has created, as Fleet counts them. */
+    val subagents: Long = 0,
     /** The compaction's numbers, for its line. */
     val compaction: Compacted? = null,
 ) {
@@ -195,7 +194,8 @@ data class BackgroundCall(
     /** The arguments on one line, empty when the call is not loaded. */
     val summary: String,
     val loaded: Boolean,
-    val children: List<ChildSummary>,
+    /** How many agents the call has created, as Fleet counts them. */
+    val subagents: Long = 0,
 )
 
 /**
@@ -206,7 +206,7 @@ data class BackgroundCall(
 fun backgroundCalls(
     events: List<Event>,
     tools: List<ToolCallRecord>,
-    children: List<ChildSummary> = emptyList(),
+    subagents: Map<String, Long> = emptyMap(),
 ): List<BackgroundCall> {
     class Loaded(val block: OutputBlock.ToolCall, val cursor: String, val index: Int)
     val calls = HashMap<String, Loaded>()
@@ -240,7 +240,7 @@ fun backgroundCalls(
                 name = toolLabel(tool.toolkit, tool.tool),
                 summary = loaded?.let { inputSummary(it.block.input) }.orEmpty(),
                 loaded = loaded != null,
-                children = children.filter { it.parent.call == tool.id }.sortedWith { a, b -> compareDecimal(a.id, b.id) },
+                subagents = subagents[tool.id] ?: 0,
             )
         }
 }
@@ -253,10 +253,10 @@ fun traceRows(
     events: List<Event>,
     tools: List<ToolCallRecord> = emptyList(),
     preview: Preview? = null,
-    children: List<ChildSummary> = emptyList(),
+    subagents: Map<String, Long> = emptyMap(),
     activity: Activity = Activity(),
 ): List<TraceRow> {
-    val history = TraceProjection(events, tools, children, activity)
+    val history = TraceProjection(events, tools, subagents, activity)
     return history.rows + history.previewRows(preview)
 }
 
@@ -267,12 +267,11 @@ fun traceRows(
 class TraceProjection(
     events: List<Event>,
     tools: List<ToolCallRecord>,
-    children: List<ChildSummary>,
+    private val subagents: Map<String, Long>,
     private val activity: Activity,
 ) {
     private val ordered = events.filter { !it.isDeleted && it.payload != null }.sortedWith { a, b -> compareDecimal(a.cursor, b.cursor) }
     private val pending = tools.filter { it.status == RecordStatus.PENDING }.associateBy { it.id }
-    private val agentsByCall = children.groupBy { it.parent.call }
     private val calls = HashSet<String>()
     private val detaches = HashMap<String, Event>()
     private val results = HashMap<String, Event>()
@@ -436,7 +435,7 @@ class TraceProjection(
             detach = detaches[call.id],
             result = result,
             call = call,
-            children = agentsByCall[call.id].orEmpty(),
+            subagents = subagents[call.id] ?: 0,
         )
     }
 

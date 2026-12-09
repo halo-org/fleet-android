@@ -68,7 +68,7 @@ class SheetCatchPointTest {
         }
         compose.setContent {
             MaterialTheme {
-                WithTraceDetails(trace, SampleConversation.images, emptyMap(), onOpenAgent = {}, onClose = { closed = true }) {
+                WithTraceDetails(trace, SampleConversation.images, onOpenSubagents = {}, onClose = { closed = true }) {
                     Box(Modifier.fillMaxSize())
                 }
             }

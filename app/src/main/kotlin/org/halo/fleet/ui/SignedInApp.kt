@@ -430,7 +430,6 @@ fun AgentNavigation(
                             connectionDown = connectionDown,
                             onBack = { backStack.removeLastOrNull() },
                             onRetryConnection = onRetryConnection,
-                            onOpenSubagent = { id -> backStack.add(Destination.Agent(id)) },
                             onOpenSubagents = { id, call -> backStack.add(Destination.Subagents(id, call)) },
                             onOpenRole = { backStack.add(Destination.Role(it)) },
                             listMakesRoom = listMakesRoom && LocalListDetailSceneScope.current != null,

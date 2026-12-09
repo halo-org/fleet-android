@@ -64,9 +64,16 @@ class TraceDetailsScreenshotTest(private val appearance: Appearance) {
     @Test
     fun sheet() = capture("trace_details_sheet", Appearance.PhoneLight, Appearance.PhoneDark) { Agent(SampleTrace.details()) }
 
-    /** The call that created an agent, with its link. */
+    /** The call that created an agent, counted, with **Subagents** to see it. */
     @Test
-    fun subagents() = capture("trace_details_subagents", Appearance.PhoneLight) { Agent(SampleTrace.subagents()) }
+    fun subagents() = capture(
+        "trace_details_subagents",
+        Appearance.PhoneLight,
+        Appearance.PhoneDark,
+        Appearance.TabletLight,
+        Appearance.TabletDark,
+        Appearance.PhoneLargeFont,
+    ) { Agent(SampleTrace.subagents()) }
 
     /** The list, Trace and a toolkit call's details side by side. */
     @Test
@@ -93,8 +100,7 @@ class TraceDetailsScreenshotTest(private val appearance: Appearance) {
                 WithTraceDetails(
                     trace = trace,
                     images = SampleConversation.images,
-                    roleTitles = SampleAgents.roleTitles,
-                    onOpenAgent = {},
+                    onOpenSubagents = {},
                     onClose = {},
                     listMakesRoom = chrome.listMakesRoom,
                     onBeside = { chrome.onDetailsBeside(beside, it) },
@@ -112,12 +118,9 @@ class TraceDetailsScreenshotTest(private val appearance: Appearance) {
                                     trace = trace,
                                     older = chat.older,
                                     latestRequests = { 0 },
-                                    roleTitles = SampleAgents.roleTitles,
                                     onSelectRow = {},
-                                    onOpenAgent = {},
                                     onShowCall = {},
                                     onRevealed = {},
-                                    onRetryChildren = {},
                                     onLoadOlder = {},
                                     onLeave = {},
                                 )

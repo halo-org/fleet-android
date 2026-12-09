@@ -164,6 +164,13 @@ class NavigationTest {
     }
 
     @Test
+    fun `an agent restored under a call's subagents opens at that call, rather than the one it was opened at`() {
+        assertEquals("b", openingCall(Destination.Agent("1", "a"), subagentsOf = "b"))
+        assertEquals("a", openingCall(Destination.Agent("1", "a"), subagentsOf = null))
+        assertEquals(null, openingCall(Destination.Agent("1"), subagentsOf = null))
+    }
+
+    @Test
     fun `up from a subagent returns to its parent below, and from over its list of subagents to the parent at the call`() {
         val overParent = stack(Destination.Agent("1"), Destination.Agent("2"))
         overParent.openParent(Destination.Agent("1", "call"))

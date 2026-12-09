@@ -44,6 +44,11 @@ Some lists can hold thousands of things, such as an agent's subagents.
 - **Counts only where the server keeps them.** Without a count from Fleet,
   labels and menu items show none rather than counting what happens to be
   loaded.
+- **Lead to long lists rather than embed them.** Where something relates
+  to a long list, such as a tool call to the agents it created, it shows
+  Fleet's count and one way to the list, the same whatever the count,
+  rather than rows of the list: a row with the list's name, the count and
+  a chevron, as a settings row leads on.
 - **A narrowed list says so.** A list narrowed to part of itself, such as
   one call's subagents, keeps its title and names what narrows it under
   its tabs, as its source names it, in a selected input chip with a close

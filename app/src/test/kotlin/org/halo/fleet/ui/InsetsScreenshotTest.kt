@@ -141,12 +141,9 @@ class InsetsScreenshotTest(private val device: Device) {
                                         trace = shown,
                                         older = chat.older,
                                         latestRequests = { 0 },
-                                        roleTitles = SampleAgents.roleTitles,
                                         onSelectRow = {},
-                                        onOpenAgent = {},
                                         onShowCall = {},
                                         onRevealed = {},
-                                        onRetryChildren = {},
                                         onLoadOlder = {},
                                         onLeave = {},
                                     )
