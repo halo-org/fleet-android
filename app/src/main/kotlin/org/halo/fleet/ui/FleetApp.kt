@@ -28,7 +28,14 @@ fun FleetApp(container: AppContainer) {
     AnimatedContent(
         targetState = state,
         transitionSpec = { fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec()) },
-        contentKey = { it::class },
+        // A class's hash differs between processes, so it would lose state saved before the app was stopped.
+        contentKey = { session ->
+            when (session) {
+                SessionState.Loading -> "loading"
+                is SessionState.SignedOut -> "signed-out"
+                is SessionState.SignedIn -> "signed-in"
+            }
+        },
         label = "session",
     ) { session ->
         when (session) {
