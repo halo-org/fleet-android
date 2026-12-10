@@ -1,8 +1,10 @@
 package org.halo.fleet.ui.conversation
 
 import android.content.ClipboardManager
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Text
 import androidx.compose.material3.lightColorScheme
@@ -101,6 +103,26 @@ class MessageTextTest {
         code.performTouchInput { swipeUp() }
         compose.waitForIdle()
         assertTrue(compose.onNodeWithText("Row 2").getUnclippedBoundsInRoot().top < row.top)
+    }
+
+    @Test
+    fun `code without a language starts at the top, with Copy beside its first line`() {
+        show { MarkdownBlocks(parseMarkdown("### Example\n\n    cache(config)")) }
+
+        val code = compose.onNodeWithText("cache(config)").getUnclippedBoundsInRoot()
+        val copy = compose.onNodeWithContentDescription("Copy code").getUnclippedBoundsInRoot()
+        assertTrue("Copy is beside the code", copy.left >= code.right)
+        assertTrue("the code starts beside Copy, not below it", code.top < copy.bottom)
+    }
+
+    @Test
+    fun `Copy goes below code too narrow to share a row with it`() {
+        show { Box(Modifier.width(44.dp)) { MarkdownBlocks(parseMarkdown("    cache(config)")) } }
+
+        val code = compose.onNodeWithText("cache(config)").getUnclippedBoundsInRoot()
+        val copy = compose.onNodeWithContentDescription("Copy code").getUnclippedBoundsInRoot()
+        assertEquals(44.dp, code.right - code.left)
+        assertTrue("Copy is below the code", copy.top >= code.bottom)
     }
 
     private fun finished(key: String, text: String) = ChatItem.AgentReply(key, parseMarkdown(text), copyText = text)

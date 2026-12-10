@@ -278,8 +278,9 @@ private fun styled(text: AnnotatedString, link: Color): AnnotatedString {
 }
 
 /**
- * Code in a monospace font that scrolls sideways rather than wrapping, under
- * a small header with its language, if given, and **Copy code**.
+ * Code in a monospace font that scrolls sideways rather than wrapping, with
+ * **Copy code**. A language, if given, heads it; without one, the code
+ * starts at the top, so no empty row opens the block.
  */
 @Composable
 private fun CodeBlock(code: String, language: String?, modifier: Modifier) {
@@ -288,30 +289,77 @@ private fun CodeBlock(code: String, language: String?, modifier: Modifier) {
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
-        Column {
-            Row(Modifier.fillMaxWidth().padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    language.orEmpty(),
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                CopyButton({ code }, stringResource(R.string.copy_code))
+        if (language == null) {
+            UnlabeledCode(code)
+        } else {
+            Column {
+                Row(Modifier.fillMaxWidth().padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        language,
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    CopyButton({ code }, stringResource(R.string.copy_code))
+                }
+                CodeText(code)
             }
-            Text(
-                code,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace, lineHeight = 20.sp),
-                softWrap = false,
-            )
         }
     }
 }
+
+/**
+ * [code] with **Copy code** beside its first line, or below it when the
+ * button would leave the code too narrow to read.
+ */
+@Composable
+private fun UnlabeledCode(code: String) {
+    Layout(
+        content = {
+            CodeText(code)
+            CopyButton({ code }, stringResource(R.string.copy_code))
+        },
+    ) { measurables, constraints ->
+        val width = constraints.maxWidth
+        val button = measurables[1].measure(constraints.copy(minWidth = 0, minHeight = 0))
+        val beside = width - button.width >= MIN_CODE_WIDTH.roundToPx()
+        val codeWidth = if (beside) width - button.width else width
+        val text = measurables[0].measure(Constraints.fixedWidth(codeWidth))
+        if (beside) {
+            val top = ((button.height - CODE_LINE_HEIGHT.roundToPx()) / 2).coerceAtLeast(0)
+            layout(width, maxOf(button.height, top + text.height)) {
+                text.place(0, top)
+                button.place(codeWidth, 0)
+            }
+        } else {
+            val top = 16.dp.roundToPx()
+            layout(width, top + text.height + button.height) {
+                text.place(0, top)
+                button.place((width - button.width).coerceAtLeast(0), top + text.height)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CodeText(code: String) {
+    Text(
+        code,
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+        style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace, lineHeight = CODE_LINE_HEIGHT),
+        softWrap = false,
+    )
+}
+
+private val CODE_LINE_HEIGHT = 20.sp
+
+/** The narrowest code beside its copy button, padding included. */
+private val MIN_CODE_WIDTH = 96.dp
 
 /**
  * A table on a rounded surface whose columns line up, with a line between

@@ -279,6 +279,7 @@ class SkillScreenshotTest(private val appearance: Appearance) {
 
         const val SKILL_TEXT = "---\nname: pdf\ndescription: Extracts text and tables from PDF files. Use when working with PDFs.\n---\n\n" +
             "# PDF\n\nRun `scripts/extract.py` with the file to get its text, and read `references/REFERENCE.md` for forms.\n\n" +
-            "<rules>\nKeep the page numbers.\n</rules>\n\n## Tables\n\n- Read each table row by row.\n- Keep headers with their columns.\n"
+            "<rules>\nKeep the page numbers.\n</rules>\n\n## Tables\n\n- Read each table row by row.\n- Keep headers with their columns.\n\n" +
+            "### Example\n\n    python scripts/extract.py form.pdf\n"
     }
 }
