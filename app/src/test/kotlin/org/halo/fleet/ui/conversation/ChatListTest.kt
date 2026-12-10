@@ -1,5 +1,6 @@
 package org.halo.fleet.ui.conversation
 
+import android.provider.Settings
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -38,6 +39,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 /** How the chat list places, keeps and recomposes its items. */
@@ -276,6 +278,21 @@ class ChatListTest {
 
         compose.onNodeWithText("5 earlier messages").performClick()
         compose.onNodeWithText("Step 31").assertDoesNotExist()
+    }
+
+    @Test
+    fun `messages cut off as a fold closes cannot be reached`() {
+        Settings.Global.putFloat(RuntimeEnvironment.getApplication().contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+        val chat = ChatState(load = LoadState.Ready, history = messages(1..1) + ChatItem.Fold("fold:36", steps) + reply("event:36", "Done."))
+        chat.toggleFold("fold:36")
+        show(chat)
+
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithText("5 earlier messages").performClick()
+        compose.mainClock.advanceTimeBy(128)
+
+        compose.onNodeWithText("Step 31").assertIsDisplayed()
+        compose.onNodeWithText("Step 35").assertIsNotDisplayed()
     }
 
     @Test

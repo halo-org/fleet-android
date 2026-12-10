@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -564,24 +565,33 @@ private fun FoldItem(
         content = {
             // The line the reader closed stays. A line that forms fades in over the messages.
             FoldRow(fold, open, onToggle, Modifier.graphicsLayer { alpha = if (closing?.closed == true) 1f else progress.value })
+            // The messages are cut off, for touch too, while the line keeps its highlight beside them.
             if (closing != null) {
-                Column(Modifier.graphicsLayer { alpha = 1f - progress.value }, verticalArrangement = Arrangement.spacedBy(gap)) {
-                    fold.items.forEachIndexed { index, item ->
-                        if (item.key !in closing.keys) return@forEachIndexed
-                        val rule = if (closing.closed) Modifier.foldRule(index == fold.items.lastIndex, MESSAGE_GAP) else Modifier
-                        ChatItemView(item, images, onOpenImage = {}, rule)
+                Box(Modifier.clipToBounds()) {
+                    Column(
+                        Modifier
+                            .wrapContentHeight(if (closing.closed) Alignment.Top else Alignment.Bottom, unbounded = true)
+                            .graphicsLayer { alpha = 1f - progress.value },
+                        verticalArrangement = Arrangement.spacedBy(gap),
+                    ) {
+                        fold.items.forEachIndexed { index, item ->
+                            if (item.key !in closing.keys) return@forEachIndexed
+                            val rule = if (closing.closed) Modifier.foldRule(index == fold.items.lastIndex, MESSAGE_GAP) else Modifier
+                            ChatItemView(item, images, onOpenImage = {}, rule)
+                        }
                     }
                 }
             }
         },
-        modifier = if (closing != null) modifier.clipToBounds() else modifier,
+        modifier = modifier,
     ) { measurables, constraints ->
         val row = measurables[0].measure(constraints.copy(minWidth = 0))
-        val messages = measurables.getOrNull(1)?.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
         line[0] = row.height
-        val shown = if (messages == null) row.height else height(progress.value)
+        val shown = if (measurables.size < 2) row.height else height(progress.value)
+        val top = if (closing?.closed == true) row.height + gap.roundToPx() else 0
+        val messages = measurables.getOrNull(1)?.measure(Constraints.fixed(constraints.maxWidth, (shown - top).coerceAtLeast(0)))
         layout(constraints.maxWidth, shown) {
-            messages?.place(0, if (closing?.closed == true) row.height + gap.roundToPx() else shown - messages.height)
+            messages?.place(0, top)
             row.place(0, 0)
         }
     }
