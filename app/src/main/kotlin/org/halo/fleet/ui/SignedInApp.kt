@@ -95,6 +95,11 @@ fun SignedInApp(signedIn: SignedInSession, container: AppContainer) {
         signedIn.start()
         onStopOrDispose { signedIn.stop() }
     }
+    LaunchedEffect(signedIn) {
+        // Settings usually opens knowing which rows it has, rather than adding them as it opens.
+        signedIn.findSkills()
+        signedIn.findUsage()
+    }
     val backStack = rememberSerializable(serializer = NavBackStackSerializer(Destination.serializer())) {
         NavBackStack<Destination>(Destination.AgentList)
     }

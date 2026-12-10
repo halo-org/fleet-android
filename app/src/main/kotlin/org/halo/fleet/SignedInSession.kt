@@ -3,6 +3,7 @@ package org.halo.fleet
 import android.os.SystemClock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -92,20 +93,24 @@ class SignedInSession(
         write = { api.write(session, it) },
     )
 
-    /** Finds whether this Fleet stores skills, for Settings to offer them. */
+    private var findingSkills: Job? = null
+
+    /** Finds whether this Fleet stores skills, for Settings to offer them, unless it is known or being found. */
     fun findSkills() {
-        if (skills.available.value) return
-        scope.launch { runCatching { skills.list() } }
+        if (skills.available.value || findingSkills?.isActive == true) return
+        findingSkills = scope.launch { runCatching { skills.list() } }
     }
 
     /** Fleet's token usage, and what Usage shows while the app is open. */
     val usage = UsageReader(read = { api.request(session, it) })
     val usageChoices = UsageChoices()
 
-    /** Finds whether this Fleet records usage, for Settings to offer it. */
+    private var findingUsage: Job? = null
+
+    /** Finds whether this Fleet records usage, for Settings to offer it, unless it is known or being found. */
     fun findUsage() {
-        if (usage.available.value) return
-        scope.launch { runCatching { usage.find() } }
+        if (usage.available.value || findingUsage?.isActive == true) return
+        findingUsage = scope.launch { runCatching { usage.find() } }
     }
 
     /** Unsaved role edits, kept beside the drafts for this server. */
