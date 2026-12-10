@@ -18,6 +18,14 @@ class ServerAddress private constructor(private val url: HttpUrl) {
     val sendsTokenInClear: Boolean
         get() = !url.isHttps && !isLoopback(url.host)
 
+    /**
+     * Whether Fleet may be on a local network, which Android lets the app
+     * reach only with permission. A Tailscale name travels over a VPN,
+     * which Android does not count as local.
+     */
+    val onLocalNetwork: Boolean
+        get() = isLocal(url.host) && !isLoopback(url.host) && !url.host.endsWith(".ts.net")
+
     /** Resolves an API path as Fleet Web writes it, such as `/agents?limit=100`, already encoded. */
     fun endpoint(path: String): HttpUrl = url.newBuilder()
         .addEncodedPathSegments(path.substringBefore('?').removePrefix("/"))

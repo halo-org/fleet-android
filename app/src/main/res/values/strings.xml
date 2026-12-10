@@ -25,6 +25,7 @@
     <string name="server_untrusted_certificate">%1$s has a certificate this phone doesn’t trust.</string>
     <string name="server_insecure">Couldn’t make a secure connection to %1$s. If it only serves HTTP, use http://.</string>
     <string name="server_unreachable">Couldn’t reach %1$s.</string>
+    <string name="local_network_denied">To reach a server on your local network, allow Nearby devices in Fleet’s app settings.</string>
     <string name="server_not_fleet">%1$s answered, but not as a Fleet API. If Fleet is behind Fleet Web, add /api.</string>
     <string name="server_redirected">%1$s redirects to %2$s. Enter that address instead.</string>
     <string name="server_redirected_nowhere">%1$s redirects elsewhere. Check the address.</string>

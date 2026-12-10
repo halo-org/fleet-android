@@ -233,7 +233,7 @@ private enum class Field { Server, Token, Form }
 
 private val SignInProblem.field: Field
     get() = when (this) {
-        is SignInProblem.InvalidAddress -> Field.Server
+        is SignInProblem.InvalidAddress, is SignInProblem.LocalNetworkDenied -> Field.Server
         is SignInProblem.InvalidToken, SignInProblem.TokenNoLongerAccepted -> Field.Token
         is SignInProblem.Refused -> when (check) {
             SignInCheck.TokenRejected -> Field.Token
@@ -261,6 +261,7 @@ private fun SignInProblem.message(): String = when (this) {
         },
     )
     SignInProblem.TokenNoLongerAccepted -> stringResource(R.string.token_no_longer_accepted)
+    is SignInProblem.LocalNetworkDenied -> stringResource(R.string.server_unreachable, host) + " " + stringResource(R.string.local_network_denied)
     is SignInProblem.Refused -> when (val check = check) {
         SignInCheck.TokenRejected -> stringResource(R.string.token_rejected)
         SignInCheck.NotFleet -> stringResource(R.string.server_not_fleet, host)

@@ -15,6 +15,9 @@ sealed interface SignInProblem {
     data class InvalidToken(val problem: TokenProblem) : SignInProblem
     data class Refused(val host: String, val check: SignInCheck.Failure) : SignInProblem
 
+    /** [host] could not be reached, and Android was not allowed to reach the local network. */
+    data class LocalNetworkDenied(val host: String) : SignInProblem
+
     /** Fleet stopped accepting the stored token, so the app signed out. */
     data object TokenNoLongerAccepted : SignInProblem
 }

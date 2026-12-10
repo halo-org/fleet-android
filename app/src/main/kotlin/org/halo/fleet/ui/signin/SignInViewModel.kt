@@ -22,9 +22,16 @@ import org.halo.fleet.session.tokenProblem
 /**
  * The sign-in form's state. It checks the address and token with Fleet
  * before saving them, and shows the saved address and why a session ended
- * after a sign-out.
+ * after a sign-out. An address that may be on the local network needs
+ * Android's permission to reach it, which [needsLocalNetworkAccess]
+ * reports. Without it the check still runs, since a VPN reaches such
+ * addresses too, and an unreachable server is then put down to it.
  */
-class SignInViewModel(private val api: FleetApi, private val sessions: SessionStore) : ViewModel() {
+class SignInViewModel(
+    private val api: FleetApi,
+    private val sessions: SessionStore,
+    private val needsLocalNetworkAccess: (ServerAddress) -> Boolean,
+) : ViewModel() {
 
     val server = TextFieldState()
     val token = TextFieldState()
@@ -50,6 +57,10 @@ class SignInViewModel(private val api: FleetApi, private val sessions: SessionSt
         if (state.tokenRejected) fail(SignInProblem.TokenNoLongerAccepted)
     }
 
+    /** Whether signing in should ask for the local network permission first. */
+    fun needsLocalNetworkAccess(): Boolean =
+        (ServerAddress.parse(server.text.toString()) as? ServerAddress.Parsed.Valid)?.address?.let(needsLocalNetworkAccess) == true
+
     fun signIn() {
         if (status == SignInStatus.Checking) return
         val address = when (val parsed = ServerAddress.parse(server.text.toString())) {
@@ -67,6 +78,7 @@ class SignInViewModel(private val api: FleetApi, private val sessions: SessionSt
                     this@SignInViewModel.token.clearText()
                     status = SignInStatus.Editing
                 }
+                is SignInCheck.Unreachable if needsLocalNetworkAccess(address) -> fail(SignInProblem.LocalNetworkDenied(address.label))
                 is SignInCheck.Failure -> fail(SignInProblem.Refused(address.label, check))
             }
         }

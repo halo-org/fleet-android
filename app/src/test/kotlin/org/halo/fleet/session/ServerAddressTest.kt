@@ -68,6 +68,16 @@ class ServerAddressTest {
     }
 
     @Test
+    fun `needs the local network for local addresses other than this device`() {
+        assertTrue(valid("http://192.168.1.20:1337").onLocalNetwork)
+        assertTrue(valid("https://fleet.lan").onLocalNetwork)
+        assertFalse(valid("https://box.tail1234.ts.net").onLocalNetwork)
+        assertFalse(valid("http://localhost:3000").onLocalNetwork)
+        assertFalse(valid("http://127.0.0.1").onLocalNetwork)
+        assertFalse(valid("https://fleet.example.com").onLocalNetwork)
+    }
+
+    @Test
     fun `allows cleartext only on this device or a local network`() {
         for (local in listOf(
             "http://10.0.0.5", "http://172.20.1.1:1337", "http://192.168.1.20", "http://169.254.1.1",

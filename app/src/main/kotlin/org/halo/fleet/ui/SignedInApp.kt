@@ -1,5 +1,7 @@
 package org.halo.fleet.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -78,13 +80,44 @@ import androidx.compose.ui.zIndex
 import androidx.core.content.edit
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import org.halo.fleet.AppContainer
+import org.halo.fleet.session.LOCAL_NETWORK_PERMISSION
+import org.halo.fleet.session.needsLocalNetworkAccess
 import org.halo.fleet.ui.settings.SettingsRoute
 import org.halo.fleet.ui.skills.SkillDestination
 import org.halo.fleet.ui.subagents.SubagentsScreen
 import org.halo.fleet.ui.usage.UsageRoute
 import org.halo.fleet.ui.trace.TraceBesideDetails
 import kotlinx.serialization.json.JsonObject
+
+/**
+ * Asks once for the local network permission when Fleet cannot be reached
+ * and its address may be on the local network, as for a session from
+ * before Android 17 or after the permission was taken away. A VPN reaches
+ * such addresses without it, so nothing is asked while Fleet answers.
+ * Given, the session starts again, so every read retries at once.
+ */
+@Composable
+private fun AskForLocalNetwork(signedIn: SignedInSession) {
+    val context = LocalContext.current
+    var asked by rememberSaveable { mutableStateOf(false) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            signedIn.stop()
+            signedIn.start()
+        } else {
+            Toast.makeText(context, R.string.local_network_denied, Toast.LENGTH_LONG).show()
+        }
+    }
+    LaunchedEffect(signedIn) {
+        if (asked || !signedIn.session.server.onLocalNetwork) return@LaunchedEffect
+        signedIn.connection.state.first { it.stage == Connectivity.Stage.Lost }
+        if (!context.needsLocalNetworkAccess(signedIn.session.server)) return@LaunchedEffect
+        asked = true
+        permission.launch(LOCAL_NETWORK_PERMISSION)
+    }
+}
 
 /** The signed-in app. It follows Fleet while it is in the foreground. */
 @OptIn(ExperimentalMaterial3AdaptiveApi::class)
@@ -214,6 +247,7 @@ fun SignedInApp(signedIn: SignedInSession, container: AppContainer) {
             }
         }
     }
+    AskForLocalNetwork(signedIn)
     // Each launch starts with Ready.
     var section by rememberSaveable { mutableStateOf(Section.Ready) }
     LaunchedEffect(section) { signedIn.agents.showSettled(section == Section.Settled) }

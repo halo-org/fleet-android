@@ -1,5 +1,7 @@
 package org.halo.fleet.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -8,10 +10,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import org.halo.fleet.AppContainer
+import org.halo.fleet.session.LOCAL_NETWORK_PERMISSION
 import org.halo.fleet.session.SessionState
+import org.halo.fleet.session.needsLocalNetworkAccess
 import org.halo.fleet.ui.signin.SignInScreen
 import org.halo.fleet.ui.signin.SignInViewModel
 
@@ -39,11 +44,16 @@ fun FleetApp(container: AppContainer) {
 
 @Composable
 private fun SignInRoute(container: AppContainer) {
-    val viewModel = viewModel { SignInViewModel(container.api, container.sessions) }
+    val context = LocalContext.current.applicationContext
+    val viewModel = viewModel { SignInViewModel(container.api, container.sessions, context::needsLocalNetworkAccess) }
+    // Signing in goes on after the answer, and says so when it was no.
+    val localNetwork = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { viewModel.signIn() }
     SignInScreen(
         server = viewModel.server,
         token = viewModel.token,
         status = viewModel.status,
-        onSignIn = viewModel::signIn,
+        onSignIn = {
+            if (viewModel.needsLocalNetworkAccess()) localNetwork.launch(LOCAL_NETWORK_PERMISSION) else viewModel.signIn()
+        },
     )
 }

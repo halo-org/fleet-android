@@ -31,6 +31,10 @@ behavior they belong to.
 - [ ] Sign in, reboot the phone, unlock it and open Fleet. → It opens signed in.
 - [ ] On the sign-in form, enter a public `http://` address. → It is refused with a message; an `http://` address on the local network is accepted with a warning that the token is not encrypted.
 - [ ] Submit a wrong token. → TalkBack (if on) reads the error once, and the token field shows it.
+- [ ] On a fresh install, sign in to a server on the local network (a private IP or a `.lan` name) over Wi-Fi. → Android asks to allow Nearby devices first; allowing signs in. Deny instead. → It still tries, and then the address field says it couldn't reach the server and to allow Nearby devices in Fleet's app settings.
+- [ ] Sign in to Fleet over Tailscale by its `100.x` address and deny Nearby devices. → It signs in anyway. By its `.ts.net` name. → No prompt.
+- [ ] Signed in to a server on the Wi-Fi network, turn off Nearby devices in Fleet's app settings and reopen Fleet. → Once Fleet can't be reached, Android asks; allowing reconnects at once, with roles loading too, and denying shows the same advice.
+- [ ] Sign in to an HTTPS server on the internet. → No Nearby devices prompt.
 
 ## Look and layout
 
