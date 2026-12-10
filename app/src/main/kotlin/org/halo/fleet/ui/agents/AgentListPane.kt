@@ -22,7 +22,6 @@ import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -277,15 +276,6 @@ internal fun AgentLazyList(
                 rowContent(row, row.id == openAgent, { onOpenAgent(row.id) }, Modifier, onLongClick)
             }
         }
-        if (content.pinned.isNotEmpty()) {
-            // A quiet line under the pins, whose own mark is the pin beside their time; a tint would read as selected.
-            item(key = PINNED_GAP, contentType = PINNED_GAP) {
-                HorizontalDivider(
-                    Modifier.itemMotion(this).padding(horizontal = 24.dp, vertical = 8.dp),
-                    color = MaterialTheme.colorScheme.outlineVariant,
-                )
-            }
-        }
         items(content.agents, key = { it.id }, contentType = { AGENT }) { row ->
             val tracking = remember(row.id, returnTo) { rowModifier(row.id) }
             RowWithMenu(row.id, rowMenu, menuState, Modifier.itemMotion(this).then(tracking).padding(horizontal = 8.dp)) { onLongClick ->
@@ -340,13 +330,13 @@ private fun EmptyLine(empty: EmptyText, modifier: Modifier) {
     )
 }
 
-/** Where the row of agent [id] is among the list's items: among the pinned rows, or below them and the gap after them. */
+/** Where the row of agent [id] is among the list's items: among the pinned rows, or below them. */
 private fun AgentListContent.itemIndex(id: String): Int? {
     val pinnedRow = pinned.indexOfFirst { it.id == id }
     if (pinnedRow >= 0) return pinnedRow
     val row = agents.indexOfFirst { it.id == id }
     if (row < 0) return null
-    return row + if (pinned.isEmpty()) 0 else pinned.size + 1
+    return row + pinned.size
 }
 
 /**
@@ -452,7 +442,6 @@ private val WIDE_BAR = 600.dp
 /** Room below the last row for **New agent** and its margins. */
 private val FAB_ROOM = 56.dp + 16.dp * 2
 private const val AGENT = "agent"
-private const val PINNED_GAP = "pinned-gap"
 private const val EMPTY = "empty"
 private const val SETTLED_FAILED = "settled-failed"
 private const val LOAD_MORE = "load-more"
