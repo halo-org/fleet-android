@@ -15,8 +15,12 @@ android {
         applicationId = "org.halo.fleet"
         minSdk = 37
         targetSdk = 37
-        versionCode = 49
-        versionName = "0.6.1"
+        // CI numbers each build by its workflow run, so an APK names the
+        // run and commit it came from. Local builds are version 1, "local".
+        val run = providers.environmentVariable("GITHUB_RUN_NUMBER")
+        val commit = providers.environmentVariable("GITHUB_SHA")
+        versionCode = run.map(String::toInt).getOrElse(1)
+        versionName = run.zip(commit) { number, sha -> "$number-${sha.take(7)}" }.getOrElse("local")
     }
 
     signingConfigs {
