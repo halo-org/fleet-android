@@ -11,26 +11,38 @@ providers, plugins and their sign-ins, charts the tokens Fleet has used,
 and notifies you when an agent finishes.
 [PARITY.md](PARITY.md) lists each behavior and how the app matches it.
 
-## Build and install
+## Install
+
+Once the signing secrets are set (see [Release signing](#release-signing)),
+each push to `main` builds a signed release APK. Open the run under
+[Actions](https://github.com/halo-org/fleet-android/actions), and under
+**Artifacts** download `fleet-<run>-<commit>.apk`, which needs a GitHub
+sign-in. Open it from Files, allowing installs from that app when asked, or
+run `adb install -r` on it. The version code is the workflow run number and
+the version name is the run number and short commit, such as `41-2881a84`.
+Builds before CI used another key, so uninstall one of those first, which
+clears its sign-in.
+
+Then open Fleet and enter the server's address and admin token. Add `/api`
+if Fleet is behind Fleet Web.
+
+## Build
 
 Needs JDK 21 or later and the Android SDK with platform 37.2. Point Gradle at
 the SDK with `ANDROID_HOME` or a `local.properties` file containing
 `sdk.dir=/path/to/android-sdk`.
 
 ```sh
-./gradlew :app:assembleRelease                      # the APK to install
+./gradlew :app:assembleDebug                        # an APK to install
 ./gradlew :app:testDebugUnitTest :app:lintDebug     # tests and lint
 ./gradlew :app:verifyRoborazziDebug                 # screenshot tests
 ```
 
-The release APK lands in `app/build/outputs/apk/release/app-release.apk`
-(`assembleDebug` writes `app/build/outputs/apk/debug/app-debug.apk`).
-Install it with `adb install -r app/build/outputs/apk/release/app-release.apk`,
-or copy it to the phone and open it from Files, allowing installs from that
-app when asked.
-
-Then open Fleet and enter the server's address and admin token. Add `/api`
-if Fleet is behind Fleet Web.
+CI runs these checks and `:app:assembleRelease` on every push and pull
+request. The debug APK lands in `app/build/outputs/apk/debug/app-debug.apk`,
+signed with the machine's debug key. A local `assembleRelease` writes an
+unsigned `app/build/outputs/apk/release/app-release-unsigned.apk`, since
+only CI holds the release keys. Local builds are version 1, `local`.
 
 ## Notifications
 
@@ -51,6 +63,38 @@ check `app/build/reports/roborazzi/debug/index.html` shows each difference.
 
 [TESTING.md](TESTING.md) lists what only a real device can confirm.
 
+## Release signing
+
+Release APKs are signed with APK Signature Scheme v3.2, which Android 17
+added: a classical RSA signature and a post-quantum ML-DSA signature, with
+a plain RSA signer under them that the hybrid scheme requires. CI signs them
+from one PKCS12 keystore holding three keys, created with `keytool` from JDK
+24 or later, which ML-DSA needs. Create it outside the checkout, with the
+password in `PASS`:
+
+```sh
+read -rs PASS && export PASS
+keytool -genkeypair -storetype PKCS12 -keystore fleet-release.p12 -storepass:env PASS -validity 10000 -dname "CN=Fleet" -alias base      -keyalg RSA -keysize 4096
+keytool -genkeypair -storetype PKCS12 -keystore fleet-release.p12 -storepass:env PASS -validity 10000 -dname "CN=Fleet" -alias classical -keyalg RSA -keysize 4096
+keytool -genkeypair -storetype PKCS12 -keystore fleet-release.p12 -storepass:env PASS -validity 10000 -dname "CN=Fleet" -alias pqc       -keyalg ML-DSA -groupname ML-DSA-87
+```
+
+Add two repository secrets under **Settings › Secrets and variables ›
+Actions**:
+
+- `SIGNING_KEYSTORE_BASE64`: the output of `base64 -w0 fleet-release.p12`.
+- `SIGNING_KEYSTORE_PASSWORD`: the keystore password, which the keys share.
+
+Keep a private backup of `fleet-release.p12` and its password. A GitHub
+secret cannot be read back, and an APK signed with new keys does not install
+over one signed with the old.
+
+The workflow signs with `apksigner` from build-tools 37.0.0. It makes the
+lineages from `base` to `classical` and to `pqc` on each run, which only
+needs the keystore, signs with all three keys, and fails unless `apksigner
+verify` reports v3.2. It signs only pushes to `main`, and without the
+secrets it skips signing and uploads nothing.
+
 ## Decisions
 
 - **Minimum Android 17 (API 37).** The app targets what current GrapheneOS
@@ -62,11 +106,10 @@ check `app/build/reports/roborazzi/debug/index.html` shows each difference.
   `PushTransport`, so a Firebase Cloud Messaging transport could be added
   later as an optional build flavor without the default build depending on
   it.
-- **Throwaway signing key.** Release builds are signed with
-  `app/release.keystore`, committed with its password in
-  `app/build.gradle.kts`. It is not secret. It only keeps the signature
-  stable so that each release build installs over the last. Debug builds use
-  the machine's own debug key, so switch between the two by uninstalling.
+- **Post-quantum release signing.** CI signs release APKs with the hybrid
+  v3.2 scheme, RSA and ML-DSA together, from keys kept only in repository
+  secrets (see [Release signing](#release-signing)). Debug builds use the
+  machine's own debug key, so switch between the two by uninstalling.
 - **Cleartext only on local networks.** Server addresses are HTTPS unless
   you type `http://`, which is accepted only for this device and local
   networks: private and link-local addresses, names without dots, and

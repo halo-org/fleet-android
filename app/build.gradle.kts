@@ -23,24 +23,11 @@ android {
         versionName = run.zip(commit) { number, sha -> "$number-${sha.take(7)}" }.getOrElse("local")
     }
 
-    signingConfigs {
-        // A throwaway key committed on purpose so that release builds from any
-        // checkout upgrade each other in place. It is not secret and proves
-        // nothing about who built the APK.
-        create("release") {
-            storeFile = file("release.keystore")
-            storePassword = "fleet-not-secret"
-            keyAlias = "fleet"
-            keyPassword = "fleet-not-secret"
-        }
-    }
-
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
-            signingConfig = signingConfigs.getByName("release")
         }
     }
 

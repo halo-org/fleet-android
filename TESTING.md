@@ -7,10 +7,10 @@ behavior they belong to.
 
 ## Setup
 
-1. Build and install the release APK (see the [README](README.md)):
-   `adb install -r app/build/outputs/apk/release/app-release.apk`, or copy
-   the APK to the phone and open it from Files. Uninstall first if a debug
-   build is installed, since the two are signed with different keys.
+1. Install the release APK from the latest `main` run under Actions (see
+   the [README](README.md)) by opening it from Files. Uninstall first if a
+   debug build or a build from before CI is installed, since those are
+   signed with different keys.
 2. Run a Fleet server the phone can reach. Use its HTTPS address, or an
    `http://` address on the local network or Tailscale (a private IP, a
    name without dots, or `.local`, `.lan`, `.home.arpa`, `.internal` or

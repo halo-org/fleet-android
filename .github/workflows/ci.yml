@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      HAS_KEYSTORE: ${{ secrets.SIGNING_KEYSTORE_BASE64 != '' && secrets.SIGNING_KEYSTORE_PASSWORD != '' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Build, test and lint
+        run: ./gradlew :app:assembleRelease :app:testDebugUnitTest :app:lintDebug :app:verifyRoborazziDebug
+
+      # Expressions compare strings ignoring case, so check the branch in Bash.
+      - name: Check for a release
+        id: release
+        run: |
+          if [[ $GITHUB_EVENT_NAME == push && $GITHUB_REF == refs/heads/main ]]; then
+            echo "main=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Sign release APK
+        id: sign
+        if: steps.release.outputs.main == 'true' && env.HAS_KEYSTORE == 'true'
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          SIGNING_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_KEYSTORE_PASSWORD }}
+        shell: bash
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "build-tools;37.0.0" > /dev/null
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          umask 077
+          trap 'rm -f -- "$RUNNER_TEMP/release.p12"' EXIT
+          base64 -d <<< "$SIGNING_KEYSTORE_BASE64" > "$RUNNER_TEMP/release.p12"
+          key="--ks $RUNNER_TEMP/release.p12 --ks-pass env:SIGNING_KEYSTORE_PASSWORD --ks-key-alias"
+          "$tools/apksigner" rotate --out "$RUNNER_TEMP/classical.lineage" --old-signer $key base --new-signer $key classical
+          "$tools/apksigner" rotate --out "$RUNNER_TEMP/pqc.lineage" --old-signer $key base --new-signer $key pqc
+          apk="$RUNNER_TEMP/fleet-$GITHUB_RUN_NUMBER-${GITHUB_SHA::7}.apk"
+          "$tools/apksigner" sign $key base \
+            --next-signer $key classical --hybrid-signer-role classical --signer-lineage "$RUNNER_TEMP/classical.lineage" \
+            --next-signer $key pqc --hybrid-signer-role pqc --signer-lineage "$RUNNER_TEMP/pqc.lineage" \
+            --out "$apk" app/build/outputs/apk/release/app-release-unsigned.apk
+          "$tools/apksigner" verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/verify.txt"
+          grep -qFx "Verified using v3.2 scheme (APK Signature Scheme v3.2): true" "$RUNNER_TEMP/verify.txt"
+          echo "apk=$apk" >> "$GITHUB_OUTPUT"
+
+      - name: Note skipped signing
+        if: steps.release.outputs.main == 'true' && env.HAS_KEYSTORE != 'true'
+        run: echo "::notice::Release APK not signed or uploaded because the signing secrets are not set."
+
+      - uses: actions/upload-artifact@v7
+        if: steps.sign.outputs.apk != ''
+        with:
+          path: ${{ steps.sign.outputs.apk }}
+          archive: false
+          if-no-files-found: error
