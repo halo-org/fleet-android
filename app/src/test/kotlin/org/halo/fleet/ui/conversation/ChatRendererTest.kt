@@ -162,6 +162,30 @@ class ChatRendererTest {
     }
 
     @Test
+    fun `the final response folds the text before its reply`() {
+        val search = buildJsonObject {
+            put("type", "provider_tool_call")
+            put("call_id", "s")
+            put("name", "web_search")
+        }
+        val response = reply("2", search, text("Search 1."), search, text("Search 2."), search, text("Found it."))
+        val history = ChatRenderer().render(state(listOf(input("1", text("Find it")), response, turnEnd("3"))), null).history
+        assertEquals(listOf("event:1", "fold:2" to listOf("event:2:earlier"), "event:2"), keys(history))
+        assertEquals("Search 1.\n\nSearch 2.", ((history[1] as ChatItem.Fold).items.single() as ChatItem.AgentReply).copyText)
+        assertEquals("Found it.", (history[2] as ChatItem.AgentReply).copyText)
+
+        val preview = Preview(
+            Preview.STREAMING,
+            "1",
+            listOf(PreviewBlock(0, "text", text = "Search 1."), PreviewBlock(1, "provider_tool_call"), PreviewBlock(2, "text", text = "Found")),
+        )
+        assertEquals(1, previewReply(preview)?.replyFrom)
+        // A reply that shows nothing yet leaves the whole preview as it is.
+        val image = preview.copy(output = preview.output.dropLast(1) + PreviewBlock(2, "text", text = "![map](map.png)"))
+        assertEquals(0, previewReply(image)?.replyFrom)
+    }
+
+    @Test
     fun `events before the loaded history belong to no turn`() {
         val events = listOf(reply("2", text("Earlier.")), reply("201", text("Reading."), call), reply("202", text("Done.")), turnEnd("203"))
         val history = ChatRenderer().render(ConversationState(null, Activity(), events, emptyList(), emptyList(), loadedFrom = "201"), null).history

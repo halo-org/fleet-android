@@ -296,6 +296,56 @@ class ChatListTest {
     }
 
     @Test
+    fun `a final reply split from the text before it keeps its place`() {
+        val lines = (1..40).joinToString("\n\n") { "Final line $it" }
+        val chat = ChatState(load = LoadState.Ready, history = messages(1..1))
+        show(chat)
+        val blocks = parseMarkdown("Searching first.") + parseMarkdown(lines)
+        chat.preview = ChatItem.AgentReply(ChatItem.PREVIEW, blocks, copyText = null, replyFrom = 1)
+        compose.waitForIdle()
+        val before = compose.onNodeWithText("Final line 1").getUnclippedBoundsInRoot()
+
+        chat.showHistory(messages(1..1) + ChatItem.Fold("fold:2", listOf(reply("event:2:earlier", "Searching first."))) + reply("event:2", lines))
+        chat.preview = null
+        compose.waitForIdle()
+
+        assertEquals(before, compose.onNodeWithText("Final line 1").getUnclippedBoundsInRoot())
+        compose.onNodeWithText("Searching first.").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a whole reply takes the place of the one in progress, and earlier history leaves it there`() {
+        val lines = (1..40).joinToString("\n\n") { "Final line $it" }
+        val chat = ChatState(load = LoadState.Ready, history = messages(101..101))
+        show(chat)
+        val blocks = parseMarkdown("Searching first.") + parseMarkdown(lines)
+        chat.preview = ChatItem.AgentReply(ChatItem.PREVIEW, blocks, copyText = null, replyFrom = 1)
+        compose.waitForIdle()
+        val before = compose.onNodeWithText("Searching first.").getUnclippedBoundsInRoot()
+
+        chat.history = listOf(reply("event:50", "An older answer")) + messages(101..101)
+        compose.waitForIdle()
+        assertEquals(before, compose.onNodeWithText("Searching first.").getUnclippedBoundsInRoot())
+
+        chat.history = chat.history + reply("event:102", "Searching first.\n\n$lines")
+        chat.preview = null
+        compose.waitForIdle()
+        assertEquals(before, compose.onNodeWithText("Searching first.").getUnclippedBoundsInRoot())
+    }
+
+    @Test
+    fun `a fold the reader is on keeps its final response whole`() {
+        val chat = ChatState(load = LoadState.Ready)
+        chat.reading = { it == ChatItem.PREVIEW }
+        val earlier = reply("event:2:earlier", "Searching first.")
+        chat.showHistory(messages(1..1) + ChatItem.Fold("fold:2", listOf(earlier)) + reply("event:2", "Found it."))
+
+        val whole = chat.history.single { it.key == "event:2" } as ChatItem.AgentReply
+        assertEquals(listOf("event:1", "event:2"), chat.history.map { it.key })
+        assertEquals("Searching first.\n\nFound it.", whole.copyText)
+    }
+
+    @Test
     fun `a fold that forms keeps the final reply where it was read`() {
         val lines = (1..40).joinToString("\n\n") { "Final line $it" }
         val chat = ChatState(load = LoadState.Ready, history = messages(1..1) + steps)

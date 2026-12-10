@@ -88,6 +88,9 @@ class ChatScroll(
 
     // After the latest button, following heads for the end and not for a response's top.
     private var seekingEnd = false
+
+    // The reader moved away from the end, or was placed there, rather than following stopping at a response.
+    private var readerAway = false
     private var glide: Job? = null
     private var glideTarget: (() -> Float?)? = null
     private var viewport = 0
@@ -101,9 +104,11 @@ class ChatScroll(
                 stopGlide()
                 following = false
                 seekingEnd = false
+                readerAway = true
             } else if (available.y > 1f) {
                 following = false
                 seekingEnd = false
+                readerAway = true
             }
             return Offset.Zero
         }
@@ -123,6 +128,7 @@ class ChatScroll(
             if (remaining <= END_SLACK) {
                 following = true
                 seekingEnd = false
+                readerAway = false
             }
             if (!following || glide != null || list.isScrollInProgress) return@collect
             // The keyboard and the composer over the view change how much shows: stay at the end without motion.
@@ -143,6 +149,7 @@ class ChatScroll(
     suspend fun toLatest(smooth: Boolean) {
         following = true
         seekingEnd = true
+        readerAway = false
         if (smooth) {
             glideTo(::distanceFromEnd)
         } else {
@@ -159,6 +166,7 @@ class ChatScroll(
         stopGlide()
         following = false
         seekingEnd = false
+        readerAway = true
         list.scrollToItem(index, offset)
     }
 
@@ -167,6 +175,7 @@ class ChatScroll(
         stopGlide()
         following = false
         seekingEnd = false
+        readerAway = true
     }
 
     fun stopGlide() {
@@ -182,12 +191,16 @@ class ChatScroll(
         return ReadingPosition(end = false, key = first.key as? String, offset = list.firstVisibleItemScrollOffset)
     }
 
-    /** Whether the reader, scrolled back from the end, has some of the item with [key] in view. */
-    fun inView(key: Any): Boolean {
-        if (following) return false
+    /**
+     * Whether the reader, scrolled back from the end, has some of the item
+     * with [key] in view, or of its first [height] pixels.
+     */
+    fun inView(key: Any, height: Int? = null): Boolean {
+        if (following || !readerAway) return false
         val info = list.layoutInfo
         return info.visibleItemsInfo.any { item ->
-            item.key == key && item.offset + item.size > info.viewportStartOffset + margin && item.offset < info.viewportEndOffset - margin
+            val bottom = item.offset + (height ?: item.size)
+            item.key == key && bottom > info.viewportStartOffset + margin && item.offset < info.viewportEndOffset - margin
         }
     }
 

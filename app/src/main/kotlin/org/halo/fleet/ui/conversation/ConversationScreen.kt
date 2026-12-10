@@ -76,6 +76,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
@@ -97,6 +99,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import androidx.core.net.toUri
+import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -224,15 +227,21 @@ internal fun ChatList(
     // fold closes from the height they took.
     val placed = remember { arrayOfNulls<List<ChatItem>>(1) }
     val closing = remember { mutableStateMapOf<String, Closing>() }
+    // Where the reply in progress has its text after the last tool the model ran, below its top.
+    val previewReplyTop = remember { IntArray(1) }
+    val hadPreview = remember { BooleanArray(1) }
     if (placed[0] !== history) {
         placed[0]?.let { before ->
             if (positioned) {
-                closing += list.closedFolds(history)
-                list.keepPlace(before, history)
+                val replacing = if (hadPreview[0] && !showPreview) replacingReply(before, history) else null
+                val gap = with(density) { MESSAGE_GAP.roundToPx() }
+                closing += list.closedFolds(history, replacing?.earlier?.let { it to previewReplyTop[0] - gap })
+                list.keepPlace(history, replacing?.let { it.index to if (it.earlier != null) previewReplyTop[0] else 0 })
             }
         }
         placed[0] = history
     }
+    hadPreview[0] = showPreview
 
     // The first layout already shows where the reader left off, or the end.
     val restore = remember { chat.restore?.takeUnless { it.end } }
@@ -271,7 +280,7 @@ internal fun ChatList(
     LaunchedEffect(oldest) { scroll.stopGlide() }
     DisposableEffect(scroll) {
         chat.position = { scroll.eventPosition { key -> chat.history.cursorOf(key as? String) } }
-        chat.reading = { key -> scroll.inView(key) }
+        chat.reading = { key -> if (key == ChatItem.PREVIEW) scroll.inView(key, previewReplyTop[0]) else scroll.inView(key) }
         onDispose {
             chat.position = null
             chat.reading = null
@@ -326,7 +335,9 @@ internal fun ChatList(
                 }
                 if (showPreview) {
                     item(key = ChatItem.PREVIEW, contentType = REPLY) {
-                        chat.preview?.let { ChatItemView(it, images, onOpenImage = {}, Modifier.itemMotion(this, move = false, fadeOut = false)) }
+                        chat.preview?.let {
+                            AgentReply(it, Modifier.itemMotion(this, move = false, fadeOut = false)) { top -> previewReplyTop[0] = top }
+                        }
                     }
                 }
                 items(pending, key = { it.key }, contentType = { it.contentType }) { item ->
@@ -373,16 +384,19 @@ private fun List<ChatItem>.indexOfPosition(position: ReadingPosition, open: Set<
     if (key != null) indexOfFirst { it.key == key }.takeIf { it >= 0 }?.let { return it }
     val cursor = position.cursor ?: cursorOf(key) ?: return null
     return indexOfFirst { item ->
-        val last = if (item is ChatItem.Fold && item.key !in open) item.items.last().key else item.key
-        last.startsWith(EVENT_PREFIX) && compareDecimal(last.removePrefix(EVENT_PREFIX), cursor) >= 0
+        val last = eventCursor(if (item is ChatItem.Fold && item.key !in open) item.items.last().key else item.key)
+        last != null && compareDecimal(last, cursor) >= 0
     }.takeIf { it >= 0 }
 }
 
 /** The cursor of the event an item's key names, or of a fold's first event. */
 private fun List<ChatItem>.cursorOf(key: String?): String? {
     val event = (find { it.key == key } as? ChatItem.Fold)?.items?.first()?.key ?: key
-    return event?.takeIf { it.startsWith(EVENT_PREFIX) }?.removePrefix(EVENT_PREFIX)
+    return event?.let(::eventCursor)
 }
+
+/** The cursor in `event:<cursor>` or `event:<cursor>:<part>`. */
+private fun eventCursor(key: String): String? = key.takeIf { it.startsWith(EVENT_PREFIX) }?.removePrefix(EVENT_PREFIX)?.substringBefore(':')
 
 /** The keys of the messages in open folds, each with whether it is its fold's last. */
 private fun List<ChatItem>.foldedItems(open: Set<String>): Map<String, Boolean> = buildMap {
@@ -395,45 +409,66 @@ private fun List<ChatItem>.foldedItems(open: Set<String>): Map<String, Boolean> 
 /**
  * The messages of a fold that were in view as it closed, by key, and the
  * [height] they took, from its line when the reader [closed] it, as they
- * were open beside its rule.
+ * were open beside its rule. The [earlier] text of a final response showed
+ * in the reply in progress, without actions under it.
  */
 @Immutable
-private class Closing(val keys: Set<String>, val height: Int, val closed: Boolean)
+private class Closing(val keys: Set<String>, val height: Int, val closed: Boolean, val earlier: String? = null)
 
-/** The closed folds in [after] whose messages were in view, as a fold that forms or one the reader closes. */
-private fun LazyListState.closedFolds(after: List<ChatItem>): Map<String, Closing> {
+/**
+ * The closed folds in [after] whose messages were in view, as a fold that
+ * forms or one the reader closes. The [earlier] text of the reply that took
+ * the place of the one in progress, by key, showed in it down to the given
+ * pixels, where the reply keeps the fold above it.
+ */
+private fun LazyListState.closedFolds(after: List<ChatItem>, earlier: Pair<String, Int>?): Map<String, Closing> {
     val visible = Snapshot.withoutReadObservation { layoutInfo.visibleItemsInfo }
+    val preview = visible.find { it.key == ChatItem.PREVIEW }
     return buildMap {
         after.forEachIndexed { index, fold ->
             if (fold !is ChatItem.Fold || after.getOrNull(index + 1)?.key == fold.items.first().key) return@forEachIndexed
             val keys = fold.items.mapTo(HashSet()) { it.key }
             val shown = visible.filter { it.key in keys }
-            if (shown.isEmpty()) return@forEachIndexed
+            val fromPreview = earlier?.takeIf { it.first in keys && preview != null && it.second > 0 }
+            val bottom = fromPreview?.let { preview!!.offset + it.second } ?: shown.lastOrNull()?.let { it.offset + it.size }
+            if (bottom == null) return@forEachIndexed
             val line = visible.find { it.key == fold.key }
-            val top = line?.offset ?: shown.first().offset
-            put(fold.key, Closing(shown.mapTo(HashSet()) { it.key as String }, shown.last().let { it.offset + it.size } - top, line != null))
+            val top = line?.offset ?: shown.firstOrNull()?.offset ?: preview!!.offset
+            val closed = shown.mapTo(HashSet()) { it.key as String } + listOfNotNull(fromPreview?.first)
+            put(fold.key, Closing(closed, bottom - top, line != null, fromPreview?.first))
         }
     }
 }
 
+/** The reply that took the place of the one in progress: its [index], and the key of its [earlier] text when it split. */
+private class Replacing(val index: Int, val earlier: String?)
+
+/** The newest reply in [after] when it is new since [before], at the end where the reply in progress was. */
+private fun replacingReply(before: List<ChatItem>, after: List<ChatItem>): Replacing? {
+    val reply = after.lastOrNull() as? ChatItem.AgentReply ?: return null
+    if (before.any { it.key == reply.key }) return null
+    val earlier = "${reply.key}$EARLIER".takeIf { key -> after.any { it is ChatItem.Fold && it.items.any { item -> item.key == key } } }
+    return Replacing(after.lastIndex, earlier)
+}
+
 /**
  * Keeps the reader's place when items in view leave the list, as messages
- * do when they fold. LazyList keeps the first item in view in place while
- * it stays. Otherwise the first item in view that stays, or the reply that
- * took the place of the one in progress, keeps its offset.
+ * do when they fold. A reply that took the place of the one in progress,
+ * at the index [replacing] gives, keeps its text where it was, the given
+ * pixels below the top of the one in progress. Otherwise LazyList keeps the
+ * first item in view in place while it stays, and when it goes, the first
+ * item in view that stays keeps its offset.
  */
-private fun LazyListState.keepPlace(before: List<ChatItem>, after: List<ChatItem>) {
+private fun LazyListState.keepPlace(after: List<ChatItem>, replacing: Pair<Int, Int>?) {
     val visible = Snapshot.withoutReadObservation { layoutInfo.visibleItemsInfo }
+    // The reply's text stays where it showed in the reply in progress, whatever folds above it.
+    val preview = visible.find { it.key == ChatItem.PREVIEW }
+    if (preview != null && replacing != null) return requestScrollToItem(replacing.first, -preview.offset - replacing.second)
     val first = visible.firstOrNull()?.key ?: return
     val indices = after.withIndex().associate { (index, item) -> item.key to index }
-    val old = before.mapTo(HashSet()) { it.key }
-    if (first in indices || (first !in old && first != ChatItem.PREVIEW)) return
-    val reply = after.indexOfLast { it is ChatItem.AgentReply && it.key !in old }
-    for (item in visible) {
-        val index = indices[item.key] ?: reply.takeIf { item.key == ChatItem.PREVIEW && it >= 0 } ?: continue
-        requestScrollToItem(index, -item.offset)
-        return
-    }
+    if (first in indices || first == ChatItem.PREVIEW) return
+    val item = visible.firstOrNull { it.key in indices } ?: return
+    requestScrollToItem(indices.getValue(item.key as String), -item.offset)
 }
 
 /** One message or marker. */
@@ -483,11 +518,31 @@ private fun UserMessage(message: ChatItem.UserMessage, images: BlobImages, onOpe
     }
 }
 
+/** A reply. In progress, it tells [onReplyTop] where its text after the last tool the model ran begins, or 0. */
 @Composable
-private fun AgentReply(reply: ChatItem.AgentReply, modifier: Modifier) {
+private fun AgentReply(reply: ChatItem.AgentReply, modifier: Modifier, onReplyTop: ((Int) -> Unit)? = null) {
     val label = stringResource(if (reply.streaming) R.string.agent_response_in_progress else R.string.agent_response)
     Column(modifier.fillMaxWidth().semantics { contentDescription = label }) {
-        ReplyActions(reply) { MarkdownBlocks(reply.blocks) }
+        val from = reply.replyFrom
+        if (onReplyTop == null || from !in 1 until reply.blocks.size) {
+            if (onReplyTop != null) SideEffect { onReplyTop(0) }
+            ReplyActions(reply) { MarkdownBlocks(reply.blocks) }
+        } else {
+            // The same blocks as one column, measured where the reply's begin.
+            val space = MarkdownRhythm.between(reply.blocks[from - 1], reply.blocks[from], inItem = false)
+            val spacePx = with(LocalDensity.current) { space.roundToPx() }
+            ReplyActions(reply) {
+                Column {
+                    MarkdownBlocks(reply.blocks.subList(0, from))
+                    MarkdownBlocks(
+                        reply.blocks.subList(from, reply.blocks.size),
+                        Modifier
+                            .onPlaced { onReplyTop(it.positionInParent().y.roundToInt() + spacePx) }
+                            .padding(top = with(LocalDensity.current) { space.toDp() }),
+                    )
+                }
+            }
+        }
         // Every reply has a quiet row of actions under it, its first glyph in line with the text, so nothing
         // moves when a newer reply arrives. A reply in progress keeps that room for the finished reply.
         val text = reply.copyText
@@ -577,7 +632,11 @@ private fun FoldItem(
                         fold.items.forEachIndexed { index, item ->
                             if (item.key !in closing.keys) return@forEachIndexed
                             val rule = if (closing.closed) Modifier.foldRule(index == fold.items.lastIndex, MESSAGE_GAP) else Modifier
-                            ChatItemView(item, images, onOpenImage = {}, rule)
+                            if (item.key == closing.earlier && item is ChatItem.AgentReply) {
+                                MarkdownBlocks(item.blocks)
+                            } else {
+                                ChatItemView(item, images, onOpenImage = {}, rule)
+                            }
                         }
                     }
                 }
@@ -757,6 +816,7 @@ private val ChatItem.contentType: String
     }
 
 private const val EVENT_PREFIX = "event:"
+private const val EARLIER = ":earlier"
 private const val USER = "user"
 private const val REPLY = "reply"
 private const val TOOL_IMAGES = "tool-images"

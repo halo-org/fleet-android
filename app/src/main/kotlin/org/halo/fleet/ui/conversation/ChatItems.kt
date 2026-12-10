@@ -18,14 +18,23 @@ import org.halo.fleet.sync.isStalled
  */
 @Immutable
 sealed interface ChatItem {
-    /** Stable across updates: `event:<cursor>`, `message:<id>`, `fold:<cursor>` or [PREVIEW]. */
+    /** Stable across updates: `event:<cursor>`, `event:<cursor>:earlier`, `message:<id>`, `fold:<cursor>` or [PREVIEW]. */
     val key: String
 
     /** The user's message, with its images' blob IDs. */
     data class UserMessage(override val key: String, val text: String, val images: List<String>) : ChatItem
 
-    /** The agent's text as Markdown, with [copyText] once it is finished. */
-    data class AgentReply(override val key: String, val blocks: List<MarkdownBlock>, val copyText: String?) : ChatItem {
+    /**
+     * The agent's text as Markdown, with [copyText] once it is finished. In
+     * a reply in progress, [replyFrom] is where among [blocks] the text
+     * after the last tool the model ran begins, which a final reply keeps.
+     */
+    data class AgentReply(
+        override val key: String,
+        val blocks: List<MarkdownBlock>,
+        val copyText: String?,
+        val replyFrom: Int = 0,
+    ) : ChatItem {
         val streaming: Boolean get() = copyText == null
     }
 
@@ -96,6 +105,7 @@ class RenderedChat(
  */
 class ChatRenderer {
     private var cache = HashMap<String, Pair<Event, ChatItem?>>()
+    private var splits = HashMap<String, Pair<Event, Pair<ChatItem, ChatItem>?>>()
     private var lastEvents: List<Event>? = null
     private var lastPending: List<MessageRecord>? = null
     private var history: List<ChatItem> = emptyList()
@@ -108,14 +118,20 @@ class ChatRenderer {
         if (state.events !== lastEvents) {
             lastEvents = state.events
             val next = HashMap<String, Pair<Event, ChatItem?>>(state.events.size)
+            val nextSplits = HashMap<String, Pair<Event, Pair<ChatItem, ChatItem>?>>()
             history = foldTurns(
                 state.events.map { event ->
                     val cached = cache[event.cursor]?.takeIf { it.first === event }
                     (cached ?: (event to chatItem(event))).also { next[event.cursor] = it }
                 },
                 from = state.loadedFrom,
+                split = { event ->
+                    val cached = splits[event.cursor]?.takeIf { it.first === event }
+                    (cached ?: (event to splitReply(event))).also { nextSplits[event.cursor] = it }.second
+                },
             )
             cache = next
+            splits = nextSplits
         }
         if (state.pendingMessages !== lastPending) {
             lastPending = state.pendingMessages
@@ -215,17 +231,22 @@ fun chatItem(event: Event): ChatItem? {
 /**
  * The chat items of [entries], events with their items, oldest first. A
  * completed turn folds the agent's messages before its final reply, as
- * Fleet Web's `chatItems` does. The user's messages and compaction markers
- * stay outside folds and split them. Events before [from], where the
- * history loaded in pages starts, belong to no known turn.
+ * Fleet Web's `chatItems` does, with the text of the final response that
+ * [split] finds before its reply. The user's messages and compaction
+ * markers stay outside folds and split them. Events before [from], where
+ * the history loaded in pages starts, belong to no known turn.
  */
-fun foldTurns(entries: List<Pair<Event, ChatItem?>>, from: String = "0"): List<ChatItem> {
+fun foldTurns(
+    entries: List<Pair<Event, ChatItem?>>,
+    from: String = "0",
+    split: (Event) -> Pair<ChatItem, ChatItem>? = ::splitReply,
+): List<ChatItem> {
     val items = ArrayList<ChatItem>(entries.size)
     var start = entries.indexOfFirst { compareDecimal(it.first.cursor, from) >= 0 }.takeIf { it >= 0 } ?: entries.size
     entries.subList(0, start).mapNotNullTo(items) { it.second }
     entries.forEachIndexed { index, (event, _) ->
         if (index >= start && event.payload is EventPayload.TurnEnd) {
-            foldTurn(entries.subList(start, index + 1), items)
+            foldTurn(entries.subList(start, index + 1), items, split)
             start = index + 1
         }
     }
@@ -233,13 +254,14 @@ fun foldTurns(entries: List<Pair<Event, ChatItem?>>, from: String = "0"): List<C
     return items
 }
 
-private fun foldTurn(turn: List<Pair<Event, ChatItem?>>, items: MutableList<ChatItem>) {
+private fun foldTurn(turn: List<Pair<Event, ChatItem?>>, items: MutableList<ChatItem>, split: (Event) -> Pair<ChatItem, ChatItem>?) {
     val final = turn.indexOfLast { it.first.payload is EventPayload.ModelResponse }
     val end = turn.last().first.payload as EventPayload.TurnEnd
     if (end.reason != COMPLETED || final < 0 || turn[final].second == null) {
         turn.mapNotNullTo(items) { it.second }
         return
     }
+    val (earlier, reply) = split(turn[final].first) ?: (null to turn[final].second)
     var run = ArrayList<ChatItem>()
     turn.forEachIndexed { index, (event, item) ->
         val stays = event.payload is EventPayload.Input || event.payload is EventPayload.Compaction
@@ -247,19 +269,53 @@ private fun foldTurn(turn: List<Pair<Event, ChatItem?>>, items: MutableList<Chat
             item?.let(run::add)
             return@forEachIndexed
         }
+        if (index == final) earlier?.let(run::add)
         if (index <= final && run.isNotEmpty()) {
             items += ChatItem.Fold("fold:${event.cursor}", run)
             run = ArrayList()
         }
-        item?.let(items::add)
+        (if (index == final) reply else item)?.let(items::add)
     }
+}
+
+/**
+ * Where a reply begins among a response's blocks, whose text [text] gives
+ * and is null for blocks that are not text: at its last run of text, after
+ * the last tool the model ran itself.
+ */
+private fun <T> replyStart(blocks: List<T>, text: (T) -> String?): Int {
+    var start = blocks.indexOfLast { text(it)?.isNotBlank() == true }
+    while (start > 0 && text(blocks[start - 1]) != null) start--
+    return start.coerceAtLeast(0)
+}
+
+/**
+ * The final response [event] as the text it shows before its reply,
+ * keyed `event:<cursor>:earlier`, and its reply, or null when nothing it
+ * shows comes before the reply.
+ */
+fun splitReply(event: Event): Pair<ChatItem, ChatItem>? {
+    val output = (event.payload as? EventPayload.ModelResponse)?.output ?: return null
+    val texts = output.map { (it as? OutputBlock.Text)?.text }
+    val start = replyStart(texts) { it }
+    val earlier = texts.subList(0, start).filterNotNull()
+    val reply = texts.subList(start, texts.size).filterNotNull()
+    val key = "event:${event.cursor}"
+    val earlierItem = agentReply("$key:earlier", earlier, copyText = earlier.joinToString("\n\n")) ?: return null
+    val replyItem = agentReply(key, reply, copyText = reply.joinToString("\n\n")) ?: return null
+    return earlierItem to replyItem
 }
 
 /** A streaming preview's text blocks in order, as a reply in progress, or null while it has no text. */
 fun previewReply(preview: Preview): ChatItem.AgentReply? {
     if (preview.status != Preview.STREAMING) return null
-    val texts = preview.output.sortedBy { it.index }.filter { it.type == TEXT }.map { it.text }
-    return agentReply(ChatItem.PREVIEW, texts, copyText = null)
+    val texts = preview.output.sortedBy { it.index }.map { block -> block.text.takeIf { block.type == TEXT } }
+    val start = replyStart(texts) { it }
+    val earlier = texts.subList(0, start).filterNotNull().filter(String::isNotEmpty).flatMap(::parseMarkdown)
+    val reply = texts.subList(start, texts.size).filterNotNull().filter(String::isNotEmpty).flatMap(::parseMarkdown)
+    val blocks = earlier + reply
+    val from = if (reply.isEmpty()) 0 else earlier.size
+    return if (blocks.isEmpty()) null else ChatItem.AgentReply(ChatItem.PREVIEW, blocks, copyText = null, replyFrom = from)
 }
 
 private fun agentReply(key: String, texts: List<String>, copyText: String?): ChatItem.AgentReply? {

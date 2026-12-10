@@ -107,19 +107,33 @@ class ChatState(
 
     /**
      * Shows [next] as the history. A fold waits to form while the reader,
-     * scrolled back, has one of its messages in view, so nothing they read moves.
+     * scrolled back, has one of its messages in view, so nothing they read
+     * moves, and its final response stays whole.
      */
     internal fun showHistory(next: List<ChatItem>) {
         if (next === rendered) return
         rendered = next
         val reading = reading
-        history = if (reading == null) {
-            next
-        } else {
-            val known = history.mapTo(HashSet()) { it.key }
-            next.flatMap { item ->
-                val waits = item is ChatItem.Fold && item.key !in known && item.items.any { reading(it.key) }
-                if (waits) (item as ChatItem.Fold).items else listOf(item)
+        if (reading == null) {
+            history = next
+            return
+        }
+        val known = history.mapTo(HashSet()) { it.key }
+        // The newest reply's earlier text showed in the reply in progress.
+        val newest = (next.lastOrNull() as? ChatItem.AgentReply)?.key
+        val read = { item: ChatItem ->
+            reading(item.key) || item.key == "$newest$EARLIER" && reading(ChatItem.PREVIEW)
+        }
+        val whole = HashMap<String, ChatItem.AgentReply>()
+        history = next.flatMap { item ->
+            when {
+                item is ChatItem.Fold && item.key !in known && item.items.any(read) -> item.items.filter { earlier ->
+                    val reply = earlier.key.removeSuffix(EARLIER)
+                    if (earlier is ChatItem.AgentReply && reply != earlier.key) whole[reply] = earlier
+                    reply == earlier.key
+                }
+                item is ChatItem.AgentReply && item.key in whole -> listOf(whole.getValue(item.key).joinedWith(item))
+                else -> listOf(item)
             }
         }
     }
@@ -171,7 +185,11 @@ class ChatState(
     /** Reads where the reader is while the chat shows, for switching to Trace. */
     internal var position: (() -> ReadingPosition)? = null
 
-    /** Whether the reader, scrolled back from the end, has the item with a key in view, while the chat shows. */
+    /**
+     * Whether the reader, scrolled back from the end, has the item with a
+     * key in view, while the chat shows. [ChatItem.PREVIEW] stands for the
+     * reply in progress before its last run of text.
+     */
     internal var reading: ((String) -> Boolean)? = null
 }
 
@@ -189,3 +207,12 @@ class ReadingPositions {
         positions.keys.removeAll(agents.toSet())
     }
 }
+
+/** This text before a reply and the [reply], as the one response they are. */
+private fun ChatItem.AgentReply.joinedWith(reply: ChatItem.AgentReply) = ChatItem.AgentReply(
+    reply.key,
+    blocks + reply.blocks,
+    copyText = listOfNotNull(copyText, reply.copyText).joinToString("\n\n"),
+)
+
+private const val EARLIER = ":earlier"
