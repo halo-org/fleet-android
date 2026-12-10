@@ -26,7 +26,7 @@ import kotlin.time.Duration.Companion.seconds
 class UnifiedPush(
     private val context: Context,
     private val keys: PushKeyStore,
-    private val onMessage: (ByteArray?) -> Unit,
+    private val onMessage: suspend (ByteArray?) -> Unit,
     private val onChanged: (PushSubscription?) -> Unit,
 ) : PushTransport {
 
@@ -61,7 +61,7 @@ class UnifiedPush(
     override suspend fun unregister() = withContext(Dispatchers.IO) { end() }
 
     /** Handles a broadcast from the distributor, off the main thread. */
-    fun receive(intent: Intent) {
+    suspend fun receive(intent: Intent) {
         val token = intent.getStringExtra(EXTRA_TOKEN) ?: return
         val saved = registration()?.takeIf { it.token == token } ?: return
         when (intent.action) {

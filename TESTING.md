@@ -247,6 +247,10 @@ These need a Fleet with halo-org/fleet#84, which counts the agents each call cre
 - [ ] With a distributor, turn notifications on, send a message and put Fleet in the background until the agent finishes. → A notification arrives with the agent's title and reply.
 - [ ] Tap a notification with Fleet closed, and again with it open on another screen. → Each opens the agent, and back returns to the list.
 - [ ] Turn notifications off and let an agent finish in the background. → No notification arrives.
+- [ ] On the lock screen, tap **Reply** on an agent's notification. → The phone asks to unlock first. Write a reply and send. → The notification closes, and opening the agent shows the reply, after the turn if the agent was working.
+- [ ] Turn on airplane mode and reply from a notification. → Within ten seconds it says it couldn't confirm the reply, with the text kept and **Retry**. Turn airplane mode off and tap **Retry**. → The reply arrives once.
+- [ ] Reply from a notification, and before it is sent let the agent finish again. → The newer notification stays.
+- [ ] With notifications showing, sign out. → They close.
 - [ ] Delete Fleet's VAPID key (the `notifications` directory beside `fleet.db`), restart Fleet, and reopen the app after an hour or more. → Notifications still arrive.
 
 ## Provider sign-in (OAuth)

@@ -21,6 +21,11 @@
     <string name="notifications_find_app">Get a UnifiedPush app</string>
     <string name="notification_channel">Finished agents</string>
     <string name="notification_channel_description">When an agent finishes its turn</string>
+    <string name="reply">Reply</string>
+    <string name="reply_hint">Reply to agent</string>
+    <string name="reply_not_sent">Reply not sent. %1$s</string>
+    <string name="reply_unconfirmed">Couldn’t confirm your reply. %1$s</string>
+    <string name="reply_not_sent_with_text">%1$s\n\nYour reply: %2$s</string>
 
     <string name="keyboard_shortcuts">Keyboard shortcuts</string>
     <string name="settings_shortcuts_hint">For a hardware keyboard</string>

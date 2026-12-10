@@ -1003,6 +1003,7 @@ Usage follows fleet-web pull request #58 as merged at fd99a8d, which adds the pa
 - [x] Delivery is at least once, so a repeat after a server restart is replaced by tag rather than doubled (tested)
 - [x] Interrupted turns do not notify, and turns that complete with queued messages do not either (server behavior) — Android: nothing to do in the app
 - [x] Sign-out removes this device from Fleet. Other devices keep their subscriptions (tested)
+- [x] **Reply** in an agent's notification — Android: not in Fleet Web. The phone must be unlocked first. The reply is queued, as a message sent while the agent may have started another turn, under a message ID and idempotency key made once. A reply goes only to the server signed in to when the notification came, and signing out closes every notification. Sent, the notification closes unless a newer one replaced it. Rejected with a 4xx other than 409, it says why and keeps the text. Otherwise, or without an answer within 8 s, since Android stops the receiver at 10 s, it says it could not confirm the reply and offers **Retry**, which repeats the same request (tested) (device: reply from the lock screen, then with airplane mode on and retry)
 
 ## Settings
 

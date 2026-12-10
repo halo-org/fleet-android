@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
@@ -21,6 +22,7 @@ import org.halo.fleet.api.AppForeground
 import org.halo.fleet.api.DefaultNetwork
 import org.halo.fleet.api.FleetApi
 import org.halo.fleet.notifications.AgentNotifications
+import org.halo.fleet.notifications.AgentReplies
 import org.halo.fleet.notifications.DeviceNotifications
 import org.halo.fleet.notifications.PushKeyStore
 import org.halo.fleet.notifications.UnifiedPush
@@ -64,10 +66,13 @@ class AppContainer(private val application: Application) {
     /** Shows Fleet's notifications. */
     val notifications = AgentNotifications(application)
 
+    /** Sends replies written in notifications. */
+    val replies = AgentReplies(sessions, api, notifications)
+
     val unifiedPush: UnifiedPush = UnifiedPush(
         application,
         PushKeyStore(application),
-        onMessage = notifications::receive,
+        onMessage = { message -> notifications.receive(message, server = signedInServer()) },
         onChanged = { subscription ->
             scope.launch(Dispatchers.Main) { device.subscriptionChanged(currentSession(), subscription) }
         },
@@ -118,6 +123,8 @@ class AppContainer(private val application: Application) {
                     signedIn?.close()
                     signedIn = null
                 }
+                // Another server's agents may come next.
+                if (state is SessionState.SignedOut) notifications.dismissAll()
             }
         }
     }
@@ -170,6 +177,10 @@ class AppContainer(private val application: Application) {
     }
 
     private fun currentSession(): Session? = (sessions.state.value as? SessionState.SignedIn)?.session
+
+    /** The address of the server signed in to, once the stored session is read. */
+    private suspend fun signedInServer(): String? =
+        (sessions.state.first { it != SessionState.Loading } as? SessionState.SignedIn)?.session?.server?.toString()
 
     private companion object {
         val SIGN_OUT_TIMEOUT = 10.seconds
