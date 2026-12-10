@@ -6,7 +6,7 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** How one agent's subagents divide into Live and Ended, page by page and as updates arrive. */
+/** How one agent's subagents divide into live and ended, page by page and as updates arrive. */
 class SubagentListTest {
 
     private fun child(
@@ -30,7 +30,7 @@ class SubagentListTest {
     private val SubagentList.endedIds get() = ended.map { it.id }
 
     @Test
-    fun `Live lists working subagents newest first, then idle ones, and Ended the most recently ended first`() {
+    fun `live lists working subagents newest first, then idle ones, and ended the most recently ended first`() {
         val list = SubagentList("1")
         list.page(ChildState.Working, listOf(child("4", ChildState.Working, 40), child("2", ChildState.Working, 20)), nextPage = null)
         list.page(ChildState.Idle, listOf(child("5", ChildState.Idle, 50), child("3", ChildState.Idle, 30)), nextPage = null)
@@ -54,7 +54,7 @@ class SubagentListTest {
     }
 
     @Test
-    fun `a view shows only as far as its pages have been read`() {
+    fun `a state shows only as far as its pages have been read`() {
         val list = SubagentList("1")
         assertEquals(emptyList<String>(), list.liveIds)
 
@@ -136,6 +136,7 @@ class SubagentListTest {
     fun `a view's rows are built again only when they change`() {
         val list = SubagentList("1")
         list.page(ChildState.Working, listOf(child("2", ChildState.Working, 20)), nextPage = null)
+        list.page(ChildState.Idle, emptyList(), nextPage = null)
         list.page(ChildState.Ended, listOf(child("3", ChildState.Ended, 30)), nextPage = null)
         val live = list.live
         val ended = list.ended
@@ -146,6 +147,34 @@ class SubagentListTest {
         assertEquals(listOf("4", "3"), list.endedIds)
         assertSame(list.ended, list.ended)
         assertTrue(ended !== list.ended)
+    }
+
+    @Test
+    fun `a page of one state leaves the other's rows as they were`() {
+        val list = SubagentList("1")
+        list.page(ChildState.Working, listOf(child("9", ChildState.Working, 90)), nextPage = null)
+        list.page(ChildState.Idle, listOf(child("5", ChildState.Idle, 50)), nextPage = null)
+        list.page(ChildState.Ended, listOf(child("7", ChildState.Ended, 70)), nextPage = "ended:70:7")
+        val live = list.live
+
+        list.page(ChildState.Ended, listOf(child("6", ChildState.Ended, 60)), nextPage = null)
+
+        assertSame(live, list.live)
+        assertEquals(listOf("7", "6"), list.endedIds)
+    }
+
+    @Test
+    fun `a page that moves a row from another state builds that state's rows again`() {
+        val list = SubagentList("1")
+        list.page(ChildState.Working, listOf(child("9", ChildState.Working, 90)), nextPage = null)
+        list.page(ChildState.Idle, emptyList(), nextPage = null)
+        list.page(ChildState.Ended, listOf(child("7", ChildState.Ended, 70)), nextPage = "ended:70:7")
+        list.live
+
+        list.page(ChildState.Ended, listOf(child("9", ChildState.Ended, 65, version = "11")), nextPage = null)
+
+        assertEquals(emptyList<String>(), list.liveIds)
+        assertEquals(listOf("7", "9"), list.endedIds)
     }
 
     @Test
@@ -206,5 +235,18 @@ class SubagentListTest {
         list.page(ChildState.Working, listOf(child("3", ChildState.Working, 30)), nextPage = null)
         assertEquals(listOf("9", "3", "5"), list.liveIds)
         assertFalse(other.reaches(list, ChildState.Working))
+    }
+
+    @Test
+    fun `ended subagents show only once every live page is read`() {
+        val list = SubagentList("1")
+        list.page(ChildState.Working, emptyList(), nextPage = null)
+        list.page(ChildState.Idle, listOf(child("5", ChildState.Idle, 50)), nextPage = "idle:50:5")
+        list.page(ChildState.Ended, listOf(child("7", ChildState.Ended, 70)), nextPage = null)
+        assertEquals(emptyList<String>(), list.endedIds)
+
+        list.page(ChildState.Idle, listOf(child("4", ChildState.Idle, 40)), nextPage = null)
+        assertEquals(listOf("5", "4"), list.liveIds)
+        assertEquals(listOf("7"), list.endedIds)
     }
 }

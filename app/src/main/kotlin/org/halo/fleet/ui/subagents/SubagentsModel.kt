@@ -41,14 +41,14 @@ import java.net.URLEncoder
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
-/** The two views of the Subagents screen. */
-enum class SubagentView { Live, Ended }
-
-/** What one view shows. */
+/** What the Subagents screen shows: the live subagents, and the ended ones after them. */
 @Immutable
 data class SubagentRows(
-    val rows: List<ChildSummary> = emptyList(),
-    /** The view's first read has finished. */
+    /** Working subagents and then idle ones, newest first. */
+    val live: List<ChildSummary> = emptyList(),
+    /** Ended subagents, most recently ended first. */
+    val ended: List<ChildSummary> = emptyList(),
+    /** The first read has finished. */
     val loaded: Boolean = false,
     val loading: Boolean = false,
     /** The first read has taken long enough to say so. */
@@ -57,17 +57,20 @@ data class SubagentRows(
     val failed: Boolean = false,
     /** Another page follows. */
     val more: Boolean = false,
-    /** How many of the view's reads have ended, however they ended, so that a view still empty after one can read on. */
+    /** How many reads have ended, however they ended, so that a list still empty after one can read on. */
     val reads: Int = 0,
-)
+) {
+    val empty: Boolean get() = live.isEmpty() && ended.isEmpty()
+}
 
 /** How many pages of each state were read, kept across process death to read them again. */
 typealias PagesRead = IntArray
 
 /**
  * One agent's subagents for its Subagents screen, as [SubagentList] keeps
- * them: Live reads working subagents and then idle ones, and Ended reads
- * only once it is first shown, each 100 at a time, newest first, on demand.
+ * them: working subagents, then idle ones, then ended ones, each 100 at a
+ * time, newest first, on demand. The first page of each state follows the
+ * last page of the one before at once.
  * With a [call], it reads and keeps only the subagents that tool call created.
  *
  * It follows the parent's subagents, or the call's, with a collection
@@ -84,7 +87,7 @@ typealias PagesRead = IntArray
  * are read again, as far down each state as before, into a new list, which
  * replaces the old one once ready, and the stream starts again after them.
  * Until then, nothing more is read into the old one. Fleet would refuse
- * again a revision it refused straight after reading, so the views fail
+ * again a revision it refused straight after reading, so the list fails
  * and **Retry** reads again. An update that cannot be read is not passed
  * over: the stream resumes before it after [retryDelay].
  * [restore] reads as many pages as were read before the process died.
@@ -139,17 +142,14 @@ class SubagentsModel(
     /** The status of the stream while it runs, for the connection status of the screen showing it. */
     var streamStatus by mutableStateOf<SubscriptionStatus?>(null)
         private set
-    private val loading = HashMap<SubagentView, Job>()
-    private val slow = HashSet<SubagentView>()
-    private val failed = HashSet<SubagentView>()
-    private var shown = HashSet<SubagentView>()
-    private val readsEnded = IntArray(SubagentView.entries.size)
+    private var loading: Job? = null
+    private var slow = false
+    private var failed = false
+    private var shown = false
+    private var readsEnded = 0
     private var refreshing: Job? = null
 
-    var live by mutableStateOf(SubagentRows())
-        private set
-
-    var ended by mutableStateOf(SubagentRows())
+    var rows by mutableStateOf(SubagentRows())
         private set
 
     init {
@@ -238,11 +238,11 @@ class SubagentsModel(
         streamStatus = null
     }
 
-    /** Stops at a refusal of what was just read, which the views show as a failure until **Retry**. */
+    /** Stops at a refusal of what was just read, which the list shows as a failure until **Retry**. */
     private fun refuse() {
         stopFollowing()
         refused = true
-        failed += shown
+        failed = true
         publish()
     }
 
@@ -284,20 +284,15 @@ class SubagentsModel(
         }
     }
 
-    /** Says that [view] is showing. Showing it for the first time reads its first page. */
-    fun show(view: SubagentView) {
-        if (!shown.add(view) || started(view)) return
-        // A refused stream waits for Retry in every view.
-        if (refused) {
-            failed += view
-            publish()
-        } else {
-            load(view)
-        }
+    /** Says that the list is showing. Showing it for the first time reads its first page. */
+    fun show() {
+        if (shown) return
+        shown = true
+        if (!started()) load()
     }
 
-    /** Reads the next page of [view], or retries its last read. */
-    fun load(view: SubagentView) {
+    /** Reads the next page, or retries the last read. */
+    fun load() {
         if (refreshing?.isActive == true) return
         // A replacement that failed is read again first, so that nothing is read into the list it replaces,
         // and so is a list whose stream Fleet refused.
@@ -305,41 +300,43 @@ class SubagentsModel(
             refresh()
             return
         }
-        if (loading[view]?.isActive == true || (started(view) && !more(view))) return
+        if (loading?.isActive == true || (started() && !more())) return
         val reading = list
-        failed -= view
-        loading[view] = viewModelScope.launch {
+        failed = false
+        loading = viewModelScope.launch {
             val slowly = launch {
                 delay(slowAfter)
-                slow += view
+                slow = true
                 publish()
             }
             try {
-                when (view) {
-                    SubagentView.Live -> readLive(reading)
-                    SubagentView.Ended -> readPage(reading, ChildState.Ended)
-                }
+                readNext(reading)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                if (reading === list) failed += view
+                if (reading === list) failed = true
             } finally {
                 slowly.cancel()
-                slow -= view
-                if (loading[view] === coroutineContext.job) loading.remove(view)
-                readsEnded[view.ordinal]++
+                slow = false
+                if (loading === coroutineContext.job) loading = null
+                readsEnded++
                 publish()
             }
         }
         publish()
     }
 
-    /** Working pages until they run out, then idle ones. The first idle page follows the last working one at once. */
-    private suspend fun readLive(into: SubagentList) {
-        val readWorking = !into.exhausted(ChildState.Working)
-        if (readWorking) readPage(into, ChildState.Working)
-        if (into.exhausted(ChildState.Working) && !into.exhausted(ChildState.Idle) && (!readWorking || !into.started(ChildState.Idle))) {
-            readPage(into, ChildState.Idle)
+    /**
+     * The next page of the first state with more to read, working, idle
+     * and then ended. When it is that state's last, the first page of the
+     * next follows at once.
+     */
+    private suspend fun readNext(into: SubagentList) {
+        var state = ChildState.entries.firstOrNull { !into.exhausted(it) } ?: return
+        while (true) {
+            readPage(into, state)
+            if (!into.exhausted(state)) return
+            state = ChildState.entries.getOrNull(state.ordinal + 1)?.takeIf { !into.started(it) } ?: return
         }
     }
 
@@ -364,15 +361,15 @@ class SubagentsModel(
      * process death as many pages as were read.
      */
     private fun refresh(slowly: Boolean = false) {
-        for (job in loading.values) job.cancel()
-        loading.clear()
+        loading?.cancel()
+        loading = null
         stopFollowing()
         coveredFrom = null
         refused = false
         val next = SubagentList(parent, call)
         val reach = Reach(like = if (restoring == null) list else null, pages = restoring)
         fresh = next
-        failed.clear()
+        failed = false
         catchUp(next, reach, slowly) { lowest ->
             list = next
             fresh = null
@@ -385,15 +382,15 @@ class SubagentsModel(
 
     /** Reads as many pages as before, showing them together once read, so that the list opens where it was. */
     private fun restore(pages: PagesRead) {
-        shown += SubagentView.entries.filter { started(it, pages) }
+        shown = true
         restoring = pages
         refresh(slowly = true)
     }
 
     /**
-     * Reads into [into] as far as [reach] while the views wait, then calls
-     * [done] with the lowest revision read, and reads the first page of any
-     * view that showed meanwhile.
+     * Reads into [into] as far as [reach] while the list waits, then calls
+     * [done] with the lowest revision read, and reads the first page if
+     * that reached none.
      */
     private fun catchUp(into: SubagentList, reach: Reach, slowly: Boolean = false, done: (lowest: String?) -> Unit) {
         refreshing?.cancel()
@@ -401,7 +398,7 @@ class SubagentsModel(
             val waiting = if (slowly) {
                 launch {
                     delay(slowAfter)
-                    slow += shown
+                    slow = true
                     publish()
                 }
             } else {
@@ -414,27 +411,27 @@ class SubagentsModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                failed += shown
+                failed = true
             } finally {
                 waiting?.cancel()
-                slow.clear()
-                for (view in SubagentView.entries) readsEnded[view.ordinal]++
+                slow = false
+                readsEnded++
             }
             refreshing = null
-            if (read) for (view in shown) if (!started(view)) load(view)
+            if (read && !started()) load()
             publish()
         }
         publish()
     }
 
     /**
-     * Reads each state as far as [reach], and idle pages only once the
-     * working ones run out, as Live does. Returns the lowest revision read.
+     * Reads each state as far as [reach], each only once the one before
+     * has run out, as [load] does. Returns the lowest revision read.
      */
     private suspend fun readPages(into: SubagentList, reach: Reach): String? {
         var lowest: String? = null
         for (state in ChildState.entries) {
-            if (state == ChildState.Idle && !into.exhausted(ChildState.Working)) continue
+            if (state.ordinal > 0 && !into.exhausted(ChildState.entries[state.ordinal - 1])) break
             while (!into.exhausted(state) && !reach.reached(into, state)) {
                 val read = readPage(into, state)
                 lowest = lowest?.takeIf { compareDecimal(it, read) <= 0 } ?: read
@@ -445,49 +442,38 @@ class SubagentsModel(
 
     /**
      * How far a list read again must reach in each state: as far down as
-     * [like], or after process death, as many [pages] as were read.
+     * [like], or after process death, as many [pages] as were read. A state
+     * with pages of a later state after it is read to its end, however many
+     * pages that now takes, so that the later state's pages are reached.
      */
     private class Reach(private val like: SubagentList?, private val pages: PagesRead?) {
         fun reached(into: SubagentList, state: ChildState): Boolean {
-            // Live reads the first idle page as soon as the working ones run out.
-            if (state == ChildState.Idle && started(ChildState.Working) && !into.started(ChildState.Idle)) return false
-            return like?.let { into.reaches(it, state) } ?: (into.pages(state) >= pages!![state.ordinal])
+            // The first page of a state follows as soon as the one before runs out.
+            if (state != ChildState.Working && started(ChildState.Working) && !into.started(state)) return false
+            if (like != null) return into.reaches(like, state)
+            val pages = pages!!
+            if (ChildState.entries.any { it > state && pages[it.ordinal] > 0 }) return false
+            return into.pages(state) >= pages[state.ordinal]
         }
 
         private fun started(state: ChildState): Boolean = like?.started(state) ?: (pages!![state.ordinal] > 0)
     }
 
-    private fun started(view: SubagentView, pages: PagesRead): Boolean = when (view) {
-        SubagentView.Live -> pages[ChildState.Working.ordinal] > 0
-        SubagentView.Ended -> pages[ChildState.Ended.ordinal] > 0
-    }
+    private fun started(): Boolean = list.started(ChildState.Working)
 
-    private fun started(view: SubagentView): Boolean = when (view) {
-        SubagentView.Live -> list.started(ChildState.Working)
-        SubagentView.Ended -> list.started(ChildState.Ended)
-    }
-
-    private fun more(view: SubagentView): Boolean = when (view) {
-        SubagentView.Live -> !list.exhausted(ChildState.Working) || !list.exhausted(ChildState.Idle)
-        SubagentView.Ended -> !list.exhausted(ChildState.Ended)
-    }
+    private fun more(): Boolean = ChildState.entries.any { !list.exhausted(it) }
 
     private fun publish() {
-        val busy = refreshing?.isActive == true
-        live = rows(SubagentView.Live, list.live, busy)
-        ended = rows(SubagentView.Ended, list.ended, busy)
-    }
-
-    private fun rows(view: SubagentView, rows: List<ChildSummary>, refreshing: Boolean): SubagentRows {
-        val loading = refreshing || loading[view]?.isActive == true
-        return SubagentRows(
-            rows = rows,
-            loaded = started(view),
+        val loading = refreshing?.isActive == true || loading?.isActive == true
+        rows = SubagentRows(
+            live = list.live,
+            ended = list.ended,
+            loaded = started(),
             loading = loading,
-            slow = view in slow,
-            failed = view in failed && !loading,
-            more = started(view) && more(view),
-            reads = readsEnded[view.ordinal],
+            slow = slow,
+            failed = failed && !loading,
+            more = started() && more(),
+            reads = readsEnded,
         )
     }
 

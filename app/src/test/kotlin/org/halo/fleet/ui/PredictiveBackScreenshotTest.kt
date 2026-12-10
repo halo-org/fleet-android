@@ -41,7 +41,6 @@ import org.halo.fleet.ui.trace.TraceState
 import org.halo.fleet.ui.subagents.CallScope
 import org.halo.fleet.ui.subagents.SampleSubagents
 import org.halo.fleet.ui.subagents.SubagentRows
-import org.halo.fleet.ui.subagents.SubagentView
 import org.halo.fleet.ui.subagents.SubagentsContent
 import org.halo.fleet.ui.trace.WithTraceDetails
 import org.junit.Before
@@ -174,13 +173,10 @@ class PredictiveBackScreenshotTest {
             },
             subagentsScreen = { destination, chrome ->
                 SubagentsContent(
-                    view = SubagentView.Live,
-                    live = SubagentRows(SampleSubagents.working.take(1), loaded = true),
-                    ended = SubagentRows(),
+                    rows = SubagentRows(SampleSubagents.working.take(1), loaded = true),
                     roleTitles = SampleAgents.roleTitles,
                     parentTitle = "Summarize customer feedback",
                     chrome = chrome,
-                    onChooseView = {},
                     onLoad = {},
                     scope = destination.call?.let { CallScope(it, "delegate", "Check auth") },
                 )

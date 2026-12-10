@@ -268,10 +268,8 @@
     <string name="subagents_of_call">Subagents of %1$s created by %2$s</string>
     <string name="subagents_created_by">Created by %1$s</string>
     <string name="subagents_show_all">Show all subagents</string>
-    <string name="subagents_live">Live</string>
     <string name="subagents_ended">Ended</string>
-    <string name="subagents_none_live">No live subagents</string>
-    <string name="subagents_none_ended">No ended subagents</string>
+    <string name="subagents_none">No subagents</string>
     <string name="subagents_failed">Could not load subagents.</string>
     <string name="back_to_agent">Back to %1$s</string>
     <string name="trace_no_arguments">No arguments</string>

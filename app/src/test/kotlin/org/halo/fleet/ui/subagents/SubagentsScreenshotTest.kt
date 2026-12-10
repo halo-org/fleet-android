@@ -45,16 +45,15 @@ class SubagentsScreenshotTest(private val appearance: Appearance) {
         Settings.Global.putFloat(RuntimeEnvironment.getApplication().contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
     }
 
-    /** Working subagents first, then idle ones, with stalls, a wait, an interrupt and stalls below. */
+    /** Working subagents, then idle ones, with stalls, a wait, an interrupt and stalls below, then the ended ones. */
     @Test
-    fun live() = capture("subagents_live", SubagentView.Live, live = SampleSubagents.live)
+    fun list() = capture("subagents_list", SampleSubagents.rows)
 
-    /** The subagents of one call, named under the tabs as its Trace row names it, long enough to end in an ellipsis. */
+    /** The subagents of one call, named under the top bar as its Trace row names it, long enough to end in an ellipsis. */
     @Test
     fun call() = capture(
         "subagents_call",
-        SubagentView.Live,
-        live = SampleSubagents.live,
+        SampleSubagents.rows,
         scope = CallScope("call_review", "linear · delegate_async", "Review each module under src/ for session handling, rate limits and SQL injection"),
     )
 
@@ -62,26 +61,22 @@ class SubagentsScreenshotTest(private val appearance: Appearance) {
     @Test
     fun callUnknown() = capture(
         "subagents_call_unknown",
-        SubagentView.Live,
-        live = SampleSubagents.live,
+        SampleSubagents.rows,
         scope = CallScope("call_review"),
         only = setOf(Appearance.PhoneLight),
     )
 
+    /** Nothing live, so the list starts with the ended heading. */
     @Test
-    fun ended() = capture("subagents_ended", SubagentView.Ended, ended = SampleSubagents.endedRows, only = LIGHT_AND_DARK)
+    fun ended() = capture("subagents_ended", SubagentRows(ended = SampleSubagents.ended, loaded = true))
 
     @Test
-    fun empty() = capture("subagents_empty", SubagentView.Live, live = SubagentRows(loaded = true), only = LIGHT_AND_DARK)
-
-    @Test
-    fun emptyEnded() = capture("subagents_empty_ended", SubagentView.Ended, ended = SubagentRows(loaded = true), only = setOf(Appearance.PhoneLight))
+    fun empty() = capture("subagents_empty", SubagentRows(loaded = true), only = LIGHT_AND_DARK)
 
     @Test
     fun loading() = capture(
         "subagents_loading",
-        SubagentView.Live,
-        live = SubagentRows(loading = true, slow = true),
+        SubagentRows(loading = true, slow = true),
         only = setOf(Appearance.PhoneLight),
         // The loading indicator never rests.
         tolerance = 0.001f,
@@ -89,22 +84,19 @@ class SubagentsScreenshotTest(private val appearance: Appearance) {
 
     /** A first read that failed. */
     @Test
-    fun failed() = capture("subagents_failed", SubagentView.Live, live = SubagentRows(failed = true), only = LIGHT_AND_DARK)
+    fun failed() = capture("subagents_failed", SubagentRows(failed = true), only = LIGHT_AND_DARK)
 
     /** A later page that failed, below what loaded. */
     @Test
     fun failedMore() = capture(
         "subagents_failed_more",
-        SubagentView.Ended,
-        ended = SubagentRows(SampleSubagents.ended, loaded = true, more = true, failed = true),
+        SubagentRows(SampleSubagents.idle, SampleSubagents.ended, loaded = true, more = true, failed = true),
         only = LIGHT_AND_DARK,
     )
 
     private fun capture(
         screen: String,
-        view: SubagentView,
-        live: SubagentRows = SubagentRows(),
-        ended: SubagentRows = SubagentRows(),
+        rows: SubagentRows,
         parentTitle: String = "Summarize customer feedback",
         scope: CallScope? = null,
         only: Set<Appearance> = Appearance.entries.toSet(),
@@ -139,13 +131,10 @@ class SubagentsScreenshotTest(private val appearance: Appearance) {
                         agentScreen = { _, _ -> },
                         subagentsScreen = { _, chrome ->
                             SubagentsContent(
-                                view = view,
-                                live = live,
-                                ended = ended,
+                                rows = rows,
                                 roleTitles = SampleAgents.roleTitles,
                                 parentTitle = parentTitle,
                                 chrome = chrome,
-                                onChooseView = {},
                                 onLoad = {},
                                 scope = scope,
                             )

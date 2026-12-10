@@ -1,7 +1,5 @@
 package org.halo.fleet.ui.subagents
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.EnterExitState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -26,8 +25,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.InputChipDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryTabRow
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -91,7 +88,7 @@ import org.halo.fleet.ui.agents.WRAPPED_TITLE_SCALE
 import org.halo.fleet.ui.agents.relativeTimeText
 import org.halo.fleet.ui.conversation.ReadingWidth
 import org.halo.fleet.ui.itemMotion
-import org.halo.fleet.ui.rememberTransitions
+import org.halo.fleet.ui.roles.SectionHeading
 import org.halo.fleet.ui.trace.AgentDot
 import org.halo.fleet.ui.trace.agentDot
 import org.halo.fleet.ui.trace.callName
@@ -101,9 +98,9 @@ import org.halo.fleet.ui.trace.subagentStatus
 
 /**
  * The subagents of agent [parent], or only those its tool [call] created,
- * over the agent in its pane. Its pages, view and places last as long as
- * the screen's place in the back stack, kept current while it shows, and
- * through process death the view, places and how many pages were read. A
+ * over the agent in its pane. Its pages and place last as long as the
+ * screen's place in the back stack, kept current while it shows, and
+ * through process death the place and how many pages were read. A
  * call is named as Trace last showed it, or by its ID when this session
  * has not shown it.
  */
@@ -142,7 +139,7 @@ fun SubagentsScreen(
         )
     }
     LaunchedEffect(model) {
-        snapshotFlow { model.live to model.ended }.collect { pages = model.pagesRead() }
+        snapshotFlow { model.rows }.collect { pages = model.pagesRead() }
     }
     // It follows its subagents only while it shows, and its stream then counts for the connection status, as an open
     // conversation's does.
@@ -159,8 +156,7 @@ fun SubagentsScreen(
             }
         }
     }
-    var view by rememberSaveable { mutableStateOf(SubagentView.Live) }
-    LaunchedEffect(model, view) { model.show(view) }
+    LaunchedEffect(model) { model.show() }
     val summary = agents[parent]
     // The collection starts again without a settled or nested agent after a reconnect, so its newest name is kept.
     LaunchedEffect(summary) { summary?.let(signedIn.knownAgents::remember) }
@@ -187,13 +183,10 @@ fun SubagentsScreen(
         }
     }
     SubagentsContent(
-        view = view,
-        live = model.live,
-        ended = model.ended,
+        rows = model.rows,
         roleTitles = roleTitles,
         parentTitle = parentTitle,
         chrome = chrome,
-        onChooseView = { view = it },
         onLoad = model::load,
         onOpening = signedIn.agents::merge,
         scope = scope,
@@ -211,41 +204,36 @@ private val CallScopeSaver = listSaver<CallScope, String?>(
 )
 
 /**
- * The Subagents screen: **Live** and **Ended** as tabs under the top bar,
- * each a list of subagents newest first with **Load more** at its end.
- * Each view keeps its own scroll position, and a view at its top stays
- * there as new subagents arrive, while one scrolled down keeps its rows
- * where they are. The way back and the pane title name the agent whose
- * subagents these are.
+ * The Subagents screen: one list, the live subagents and then, under
+ * “Ended”, the ended ones, each newest first, with **Load more** at its
+ * end. A list at its top stays there as new subagents arrive, while one
+ * scrolled down keeps its rows where they are. The way back and the pane
+ * title name the agent whose subagents these are.
  *
- * Scoped to a tool call, a chip under the tabs names the call as its Trace
- * row does, and removing it shows all of the agent's subagents instead.
+ * Scoped to a tool call, a chip under the top bar names the call as its
+ * Trace row does, and removing it shows all of the agent's subagents
+ * instead.
  */
 @Composable
 fun SubagentsContent(
-    view: SubagentView,
-    live: SubagentRows,
-    ended: SubagentRows,
+    rows: SubagentRows,
     roleTitles: Map<String, String>,
     parentTitle: String,
     chrome: DetailChrome,
-    onChooseView: (SubagentView) -> Unit,
-    onLoad: (SubagentView) -> Unit,
+    onLoad: () -> Unit,
     /** Hears of a subagent as it opens, whose summary its screen can show at once. */
     onOpening: (ChildSummary) -> Unit = {},
     scope: CallScope? = null,
     onShowAll: () -> Unit = {},
 ) {
-    val liveList = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
-    val endedList = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+    val place = rememberSaveable(saver = ScrollPlace.Saver) { ScrollPlace(LazyListState(), restoredKey = null) }
     // The subagent opened last, whose row takes keyboard focus on coming back.
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
-    // A view with nothing to show but more to read reads on by itself: once as it empties, and again after each read that
+    // A list with nothing to show but more to read reads on by itself: once as it empties, and again after each read that
     // leaves it empty, however quickly that read ends. A failure waits for Retry.
-    val showing = if (view == SubagentView.Live) live else ended
-    val emptied = showing.rows.isEmpty() && showing.more && !showing.loading && !showing.failed
+    val emptied = rows.empty && rows.more && !rows.loading && !rows.failed
     val load by rememberUpdatedState(onLoad)
-    LaunchedEffect(view, emptied, showing.reads) { if (emptied) load(view) }
+    LaunchedEffect(emptied, rows.reads) { if (emptied) load() }
     val callName = scope?.let { callLabel(it) }
     DetailScreen(
         title = stringResource(R.string.subagents),
@@ -267,32 +255,19 @@ fun SubagentsContent(
         },
     ) {
         Column(Modifier.fillMaxSize()) {
-            ViewTabs(view, onChooseView)
             if (callName != null) ScopeChip(callName, onShowAll)
-            val transitions = rememberTransitions()
-            // The two views are one list, so only the rows crossfade.
-            AnimatedContent(
-                targetState = view,
-                transitionSpec = { transitions.crossfade() },
-                label = "subagents",
-            ) { shown ->
-                val rows = if (shown == SubagentView.Live) live else ended
-                // Focus returns to the subagent left on coming back to the screen, not on choosing the other view.
-                val returning = remember { transition.currentState == EnterExitState.Visible }
-                SubagentList(
-                    view = shown,
-                    rows = rows,
-                    listState = if (shown == SubagentView.Live) liveList else endedList,
-                    roleTitles = roleTitles,
-                    returnTo = opened.takeIf { returning },
-                    onOpen = { agent ->
-                        opened = agent.id
-                        onOpening(agent)
-                        chrome.onOpenSubagent(agent.id)
-                    },
-                    onLoad = { onLoad(shown) },
-                )
-            }
+            SubagentList(
+                rows = rows,
+                place = place,
+                roleTitles = roleTitles,
+                returnTo = opened,
+                onOpen = { agent ->
+                    opened = agent.id
+                    onOpening(agent)
+                    chrome.onOpenSubagent(agent.id)
+                },
+                onLoad = onLoad,
+            )
         }
     }
 }
@@ -350,43 +325,25 @@ private fun ScopeChip(call: CallLabel, onShowAll: () -> Unit) {
     }
 }
 
-/** **Live** and **Ended**, two peer views of the same subagents, as fixed tabs as wide as the list. */
-@Composable
-private fun ViewTabs(view: SubagentView, onChooseView: (SubagentView) -> Unit) {
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-        PrimaryTabRow(selectedTabIndex = view.ordinal, modifier = Modifier.widthIn(max = ReadingWidth)) {
-            for (choice in SubagentView.entries) {
-                Tab(
-                    selected = view == choice,
-                    onClick = { onChooseView(choice) },
-                    text = { Text(stringResource(choice.label), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    selectedContentColor = MaterialTheme.colorScheme.primary,
-                    unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
-}
-
 @Composable
 private fun SubagentList(
-    view: SubagentView,
     rows: SubagentRows,
-    listState: LazyListState,
+    place: ScrollPlace,
     roleTitles: Map<String, String>,
     returnTo: String?,
     onOpen: (ChildSummary) -> Unit,
     onLoad: () -> Unit,
 ) {
     // Without rows the list is left out, so that it keeps a place restored or left in it until they come.
-    if (rows.rows.isEmpty()) return EmptyView(view, rows, onLoad)
-    HoldPlace(listState, rows.rows)
+    if (rows.empty) return EmptyView(rows, onLoad)
+    HoldPlace(place, rows)
+    val listState = place.list
     val inputMode = LocalInputModeManager.current
     val returning = remember { FocusRequester() }
     // Coming back with a keyboard, focus goes to the subagent left.
     LaunchedEffect(Unit) {
         if (returnTo == null || inputMode.inputMode != InputMode.Keyboard) return@LaunchedEffect
-        val index = rows.rows.indexOfFirst { it.id == returnTo }.takeIf { it >= 0 } ?: return@LaunchedEffect
+        val index = rows.indexOf(returnTo) ?: return@LaunchedEffect
         withFrameNanos {}
         if (listState.layoutInfo.visibleItemsInfo.none { it.index == index }) {
             listState.scrollToItem(index)
@@ -400,16 +357,14 @@ private fun SubagentList(
             modifier = Modifier.widthIn(max = ReadingWidth).fillMaxSize(),
             contentPadding = PaddingValues(top = 4.dp, bottom = 16.dp),
         ) {
-            items(rows.rows, key = { it.id }, contentType = { ROW }) { agent ->
-                SubagentRow(
-                    agent = agent,
-                    roleTitles = roleTitles,
-                    onOpen = onOpen,
-                    modifier = Modifier
-                        .itemMotion(this)
-                        .then(if (agent.id == returnTo) Modifier.focusRequester(returning) else Modifier)
-                        .padding(horizontal = 8.dp),
-                )
+            // Live and ended rows are one list, so that a subagent that ends moves under the heading as one row.
+            subagentRows(rows.live, roleTitles, returnTo, returning, onOpen)
+            if (rows.ended.isNotEmpty()) {
+                item(key = ENDED, contentType = ENDED) {
+                    // Aligned with the rows' text.
+                    SectionHeading(stringResource(R.string.subagents_ended), Modifier.itemMotion(this).padding(horizontal = 8.dp))
+                }
+                subagentRows(rows.ended, roleTitles, returnTo, returning, onOpen)
             }
             if (rows.failed) {
                 item(key = FAILED, contentType = FAILED) {
@@ -437,12 +392,32 @@ private fun SubagentList(
     }
 }
 
+private fun LazyListScope.subagentRows(
+    rows: List<ChildSummary>,
+    roleTitles: Map<String, String>,
+    returnTo: String?,
+    returning: FocusRequester,
+    onOpen: (ChildSummary) -> Unit,
+) {
+    items(rows, key = { it.id }, contentType = { ROW }) { agent ->
+        SubagentRow(
+            agent = agent,
+            roleTitles = roleTitles,
+            onOpen = onOpen,
+            modifier = Modifier
+                .itemMotion(this)
+                .then(if (agent.id == returnTo) Modifier.focusRequester(returning) else Modifier)
+                .padding(horizontal = 8.dp),
+        )
+    }
+}
+
 /**
- * Why a view has no rows, a little above the middle as the agent list
+ * Why the list has no rows, a little above the middle as the agent list
  * shows it, scrolling where large text leaves too little room.
  */
 @Composable
-private fun EmptyView(view: SubagentView, rows: SubagentRows, onLoad: () -> Unit) {
+private fun EmptyView(rows: SubagentRows, onLoad: () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = maxHeight * EMPTY_HEIGHT),
@@ -456,7 +431,7 @@ private fun EmptyView(view: SubagentView, rows: SubagentRows, onLoad: () -> Unit
                 )
                 rows.loading && rows.slow -> EmptyState(null, stringResource(R.string.loading))
                 // Those read so far have all moved on, and the next page is read by itself.
-                rows.loaded && !rows.loading && !rows.more -> EmptyState(view.icon, stringResource(view.empty))
+                rows.loaded && !rows.loading && !rows.more -> EmptyState(R.drawable.ic_account_tree, stringResource(R.string.subagents_none))
             }
         }
     }
@@ -529,69 +504,120 @@ private fun LoadMore(loading: Boolean, onLoad: () -> Unit) {
 }
 
 /**
+ * The list's scroll position, saved with the key of the item first in
+ * view, so that after process death the same row returns to its place
+ * however many rows arrived above it meanwhile. [restoredKey] is that key
+ * until the rows are shown again.
+ */
+private class ScrollPlace(val list: LazyListState, var restoredKey: String?) {
+    companion object {
+        val Saver = listSaver<ScrollPlace, Any?>(
+            save = { place ->
+                val list = place.list
+                val first = list.firstVisibleItemIndex
+                // The rows may be out of view, as while they are read again, with the items last laid out.
+                val key = place.restoredKey ?: list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == first }?.key as? String
+                listOf(first, list.firstVisibleItemScrollOffset, key)
+            },
+            restore = { ScrollPlace(LazyListState(it[0] as Int, it[1] as Int), it[2] as String?) },
+        )
+    }
+}
+
+/**
  * Keeps the reader's place as rows change. A list at its very top stays
- * there as subagents arrive above its first row. Scrolled down, the rows in
- * view stay where they were, however many rows came or went above them,
- * while the reader is not scrolling. A row in view that changes state moves
- * away, so the view follows the shift that most of the rows in view share.
+ * there as subagents arrive above its first row. Scrolled down, the first
+ * row in view that is still listed as it was stays where it was, however
+ * many rows came or went above it, while the reader is not scrolling. A row
+ * in view that changed may have moved away, so it holds the place only
+ * when no row in view is unchanged, and then the view follows the shift
+ * that most of the rows in view share. After process death, the row first
+ * in view when the place was saved returns to it.
  */
 @Composable
-private fun HoldPlace(listState: LazyListState, rows: List<ChildSummary>) {
+private fun HoldPlace(place: ScrollPlace, rows: SubagentRows) {
+    val listState = place.list
+    // The rows last laid out, while they show.
+    val laidOut = remember { arrayOfNulls<SubagentRows>(1) }
     // Where the rows in view were, read as the rows change and before the list lays them out.
-    val place = remember(rows) {
+    val held = remember(rows.live, rows.ended) {
         Snapshot.withoutReadObservation {
             val first = listState.firstVisibleItemIndex
-            Place(
-                // Not simply those laid out, which may include some in the padding above the first.
-                seen = listState.layoutInfo.visibleItemsInfo.filter { it.index >= first }.map { Seen(it.key, it.index, it.offset) },
-                atTop = first == 0 && listState.firstVisibleItemScrollOffset == 0,
+            val offset = listState.firstVisibleItemScrollOffset
+            val before = laidOut[0]
+            val restoredKey = place.restoredKey
+            Held(
+                seen = if (restoredKey != null) {
+                    listOf(Seen(restoredKey, first, -offset, item = null))
+                } else {
+                    // Not simply those laid out, which may include some in the padding above the first.
+                    listState.layoutInfo.visibleItemsInfo.filter { it.index >= first }
+                        .map { Seen(it.key, it.index, it.offset, before?.itemAt(it.index)) }
+                },
+                atTop = first == 0 && offset == 0,
             )
         }
     }
     SideEffect {
-        if (place.held || listState.isScrollInProgress) return@SideEffect
-        place.held = true
-        if (place.atTop) {
+        laidOut[0] = rows
+        place.restoredKey = null
+        if (held.done || listState.isScrollInProgress) return@SideEffect
+        held.done = true
+        if (held.atTop) {
             listState.requestScrollToItem(0)
             return@SideEffect
         }
-        val keys = place.seen.mapTo(HashSet()) { it.key }
-        val now = HashMap<Any, Int>(keys.size)
-        rows.forEachIndexed { index, row -> if (row.id in keys) now[row.id] = index }
-        val shifts = place.seen.mapNotNull { seen -> now[seen.key]?.let { it - seen.index } }
-        val shift = shifts.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: return@SideEffect
-        val anchor = place.seen.first { now[it.key]?.minus(it.index) == shift }
-        if (shift != 0 || anchor !== place.seen.first()) listState.requestScrollToItem(anchor.index + shift, -anchor.offset)
+        val now = rows.find(held.seen.mapTo(HashSet()) { it.key })
+        val anchor = held.seen.firstOrNull { seen -> now[seen.key]?.let { seen.item == null || rows.itemAt(it) == seen.item } == true }
+            ?: held.seen.filter { it.key in now }.groupBy { now.getValue(it.key) - it.index }.maxByOrNull { it.value.size }?.value?.first()
+            ?: return@SideEffect
+        val index = now.getValue(anchor.key)
+        if (index != anchor.index || anchor !== held.seen.first()) listState.requestScrollToItem(index, -anchor.offset)
     }
 }
 
-/** The rows in view, as the rows last laid out. */
-private class Place(val seen: List<Seen>, val atTop: Boolean) {
-    var held = false
+/** The items in view, as they were last laid out. */
+private class Held(val seen: List<Seen>, val atTop: Boolean) {
+    var done = false
 }
 
-/** A row in view: its key, its index and how far it was from the top of the view. */
-private class Seen(val key: Any, val index: Int, val offset: Int)
+/** An item in view: its key, its index, how far it was from the top of the view, and its row when known. */
+private class Seen(val key: Any, val index: Int, val offset: Int, val item: Any?)
 
-private val SubagentView.label: Int
-    get() = when (this) {
-        SubagentView.Live -> R.string.subagents_live
-        SubagentView.Ended -> R.string.subagents_ended
-    }
+/** The item at [index]: a live row, the heading or an ended row, or null for what follows them. */
+private fun SubagentRows.itemAt(index: Int): Any? = when {
+    index < live.size -> live[index]
+    ended.isEmpty() -> null
+    index == live.size -> ENDED
+    else -> ended.getOrNull(index - live.size - 1)
+}
 
-private val SubagentView.empty: Int
-    get() = when (this) {
-        SubagentView.Live -> R.string.subagents_none_live
-        SubagentView.Ended -> R.string.subagents_none_ended
+/** Where each of [keys] is now, for those still listed, reading only as far as the last of them. */
+private fun SubagentRows.find(keys: Set<Any>): Map<Any, Int> {
+    val now = HashMap<Any, Int>(keys.size)
+    forEachItem { key, index ->
+        if (key in keys) now[key] = index
+        if (now.size == keys.size) return now
     }
+    return now
+}
 
-private val SubagentView.icon: Int
-    get() = when (this) {
-        SubagentView.Live -> R.drawable.ic_account_tree
-        SubagentView.Ended -> R.drawable.ic_archive
-    }
+/** Each item's key and index in the list: the live rows, then the heading and the ended rows when there are any. */
+private inline fun SubagentRows.forEachItem(action: (key: Any, index: Int) -> Unit) {
+    live.forEachIndexed { index, row -> action(row.id, index) }
+    if (ended.isEmpty()) return
+    action(ENDED, live.size)
+    ended.forEachIndexed { index, row -> action(row.id, live.size + 1 + index) }
+}
+
+/** The index in the list of the row of subagent [id], or null without one. */
+private fun SubagentRows.indexOf(id: String): Int? {
+    forEachItem { key, index -> if (key == id) return index }
+    return null
+}
 
 private const val ROW = "subagent"
+private const val ENDED = "ended"
 private const val EMPTY_HEIGHT = 0.8f
 private const val FAILED = "failed"
 private const val LOAD_MORE = "load-more"

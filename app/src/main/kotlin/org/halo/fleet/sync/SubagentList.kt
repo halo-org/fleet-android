@@ -5,7 +5,8 @@ import java.util.TreeMap
 
 /**
  * One agent's subagents as its Subagents screen lists them: [live], the
- * working ones and then the idle ones, and [ended], each newest first.
+ * working ones and then the idle ones, and after them [ended], each newest
+ * first.
  * With a [call], only the subagents that tool call created.
  *
  * Fleet lists a parent's children by state, so each state is read a page at
@@ -16,7 +17,7 @@ import java.util.TreeMap
  * place further down shows when the page there is read, rather than out of
  * order at the end.
  *
- * An update changes only the rows it names, and a view's list is built
+ * An update changes only the rows it names, and [live] or [ended] is built
  * again only when a row within its reach changes. Not thread-safe.
  */
 class SubagentList(val parent: String, val call: String? = null) {
@@ -39,9 +40,13 @@ class SubagentList(val parent: String, val call: String? = null) {
         get() = shownLive ?: (shown(ChildState.Working) + if (exhausted(ChildState.Working)) shown(ChildState.Idle) else emptyList())
             .also { shownLive = it }
 
-    /** Ended subagents, most recently ended first, as far as their pages have been read. */
+    /**
+     * Ended subagents, most recently ended first, as far as their pages
+     * have been read. They follow only once every live page has been read,
+     * so that an ended row never shows above a live one.
+     */
     val ended: List<ChildSummary>
-        get() = shownEnded ?: shown(ChildState.Ended).also { shownEnded = it }
+        get() = shownEnded ?: (if (liveRead()) shown(ChildState.Ended) else emptyList()).also { shownEnded = it }
 
     /** Whether the first page of [state] has been read. */
     fun started(state: ChildState): Boolean = state in read
@@ -68,10 +73,15 @@ class SubagentList(val parent: String, val call: String? = null) {
      * the page's end, where [nextPage] says the following page starts.
      */
     fun page(state: ChildState, agents: List<AgentSummary>, nextPage: String?) {
+        val endedWaiting = !liveRead()
         for (agent in agents) merge(agent)
         read[state] = Reached(nextPage, nextPage?.let(::placeOf), pages(state) + 1)
         if (state.live) shownLive = null else shownEnded = null
+        // The last live page lets the ended rows show.
+        if (endedWaiting && liveRead()) shownEnded = null
     }
+
+    private fun liveRead(): Boolean = exhausted(ChildState.Working) && exhausted(ChildState.Idle)
 
     /** Merges a collection update. Returns whether a row of this parent changed. */
     fun update(agents: List<AgentSummary>, removed: Collection<String>): Boolean {
@@ -106,7 +116,7 @@ class SubagentList(val parent: String, val call: String? = null) {
         return true
     }
 
-    /** Builds the view of [state] again if [place] is within its reach, where the change shows. */
+    /** Builds the rows of [state] again if [place] is within its reach, where the change shows. */
     private fun changed(state: ChildState, place: Place) {
         val reached = read[state] ?: return
         if (reached.place != null && newestFirst.compare(place, reached.place) > 0) return

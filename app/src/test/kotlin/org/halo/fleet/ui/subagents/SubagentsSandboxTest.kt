@@ -31,6 +31,7 @@ import org.halo.fleet.sync.FleetJson
 import org.halo.fleet.sync.PreviewEvent
 import org.halo.fleet.sync.ToolCallRecord
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import kotlin.time.Duration.Companion.seconds
@@ -46,7 +47,7 @@ class SubagentsSandboxTest {
     private val url: String? = System.getenv("FLEET_SANDBOX_URL")
 
     @Test
-    fun `Live and Ended list each subagent by its state, newest first`() = runBlocking {
+    fun `one read lists each subagent by its state, live ones first and each newest first`() = runBlocking {
         assumeTrue("FLEET_SANDBOX_URL is not set", url != null)
         val server = (ServerAddress.parse(url!!) as ServerAddress.Parsed.Valid).address
         val session = Session(server, System.getenv("FLEET_SANDBOX_TOKEN").orEmpty())
@@ -100,29 +101,31 @@ class SubagentsSandboxTest {
             val response = api.request(session, "/agents?parent=$id&state=$state&direction=backward&limit=100")
             return FleetJson.decodeFromJsonElement(AgentsPage.serializer(), response.data ?: JsonNull).agents.map { it.title }
         }
-        suspend fun read(view: SubagentView): SubagentsModel {
+        suspend fun read(): SubagentRows {
             val model = SubagentsModel(parent = id, read = { api.request(session, it) }, scope = scope)
-            model.show(view)
+            model.show()
             withTimeout(15.seconds) {
-                while (!(if (view == SubagentView.Live) model.live else model.ended).let { it.loaded && !it.loading }) delay(20)
+                while (!model.rows.loaded || model.rows.loading) delay(20)
             }
-            return model
+            return model.rows.also(::assertReadThrough)
         }
         try {
             // The first call has finished, and the async one runs on.
             withTimeout(30.seconds) {
                 while (titles("ended").isEmpty() || (titles("working") + titles("idle")).isEmpty()) delay(100)
             }
-            assertEquals(listOf("Check queries"), read(SubagentView.Live).live.rows.map { it.title })
-            assertEquals(listOf("Check auth"), read(SubagentView.Ended).ended.rows.map { it.title })
+            // One read reaches the ended subagents after the live ones.
+            val first = read()
+            assertEquals(listOf("Check queries"), first.live.map { it.title })
+            assertEquals(listOf("Check auth"), first.ended.map { it.title })
 
             // Once it finishes too, both have ended, the latest first.
             withTimeout(60.seconds) {
                 while (titles("ended").size < 2) delay(200)
             }
-            val ended = read(SubagentView.Ended)
-            assertEquals(listOf("Check queries", "Check auth"), ended.ended.rows.map { it.title })
-            assertEquals(emptyList<String>(), read(SubagentView.Live).live.rows.map { it.title })
+            val ended = read()
+            assertEquals(listOf("Check queries", "Check auth"), ended.ended.map { it.title })
+            assertEquals(emptyList<String>(), ended.live.map { it.title })
         } finally {
             api.request(session, "/agents/$id", method = "DELETE")
             scope.cancel()
@@ -210,17 +213,20 @@ class SubagentsSandboxTest {
             assertEquals(mapOf(auth to 1L, docs to 1L), history.state.value.subagents)
 
             // Each call's Subagents screen reads and lists only the subagent that call created.
-            suspend fun read(call: String, view: SubagentView): SubagentRows {
+            suspend fun read(call: String): SubagentRows {
                 val model = SubagentsModel(parent = id, call = call, read = { api.request(session, it) }, scope = scope)
-                model.show(view)
+                model.show()
                 withTimeout(15.seconds) {
-                    while (!(if (view == SubagentView.Live) model.live else model.ended).let { it.loaded && !it.loading }) delay(20)
+                    while (!model.rows.loaded || model.rows.loading) delay(20)
                 }
-                return if (view == SubagentView.Live) model.live else model.ended
+                return model.rows.also(::assertReadThrough)
             }
-            assertEquals(listOf("Check docs"), read(docs, SubagentView.Live).rows.map { it.title })
-            assertEquals(emptyList<String>(), read(docs, SubagentView.Ended).rows.map { it.title })
-            assertEquals(listOf("Check auth"), read(auth, SubagentView.Ended).rows.map { it.title })
+            val docsRows = read(docs)
+            assertEquals(listOf("Check docs"), docsRows.live.map { it.title })
+            assertEquals(emptyList<String>(), docsRows.ended.map { it.title })
+            val authRows = read(auth)
+            assertEquals(emptyList<String>(), authRows.live.map { it.title })
+            assertEquals(listOf("Check auth"), authRows.ended.map { it.title })
         } finally {
             api.request(session, "/agents/$id", method = "DELETE")
             scope.cancel()
@@ -305,24 +311,30 @@ class SubagentsSandboxTest {
                 scope = scope,
             )
             model.showing(true)
-            model.show(SubagentView.Live)
+            model.show()
             withTimeout(15.seconds) {
-                while (!model.live.loaded || model.live.loading || model.streamStatus != SubscriptionStatus.Live) delay(20)
+                while (!model.rows.loaded || model.rows.loading || model.streamStatus != SubscriptionStatus.Live) delay(20)
             }
             assertEquals(emptyList<String>(), titles())
-            assertEquals(emptyList<String>(), model.live.rows.map { it.title })
+            assertEquals(emptyList<String>(), model.rows.live.map { it.title })
 
             // Both calls create their agents, and only the first call's joins its screen, through its stream alone.
             withTimeout(30.seconds) {
-                while (model.live.rows.isEmpty() || titles().size < 2) delay(50)
+                while (model.rows.live.isEmpty() || titles().size < 2) delay(50)
             }
             delay(500)
-            assertEquals(listOf("Check changes"), model.live.rows.map { it.title })
-            assertEquals(1, model.live.reads)
+            assertEquals(listOf("Check changes"), model.rows.live.map { it.title })
+            assertEquals(1, model.rows.reads)
         } finally {
             previews.cancel()
             api.request(session, "/agents/$id", method = "DELETE")
             scope.cancel()
         }
+    }
+
+    /** Every page of these few subagents was read, rather than a failed read leaving a state empty. */
+    private fun assertReadThrough(rows: SubagentRows) {
+        assertFalse("A read failed", rows.failed)
+        assertFalse("Pages remain", rows.more)
     }
 }

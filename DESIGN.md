@@ -32,15 +32,20 @@ and detailed only where you ask for detail.
 
 Some lists can hold thousands of things, such as an agent's subagents.
 
-- **Peer views are tabs.** Two views of the same list, such as live and
-  ended subagents, are fixed tabs under the top bar. Choosing one
-  crossfades the rows in place, and each keeps its own scroll position.
+- **One list, divided by subheadings.** Parts of one list by state, such
+  as live and ended subagents, follow each other in a single list rather
+  than tabs, so there is no tab to switch and a row that changes state
+  moves within it. A quiet subheading starts each later part, and shows
+  only while that part has rows.
 - **Pages load on demand.** A list reads its newest page first and offers
   **Load more** at its end, disabled while a page loads, as Settled does.
   Nothing reads every page ahead, and nothing loads by itself as the
   reader scrolls, so the end of the list stays still and reachable.
-  Only a view left with no rows, as its rows move to the other view,
-  reads its next page by itself rather than show **Load more** alone.
+  The first page of the next part follows the last page of the one
+  before at once, even with rows in view, since nothing else would reach
+  it. Only a list left with no rows, as its rows move to a part not yet
+  read, reads its next page by itself rather than show **Load more**
+  alone.
 - **Follow only what is shown.** A long list follows its own stream of
   changes, narrowed as the list is, only while it shows and the app is in
   the foreground, and resumes where it was when it shows again. Nothing
@@ -57,7 +62,7 @@ Some lists can hold thousands of things, such as an agent's subagents.
   a chevron, as a settings row leads on.
 - **A narrowed list says so.** A list narrowed to part of itself, such as
   one call's subagents, keeps its title and names what narrows it under
-  its tabs, as its source names it, in a selected input chip with a close
+  its top bar, as its source names it, in a selected input chip with a close
   icon, as Material shows an applied filter. Removing the chip shows the
   whole list in the narrowed one's place, so back still leads where it
   did.

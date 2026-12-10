@@ -60,7 +60,5 @@ object SampleSubagents {
         child("Index the design docs", "researcher", ChildState.Ended, NOW - 3 * 24 * HOUR),
     )
 
-    val live = SubagentRows(working + idle, loaded = true, more = true)
-
-    val endedRows = SubagentRows(ended, loaded = true)
+    val rows = SubagentRows(working + idle, ended, loaded = true, more = true)
 }

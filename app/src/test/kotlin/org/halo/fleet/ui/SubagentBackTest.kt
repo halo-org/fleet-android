@@ -45,7 +45,6 @@ import org.halo.fleet.ui.trace.TraceList
 import org.halo.fleet.ui.trace.TraceState
 import org.halo.fleet.ui.subagents.CallScope
 import org.halo.fleet.ui.subagents.SubagentRows
-import org.halo.fleet.ui.subagents.SubagentView
 import org.halo.fleet.ui.subagents.SubagentsContent
 import org.halo.fleet.ui.trace.WithTraceDetails
 import org.junit.Assert.assertEquals
@@ -142,13 +141,10 @@ class SubagentBackTest {
             },
             subagentsScreen = { destination, chrome ->
                 SubagentsContent(
-                    view = SubagentView.Live,
-                    live = SubagentRows(loaded = true),
-                    ended = SubagentRows(),
+                    rows = SubagentRows(loaded = true),
                     roleTitles = SampleAgents.roleTitles,
                     parentTitle = "Review auth",
                     chrome = chrome,
-                    onChooseView = {},
                     onLoad = {},
                     scope = destination.call?.let { CallScope(it, "delegate", "Check auth") },
                     onShowAll = { chrome.onOpenSubagents(destination.parent, null) },

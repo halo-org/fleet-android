@@ -12,8 +12,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsNotSelected
-import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -27,6 +26,15 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.pressKey
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.performScrollToIndex
 import org.halo.fleet.sync.AgentParent
 import org.halo.fleet.sync.ChildState
@@ -36,6 +44,7 @@ import org.halo.fleet.ui.SampleAgents
 import org.halo.fleet.ui.agents.LocalClock
 import org.halo.fleet.ui.theme.FleetTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -51,10 +60,8 @@ class SubagentsScreenTest {
     val compose = createComposeRule()
 
     private val opened = mutableListOf<String>()
-    private val loads = mutableListOf<SubagentView>()
-    private var view by mutableStateOf(SubagentView.Live)
-    private var live by mutableStateOf(SampleSubagents.live)
-    private var ended by mutableStateOf(SampleSubagents.endedRows)
+    private var loads = 0
+    private var rows by mutableStateOf(SampleSubagents.rows)
 
     private var parentTitle by mutableStateOf("Summarize customer feedback")
     private var scope by mutableStateOf<CallScope?>(null)
@@ -77,14 +84,11 @@ class SubagentsScreenTest {
         CompositionLocalProvider(LocalClock provides SampleAgents.clock) {
             FleetTheme(lightColorScheme()) {
                 SubagentsContent(
-                    view = view,
-                    live = live,
-                    ended = ended,
+                    rows = rows,
                     roleTitles = SampleAgents.roleTitles,
                     parentTitle = parentTitle,
                     chrome = chrome,
-                    onChooseView = { view = it },
-                    onLoad = { loads += it },
+                    onLoad = { loads++ },
                     scope = scope,
                     onShowAll = { showAll++ },
                 )
@@ -93,15 +97,14 @@ class SubagentsScreenTest {
     }
 
     @Test
-    fun `screen readers hear the pane, the views as tabs, and each subagent as one statement`() {
+    fun `screen readers hear the pane, its title as a heading, and each subagent as one statement`() {
         show()
 
         val panes = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.PaneTitle)).fetchSemanticsNodes()
         assertEquals(listOf("Subagents of Summarize customer feedback"), panes.map { it.config[SemanticsProperties.PaneTitle] })
         compose.onNode(hasTextExactly("Subagents").and(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))).assertExists()
         compose.onNodeWithContentDescription("Back to Summarize customer feedback").assertExists()
-        compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab).and(hasTextExactly("Live"))).assertIsSelected()
-        compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab).and(hasTextExactly("Ended"))).assertIsNotSelected()
+        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.SelectableGroup)).assertDoesNotExist()
         compose.onNodeWithContentDescription("Check token service · Code reviewer · Stalled · Role “reviewer” uses tool “semgrep”, which doesn’t exist.").assertExists()
         compose.onNodeWithContentDescription("Researcher · 000003 · Interrupting… · 14m").assertExists()
         compose.onNodeWithContentDescription("Plan the migration · Assistant · 2 subagents stalled").assertExists()
@@ -142,34 +145,103 @@ class SubagentsScreenTest {
     }
 
     @Test
-    fun `a row opens its subagent, and Ended shows when chosen`() {
+    fun `a row opens its subagent`() {
         show()
 
         compose.onNodeWithContentDescription("Check queries · Code reviewer · Working · 2m").performClick()
-        compose.onNodeWithText("Ended").performClick()
-        compose.waitForIdle()
 
         assertEquals(listOf(SampleSubagents.working.first().id), opened)
-        assertEquals(SubagentView.Ended, view)
-        compose.onNodeWithContentDescription("Check auth · Code reviewer · Ended · 6m").assertExists()
     }
 
     @Test
-    fun `Load more reads the shown view's next page, and waits while one loads`() {
+    fun `the ended rows follow the live ones under a heading, which shows only with ended rows`() {
+        rows = SubagentRows(SampleSubagents.working.take(2), SampleSubagents.ended.take(1), loaded = true)
+        show()
+
+        val heading = compose.onNode(hasTextExactly("Ended").and(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)))
+        val lastLive = compose.onNode(hasContentDescription("Check token service ·", substring = true)).fetchSemanticsNode().boundsInRoot
+        val headingBounds = heading.fetchSemanticsNode().boundsInRoot
+        val firstEnded = compose.onNode(hasContentDescription("Check auth ·", substring = true)).fetchSemanticsNode().boundsInRoot
+        assertTrue(lastLive.bottom <= headingBounds.top && headingBounds.bottom <= firstEnded.top)
+
+        // With nothing live, the list starts with the heading.
+        rows = SubagentRows(ended = SampleSubagents.ended.take(1), loaded = true)
+        compose.waitForIdle()
+        assertTrue(heading.fetchSemanticsNode().boundsInRoot.bottom <= compose.onNode(hasContentDescription("Check auth ·", substring = true)).fetchSemanticsNode().boundsInRoot.top)
+
+        rows = SubagentRows(SampleSubagents.working.take(2), loaded = true)
+        compose.waitForIdle()
+        compose.onNodeWithText("Ended").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a subagent that ends moves under the heading`() {
+        val first = child("3", ChildState.Working, 3)
+        val second = child("2", ChildState.Working, 2)
+        val ended = child("1", ChildState.Ended, 1)
+        rows = SubagentRows(listOf(first, second), listOf(ended), loaded = true)
+        show()
+
+        rows = SubagentRows(listOf(second), listOf(first.copy(state = ChildState.Ended, since = NOW), ended), loaded = true)
+        compose.waitForIdle()
+
+        val heading = compose.onNode(hasTextExactly("Ended")).fetchSemanticsNode().boundsInRoot
+        val moved = compose.onNode(hasContentDescription("Row 3 ·", substring = true)).fetchSemanticsNode().boundsInRoot
+        val stayed = compose.onNode(hasContentDescription("Row 2 ·", substring = true)).fetchSemanticsNode().boundsInRoot
+        assertTrue(stayed.bottom <= heading.top && heading.bottom <= moved.top)
+    }
+
+    @Test
+    fun `everything read and nothing to show is one empty state`() {
+        rows = SubagentRows(loaded = true)
+        show()
+
+        compose.onNodeWithText("No subagents").assertIsDisplayed()
+        compose.onNodeWithText("Ended").assertDoesNotExist()
+    }
+
+    @Test
+    @OptIn(ExperimentalTestApi::class)
+    fun `coming back with a keyboard, focus returns to the subagent left`() {
+        var showing by mutableStateOf(true)
+        lateinit var inputMode: InputModeManager
+        compose.setContent {
+            inputMode = LocalInputModeManager.current
+            val screens = rememberSaveableStateHolder()
+            if (showing) screens.SaveableStateProvider("subagents") { Screen() }
+        }
+        compose.runOnIdle { inputMode.requestInputMode(InputMode.Keyboard) }
+        compose.onNode(hasScrollAction()).performScrollToNode(hasContentDescription("Check auth ·", substring = true))
+        val row = compose.onNodeWithContentDescription("Check auth · Code reviewer · Ended · 6m")
+        row.performSemanticsAction(SemanticsActions.RequestFocus)
+        row.performKeyInput { pressKey(Key.Enter) }
+        assertEquals(listOf(SampleSubagents.ended.first().id), opened)
+
+        // The subagent opens over the list, and back returns to it.
+        showing = false
+        compose.waitForIdle()
+        showing = true
+        compose.waitForIdle()
+
+        row.assertIsFocused()
+    }
+
+    @Test
+    fun `Load more reads the next page, and waits while one loads`() {
         show()
 
         compose.onNode(hasScrollAction()).performScrollToNode(hasText("Load more"))
         compose.onNodeWithText("Load more").performClick()
-        assertEquals(listOf(SubagentView.Live), loads)
+        assertEquals(1, loads)
 
-        live = live.copy(loading = true)
+        rows = rows.copy(loading = true)
         compose.onNodeWithText("Load more").assertIsNotEnabled()
     }
 
     @Test
     fun `two thousand subagents scroll, and rows moving above the reader leave the rows in view where they are`() {
-        val rows = (2_000 downTo 1).map { child("$it", ChildState.Working, it.toLong()) }
-        live = SubagentRows(rows, loaded = true)
+        val children = (2_000 downTo 1).map { child("$it", ChildState.Working, it.toLong()) }
+        rows = SubagentRows(children, loaded = true)
         show()
 
         compose.onNode(hasScrollAction()).performScrollToIndex(1_000)
@@ -177,8 +249,8 @@ class SubagentsScreenTest {
         val reading = compose.onNode(hasContentDescription("Row 1000 ·", substring = true))
         val before = reading.fetchSemanticsNode().positionInRoot
 
-        // The ten newest end and leave Live, and a new one arrives at the top.
-        live = SubagentRows(listOf(child("3000", ChildState.Working, 3_000)) + rows.drop(10), loaded = true)
+        // The ten newest end and leave for rows not yet read, and a new one arrives at the top.
+        rows = SubagentRows(listOf(child("3000", ChildState.Working, 3_000)) + children.drop(10), loaded = true)
         compose.waitForIdle()
 
         assertEquals(before, reading.fetchSemanticsNode().positionInRoot)
@@ -186,11 +258,11 @@ class SubagentsScreenTest {
 
     @Test
     fun `a list at its top stays there as subagents arrive`() {
-        val rows = (200 downTo 1).map { child("$it", ChildState.Working, it.toLong()) }
-        live = SubagentRows(rows, loaded = true)
+        val children = (200 downTo 1).map { child("$it", ChildState.Working, it.toLong()) }
+        rows = SubagentRows(children, loaded = true)
         show()
 
-        live = SubagentRows(listOf(child("300", ChildState.Working, 300)) + rows, loaded = true)
+        rows = SubagentRows(listOf(child("300", ChildState.Working, 300)) + children, loaded = true)
         compose.waitForIdle()
 
         compose.onNode(hasContentDescription("Row 300 ·", substring = true)).assertIsDisplayed()
@@ -198,52 +270,112 @@ class SubagentsScreenTest {
 
     @Test
     fun `a reader's row stays in place when hundreds of rows above it go at once`() {
-        val rows = (2_000 downTo 1).map { child("$it", ChildState.Working, it.toLong()) }
-        live = SubagentRows(rows, loaded = true)
+        val children = (2_000 downTo 1).map { child("$it", ChildState.Working, it.toLong()) }
+        rows = SubagentRows(children, loaded = true)
         show()
         compose.onNode(hasScrollAction()).performScrollToIndex(1_000)
         compose.waitForIdle()
         val reading = compose.onNode(hasContentDescription("Row 1000 ·", substring = true))
         val before = reading.fetchSemanticsNode().positionInRoot
 
-        live = SubagentRows(rows.drop(300), loaded = true)
+        rows = SubagentRows(children.drop(300), loaded = true)
         compose.waitForIdle()
 
         assertEquals(before, reading.fetchSemanticsNode().positionInRoot)
     }
 
     @Test
-    fun `a row in view that moves to the other end of Live leaves the rows after it where they are`() {
-        val rows = (200 downTo 1).map { child("$it", ChildState.Working, it.toLong()) }
-        live = SubagentRows(rows, loaded = true)
+    fun `a row in view that moves to the end of the live rows leaves the rows after it where they are`() {
+        val children = (200 downTo 1).map { child("$it", ChildState.Working, it.toLong()) }
+        rows = SubagentRows(children, loaded = true)
         show()
         compose.onNode(hasScrollAction()).performScrollToIndex(60)
         compose.waitForIdle()
-        val moving = rows[60]
-        val next = compose.onNode(hasContentDescription("${rows[61].title} ·", substring = true))
+        val moving = children[60]
+        val next = compose.onNode(hasContentDescription("${children[61].title} ·", substring = true))
         val before = next.fetchSemanticsNode().positionInRoot
 
-        // The row at the top of the view goes idle, to the end of Live.
-        live = SubagentRows(rows - moving + moving.copy(state = ChildState.Idle), loaded = true)
+        // The row at the top of the view goes idle, to the end of the live rows.
+        rows = SubagentRows(children - moving + moving.copy(state = ChildState.Idle), loaded = true)
         compose.waitForIdle()
 
         assertEquals(before, next.fetchSemanticsNode().positionInRoot)
     }
 
     @Test
+    fun `a reader's row above the heading stays in place as a live row above it ends`() {
+        val live = (130 downTo 101).map { child("$it", ChildState.Working, it.toLong()) }
+        val ended = (100 downTo 51).map { child("$it", ChildState.Ended, it.toLong()) }
+        rows = SubagentRows(live, ended, loaded = true)
+        show()
+        // The last live row at the top, with the heading and ended rows under it.
+        compose.onNode(hasScrollAction()).performScrollToIndex(live.lastIndex)
+        compose.waitForIdle()
+        val reading = compose.onNode(hasContentDescription("Row 101 ·", substring = true))
+        val before = reading.fetchSemanticsNode().positionInRoot
+
+        // The newest live row, out of view above, ends and joins the ended rows at their top.
+        val ending = live.first()
+        rows = SubagentRows(live.drop(1), listOf(ending.copy(state = ChildState.Ended, since = NOW)) + ended, loaded = true)
+        compose.waitForIdle()
+
+        assertEquals(before, reading.fetchSemanticsNode().positionInRoot)
+    }
+
+    @Test
+    fun `after process death, the row left at the top returns there however many rows arrived above it`() {
+        val live = (230 downTo 221).map { child("$it", ChildState.Working, it.toLong()) }
+        val ended = (220 downTo 1).map { child("$it", ChildState.Ended, it.toLong()) }
+        rows = SubagentRows(live, ended, loaded = true)
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent { Screen() }
+        // Ended row 120 at the top.
+        compose.onNode(hasScrollAction()).performScrollToIndex(live.size + 1 + 100)
+        compose.waitForIdle()
+        val reading = compose.onNode(hasContentDescription("Row 120 ·", substring = true))
+        val before = reading.fetchSemanticsNode().positionInRoot
+
+        // The process dies, ten subagents start meanwhile, and the pages are read again.
+        rows = SubagentRows(loading = true)
+        restoration.emulateSavedInstanceStateRestore()
+        compose.waitForIdle()
+        val started = (240 downTo 231).map { child("$it", ChildState.Working, it.toLong()) }
+        rows = SubagentRows(started + live, ended, loaded = true)
+        compose.waitForIdle()
+
+        assertEquals(before, reading.fetchSemanticsNode().positionInRoot)
+    }
+
+    @Test
+    fun `after process death, a list left at its top stays there as subagents arrive`() {
+        val live = (30 downTo 1).map { child("$it", ChildState.Working, it.toLong()) }
+        rows = SubagentRows(live, loaded = true)
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent { Screen() }
+
+        rows = SubagentRows(loading = true)
+        restoration.emulateSavedInstanceStateRestore()
+        compose.waitForIdle()
+        rows = SubagentRows(listOf(child("31", ChildState.Working, 31)) + live, loaded = true)
+        compose.waitForIdle()
+
+        compose.onNode(hasContentDescription("Row 31 ·", substring = true)).assertIsDisplayed()
+    }
+
+    @Test
     fun `pages read again after process death return to the place left`() {
-        val rows = (200 downTo 1).map { child("$it", ChildState.Working, it.toLong()) }
-        live = SubagentRows(rows, loaded = true)
+        val children = (200 downTo 1).map { child("$it", ChildState.Working, it.toLong()) }
+        rows = SubagentRows(children, loaded = true)
         val restoration = StateRestorationTester(compose)
         restoration.setContent { Screen() }
         compose.onNode(hasScrollAction()).performScrollToIndex(141)
         compose.waitForIdle()
 
         // The process dies, and the screen waits while its pages are read again.
-        live = SubagentRows(loading = true)
+        rows = SubagentRows(loading = true)
         restoration.emulateSavedInstanceStateRestore()
         compose.waitForIdle()
-        live = SubagentRows(rows, loaded = true)
+        rows = SubagentRows(children, loaded = true)
         compose.waitForIdle()
 
         compose.onNode(hasContentDescription("Row 59 ·", substring = true)).assertIsDisplayed()
@@ -253,7 +385,7 @@ class SubagentsScreenTest {
     @Test
     @Config(qualifiers = "w600dp-h320dp", fontScale = 2f)
     fun `Retry stays within reach in a short window with large text`() {
-        live = SubagentRows(failed = true)
+        rows = SubagentRows(failed = true)
         show()
 
         compose.onNodeWithText("Retry").performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
@@ -274,40 +406,39 @@ class SubagentsScreenTest {
     }
 
     @Test
-    fun `a view whose rows have all moved on reads on by itself, once each time, and not after a failure`() {
-        live = SubagentRows(loaded = true, more = true)
+    fun `a list whose rows have all moved on reads on by itself, once each time, and not after a failure`() {
+        rows = SubagentRows(loaded = true, more = true)
         show()
         compose.waitForIdle()
 
-        assertEquals(listOf(SubagentView.Live), loads)
+        assertEquals(1, loads)
         compose.onNodeWithText("Load more").assertDoesNotExist()
-        compose.onNodeWithText("No live subagents").assertDoesNotExist()
+        compose.onNodeWithText("No subagents").assertDoesNotExist()
 
-        // Nothing changes for the view, so nothing more is read.
-        ended = SubagentRows(loaded = true)
+        // Nothing changes for the list, so nothing more is read.
+        parentTitle = "Triage customer feedback"
         compose.waitForIdle()
-        assertEquals(listOf(SubagentView.Live), loads)
+        assertEquals(1, loads)
 
-        // The page read held nothing for Live either, so it reads the next.
-        live = live.copy(loading = true)
+        // The page read held nothing to show either, so it reads the next.
+        rows = rows.copy(loading = true)
         compose.waitForIdle()
-        live = live.copy(loading = false, reads = 1)
+        rows = rows.copy(loading = false, reads = 1)
         compose.waitForIdle()
-        assertEquals(2, loads.size)
+        assertEquals(2, loads)
 
         // So too when a read ends before the screen draws it loading.
-        live = live.copy(reads = 2)
+        rows = rows.copy(reads = 2)
         compose.waitForIdle()
-        assertEquals(3, loads.size)
+        assertEquals(3, loads)
 
         // A failed read waits for Retry.
-        live = live.copy(failed = true, reads = 3)
+        rows = rows.copy(failed = true, reads = 3)
         compose.waitForIdle()
-        assertEquals(3, loads.size)
+        assertEquals(3, loads)
         compose.onNodeWithText("Could not load subagents.").assertIsDisplayed()
         compose.onNodeWithText("Retry").performClick()
-        assertEquals(listOf(SubagentView.Live), loads.distinct())
-        assertEquals(4, loads.size)
+        assertEquals(4, loads)
     }
 
     private fun child(id: String, state: ChildState, order: Long) = ChildSummary(
