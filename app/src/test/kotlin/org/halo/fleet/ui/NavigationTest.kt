@@ -122,7 +122,7 @@ class NavigationTest {
     }
 
     @Test
-    fun `settling the open agent opens the next ready one, pins first, or else the list`() {
+    fun `settling the open agent opens the next ready one, then a pin, or else the list`() {
         val agents = Agents(
             listOf(
                 RootSummary(id = "1", inbox = Inbox.PENDING, position = "pending:1:1"),
@@ -132,9 +132,21 @@ class NavigationTest {
             ),
             emptySet(),
         )
-        val pinFirst = stack(Destination.Agent("2"))
-        pinFirst.leftInbox("2", agents, listShowing = false)
-        assertEquals(Destination.Agent("4"), pinFirst.last())
+        val readyFirst = stack(Destination.Agent("2"))
+        readyFirst.leftInbox("2", agents, listShowing = false)
+        assertEquals(Destination.Agent("1"), readyFirst.last())
+
+        val pins = Agents(
+            listOf(
+                RootSummary(id = "2", inbox = Inbox.SETTLED),
+                RootSummary(id = "3", inbox = Inbox.BUSY, pinned = 5L),
+                RootSummary(id = "4", inbox = Inbox.PENDING, pinned = 9L),
+            ),
+            emptySet(),
+        )
+        val pinLast = stack(Destination.Agent("2"))
+        pinLast.leftInbox("2", pins, listShowing = false)
+        assertEquals(Destination.Agent("4"), pinLast.last())
 
         val none = Agents(listOf(RootSummary(id = "2", inbox = Inbox.SETTLED)), emptySet())
         val phone = stack(Destination.Agent("2"))
