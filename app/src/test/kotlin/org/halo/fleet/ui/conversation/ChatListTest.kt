@@ -132,12 +132,12 @@ class ChatListTest {
     fun `streamed text recomposes the preview and nothing else`() {
         val chat = ChatState(load = LoadState.Ready, history = messages(1..5))
         show(chat)
-        chat.preview = ChatItem.AgentReply(ChatItem.PREVIEW, parseMarkdown("Token 0"), copyText = null)
+        chat.preview = listOf(ChatItem.AgentReply(ChatItem.PREVIEW, parseMarkdown("Token 0"), copyText = null))
         compose.waitForIdle()
         val settled = counts.toMap()
 
         for (token in 1..20) {
-            chat.preview = ChatItem.AgentReply(ChatItem.PREVIEW, parseMarkdown("Token $token"), copyText = null)
+            chat.preview = listOf(ChatItem.AgentReply(ChatItem.PREVIEW, parseMarkdown("Token $token"), copyText = null))
             compose.waitForIdle()
         }
 
@@ -295,18 +295,20 @@ class ChatListTest {
         compose.onNodeWithText("Step 35").assertIsNotDisplayed()
     }
 
+    private fun streaming(key: String, text: String) = ChatItem.AgentReply(key, parseMarkdown(text), copyText = null)
+
     @Test
-    fun `a final reply split from the text before it keeps its place`() {
+    fun `replies in progress keep their places as the response arrives and folds`() {
         val lines = (1..40).joinToString("\n\n") { "Final line $it" }
         val chat = ChatState(load = LoadState.Ready, history = messages(1..1))
         show(chat)
-        val blocks = parseMarkdown("Searching first.") + parseMarkdown(lines)
-        chat.preview = ChatItem.AgentReply(ChatItem.PREVIEW, blocks, copyText = null, replyFrom = 1)
+        chat.previewAfter = "1"
+        chat.preview = listOf(streaming(ChatItem.PREVIEW, "Searching first."), streaming("preview:1", lines))
         compose.waitForIdle()
         val before = compose.onNodeWithText("Final line 1").getUnclippedBoundsInRoot()
 
-        chat.showHistory(messages(1..1) + ChatItem.Fold("fold:2", listOf(reply("event:2:earlier", "Searching first."))) + reply("event:2", lines))
-        chat.preview = null
+        chat.showHistory(messages(1..1) + ChatItem.Fold("fold:2", listOf(reply("event:2", "Searching first."))) + reply("event:2:1", lines))
+        chat.preview = emptyList()
         compose.waitForIdle()
 
         assertEquals(before, compose.onNodeWithText("Final line 1").getUnclippedBoundsInRoot())
@@ -314,35 +316,42 @@ class ChatListTest {
     }
 
     @Test
-    fun `a whole reply takes the place of the one in progress, and earlier history leaves it there`() {
-        val lines = (1..40).joinToString("\n\n") { "Final line $it" }
-        val chat = ChatState(load = LoadState.Ready, history = messages(101..101))
+    fun `an interrupted reply in progress leaves the view to the messages before it`() {
+        val chat = ChatState(load = LoadState.Ready, history = listOf(reply("event:2", "An earlier answer")) + messages(3..3))
         show(chat)
-        val blocks = parseMarkdown("Searching first.") + parseMarkdown(lines)
-        chat.preview = ChatItem.AgentReply(ChatItem.PREVIEW, blocks, copyText = null, replyFrom = 1)
+        chat.previewAfter = "3"
+        chat.preview = listOf(streaming(ChatItem.PREVIEW, (1..40).joinToString("\n\n") { "Line $it" }))
         compose.waitForIdle()
-        val before = compose.onNodeWithText("Searching first.").getUnclippedBoundsInRoot()
 
-        chat.history = listOf(reply("event:50", "An older answer")) + messages(101..101)
+        chat.showHistory(chat.history + ChatItem.Marker("event:4", MarkerKind.Interrupted))
+        chat.preview = emptyList()
         compose.waitForIdle()
-        assertEquals(before, compose.onNodeWithText("Searching first.").getUnclippedBoundsInRoot())
 
-        chat.history = chat.history + reply("event:102", "Searching first.\n\n$lines")
-        chat.preview = null
-        compose.waitForIdle()
-        assertEquals(before, compose.onNodeWithText("Searching first.").getUnclippedBoundsInRoot())
+        compose.onNodeWithText("Message 3").assertIsDisplayed()
     }
 
     @Test
-    fun `a fold the reader is on keeps its final response whole`() {
-        val chat = ChatState(load = LoadState.Ready)
-        chat.reading = { it == ChatItem.PREVIEW }
-        val earlier = reply("event:2:earlier", "Searching first.")
-        chat.showHistory(messages(1..1) + ChatItem.Fold("fold:2", listOf(earlier)) + reply("event:2", "Found it."))
+    fun `earlier history leaves replies in progress where they are`() {
+        val chat = ChatState(load = LoadState.Ready, history = messages(101..101))
+        show(chat)
+        chat.preview = listOf(streaming(ChatItem.PREVIEW, (1..40).joinToString("\n\n") { "Line $it" }))
+        compose.waitForIdle()
+        val before = compose.onNodeWithText("Line 1").getUnclippedBoundsInRoot()
 
-        val whole = chat.history.single { it.key == "event:2" } as ChatItem.AgentReply
-        assertEquals(listOf("event:1", "event:2"), chat.history.map { it.key })
-        assertEquals("Searching first.\n\nFound it.", whole.copyText)
+        chat.history = listOf(reply("event:50", "An older answer")) + messages(101..101)
+        compose.waitForIdle()
+
+        assertEquals(before, compose.onNodeWithText("Line 1").getUnclippedBoundsInRoot())
+    }
+
+    @Test
+    fun `a fold waits while the reader is on a reply in progress that it holds`() {
+        val chat = ChatState(load = LoadState.Ready, preview = listOf(streaming(ChatItem.PREVIEW, "Searching first."), streaming("preview:1", "Found")))
+        chat.previewAfter = "1"
+        chat.reading = { it == ChatItem.PREVIEW }
+        chat.showHistory(messages(1..1) + ChatItem.Fold("fold:2", listOf(reply("event:2", "Searching first."))) + reply("event:2:1", "Found it."))
+
+        assertEquals(listOf("event:1", "event:2", "event:2:1"), chat.history.map { it.key })
     }
 
     @Test
@@ -350,12 +359,13 @@ class ChatListTest {
         val lines = (1..40).joinToString("\n\n") { "Final line $it" }
         val chat = ChatState(load = LoadState.Ready, history = messages(1..1) + steps)
         show(chat)
-        chat.preview = ChatItem.AgentReply(ChatItem.PREVIEW, parseMarkdown(lines), copyText = null)
+        chat.previewAfter = "35"
+        chat.preview = listOf(streaming(ChatItem.PREVIEW, lines))
         compose.waitForIdle()
         val before = compose.onNodeWithText("Final line 1").getUnclippedBoundsInRoot()
 
         chat.showHistory(messages(1..1) + ChatItem.Fold("fold:36", steps) + reply("event:36", lines))
-        chat.preview = null
+        chat.preview = emptyList()
         compose.waitForIdle()
 
         assertEquals(before, compose.onNodeWithText("Final line 1").getUnclippedBoundsInRoot())

@@ -70,7 +70,7 @@ class ChatState(
     load: LoadState = LoadState.Loading(),
     metadata: AgentDetails? = null,
     history: List<ChatItem> = emptyList(),
-    preview: ChatItem.AgentReply? = null,
+    preview: List<ChatItem.AgentReply> = emptyList(),
     pending: List<ChatItem> = emptyList(),
     status: ChatStatus = ChatStatus(),
     older: OlderHistory = OlderHistory.None,
@@ -82,8 +82,12 @@ class ChatState(
         internal set
     var history: List<ChatItem> by mutableStateOf(history)
         internal set
-    var preview: ChatItem.AgentReply? by mutableStateOf(preview)
+    /** The response in progress, a reply for each run of its text. */
+    var preview: List<ChatItem.AgentReply> by mutableStateOf(preview)
         internal set
+
+    /** The cursor the response in progress follows. */
+    internal var previewAfter: String? = null
     var pending: List<ChatItem> by mutableStateOf(pending)
         internal set
     var status: ChatStatus by mutableStateOf(status)
@@ -108,7 +112,7 @@ class ChatState(
     /**
      * Shows [next] as the history. A fold waits to form while the reader,
      * scrolled back, has one of its messages in view, so nothing they read
-     * moves, and its final response stays whole.
+     * moves. The newest response's replies showed in progress until now.
      */
     internal fun showHistory(next: List<ChatItem>) {
         if (next === rendered) return
@@ -119,22 +123,10 @@ class ChatState(
             return
         }
         val known = history.mapTo(HashSet()) { it.key }
-        // The newest reply's earlier text showed in the reply in progress.
-        val newest = (next.lastOrNull() as? ChatItem.AgentReply)?.key
-        val read = { item: ChatItem ->
-            reading(item.key) || item.key == "$newest$EARLIER" && reading(ChatItem.PREVIEW)
-        }
-        val whole = HashMap<String, ChatItem.AgentReply>()
+        val streamed = streamedKeys(next, preview.map { it.key }, previewAfter)
+        val read = { item: ChatItem -> reading(item.key) || streamed[item.key]?.let(reading) == true }
         history = next.flatMap { item ->
-            when {
-                item is ChatItem.Fold && item.key !in known && item.items.any(read) -> item.items.filter { earlier ->
-                    val reply = earlier.key.removeSuffix(EARLIER)
-                    if (earlier is ChatItem.AgentReply && reply != earlier.key) whole[reply] = earlier
-                    reply == earlier.key
-                }
-                item is ChatItem.AgentReply && item.key in whole -> listOf(whole.getValue(item.key).joinedWith(item))
-                else -> listOf(item)
-            }
+            if (item is ChatItem.Fold && item.key !in known && item.items.any(read)) item.items else listOf(item)
         }
     }
 
@@ -207,12 +199,3 @@ class ReadingPositions {
         positions.keys.removeAll(agents.toSet())
     }
 }
-
-/** This text before a reply and the [reply], as the one response they are. */
-private fun ChatItem.AgentReply.joinedWith(reply: ChatItem.AgentReply) = ChatItem.AgentReply(
-    reply.key,
-    blocks + reply.blocks,
-    copyText = listOfNotNull(copyText, reply.copyText).joinToString("\n\n"),
-)
-
-private const val EARLIER = ":earlier"

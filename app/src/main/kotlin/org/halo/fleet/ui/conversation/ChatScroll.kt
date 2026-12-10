@@ -191,16 +191,12 @@ class ChatScroll(
         return ReadingPosition(end = false, key = first.key as? String, offset = list.firstVisibleItemScrollOffset)
     }
 
-    /**
-     * Whether the reader, scrolled back from the end, has some of the item
-     * with [key] in view, or of its first [height] pixels.
-     */
-    fun inView(key: Any, height: Int? = null): Boolean {
+    /** Whether the reader, scrolled back from the end, has some of the item with [key] in view. */
+    fun inView(key: Any): Boolean {
         if (following || !readerAway) return false
         val info = list.layoutInfo
         return info.visibleItemsInfo.any { item ->
-            val bottom = item.offset + (height ?: item.size)
-            item.key == key && bottom > info.viewportStartOffset + margin && item.offset < info.viewportEndOffset - margin
+            item.key == key && item.offset + item.size > info.viewportStartOffset + margin && item.offset < info.viewportEndOffset - margin
         }
     }
 

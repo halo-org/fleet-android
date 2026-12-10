@@ -150,10 +150,12 @@ Close the tracking issue and post a short summary in the release channel, with a
             ChatItem.Marker("event:3", MarkerKind.Interrupted),
             user("4", "Look at the worker queue too."),
         ),
-        preview = ChatItem.AgentReply(
-            ChatItem.PREVIEW,
-            parseMarkdown("Found **3 errors** in the worker queue so far:\n\n- `timeout` after 30 s\n- a missing"),
-            copyText = null,
+        preview = listOf(
+            ChatItem.AgentReply(
+                ChatItem.PREVIEW,
+                parseMarkdown("Found **3 errors** in the worker queue so far:\n\n- `timeout` after 30 s\n- a missing"),
+                copyText = null,
+            ),
         ),
         pending = listOf(ChatItem.UserMessage("message:9", "And the cron jobs, please.", emptyList())),
     )

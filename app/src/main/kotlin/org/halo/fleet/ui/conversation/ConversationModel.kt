@@ -583,6 +583,7 @@ class ConversationModel(
         chat.working = state.activity.turn == Turn.ACTIVE || state.pendingToolCalls.isNotEmpty()
         chat.showHistory(rendered.history)
         chat.preview = rendered.preview
+        chat.previewAfter = rendered.previewAfter
         chat.pending = rendered.pending
         chat.status = rendered.status
         chat.rising = rendered.rising
@@ -598,7 +599,7 @@ class ConversationModel(
      */
     private fun showCached() {
         cached.chat?.let { (state, rendered) ->
-            showChat(state, RenderedChat(rendered.history, null, rendered.pending, rendered.status, emptySet(), rendered.turn, rendered.queued))
+            showChat(state, RenderedChat(rendered.history, emptyList(), rendered.pending, rendered.status, emptySet(), rendered.turn, rendered.queued))
         }
         cached.trace?.let { rendered ->
             trace.update(

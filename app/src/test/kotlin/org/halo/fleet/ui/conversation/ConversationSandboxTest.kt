@@ -106,7 +106,7 @@ class ConversationSandboxTest {
         var sawIndicator = false
         withTimeout(30.seconds) {
             while (true) {
-                sawPreview = sawPreview || model.chat.preview != null
+                sawPreview = sawPreview || model.chat.preview.isNotEmpty()
                 sawIndicator = sawIndicator || model.chat.status.indicator != null
                 val last = model.chat.history.lastOrNull() as? ChatItem.AgentReply
                 if (last?.copyText == "Done reading." && model.chat.status.indicator == null) break
@@ -118,7 +118,7 @@ class ConversationSandboxTest {
         assertEquals(listOf("UserMessage", "AgentReply", "AgentReply"), kinds)
         assertTrue("a preview streamed", sawPreview)
         assertTrue("the agent was shown working", sawIndicator)
-        assertEquals(null, model.chat.preview)
+        assertEquals(emptyList<ChatItem.AgentReply>(), model.chat.preview)
 
         api.request(session, "/agents/$id", method = "DELETE")
         withTimeout(30.seconds) {

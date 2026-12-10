@@ -192,12 +192,12 @@ class ConversationModelTest {
         previews.trySend(ServerSentEvent("preview_block", """{"index":0,"type":"text"}""", null))
         previews.trySend(ServerSentEvent("preview_text", "Thinking aloud", null))
         runCurrent()
-        assertEquals(ChatItem.PREVIEW, model.chat.preview?.key)
+        assertEquals(listOf(ChatItem.PREVIEW), model.chat.preview.map { it.key })
         assertNull(model.chat.status.indicator)
 
         previews.trySend(SubscriptionUpdate.Status(SubscriptionStatus.Offline))
         runCurrent()
-        assertNull(model.chat.preview)
+        assertTrue(model.chat.preview.isEmpty())
     }
 
     @Test

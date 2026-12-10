@@ -85,16 +85,16 @@ class ChatRendererTest {
     @Test
     fun `user messages show their text, images and other blocks by type`() {
         val document = buildJsonObject { put("type", "document") }
-        val item = chatItem(input("1", text("Look"), image("42"), document, image("not-a-blob")))
-        assertEquals(ChatItem.UserMessage("event:1", "Look\n\n[document]", listOf("42")), item)
+        val items = chatItems(input("1", text("Look"), image("42"), document, image("not-a-blob")))
+        assertEquals(listOf(ChatItem.UserMessage("event:1", "Look\n\n[document]", listOf("42"))), items)
     }
 
     @Test
-    fun `replies show only their text, and nothing without text`() {
-        val item = chatItem(reply("2", reasoning, text("First"), call, text("Second"))) as ChatItem.AgentReply
-        assertEquals("First\n\nSecond", item.copyText)
-        assertEquals(2, item.blocks.size)
-        assertNull(chatItem(reply("3", reasoning, call)))
+    fun `replies show each run of their text, and nothing without text`() {
+        val items = chatItems(reply("2", reasoning, text("First"), text("Second"), call, text("Third")))
+        assertEquals(listOf("event:2", "event:2:1"), items.map { it.key })
+        assertEquals(listOf("First\n\nSecond", "Third"), items.map { (it as ChatItem.AgentReply).copyText })
+        assertEquals(emptyList<ChatItem>(), chatItems(reply("3", reasoning, call)))
     }
 
     @Test
@@ -104,8 +104,8 @@ class ChatRendererTest {
             put("call_id", "c1")
             putJsonObject("output") { putJsonArray("content") { content.forEach { add(it) } } }
         }
-        assertEquals(ChatItem.ToolImages("event:4", listOf("7")), chatItem(result(text("ok"), image("7"))))
-        assertNull(chatItem(result(text("ok"))))
+        assertEquals(listOf(ChatItem.ToolImages("event:4", listOf("7"))), chatItems(result(text("ok"), image("7"))))
+        assertEquals(emptyList<ChatItem>(), chatItems(result(text("ok"))))
     }
 
     @Test
@@ -115,24 +115,24 @@ class ChatRendererTest {
             put("call_id", "c1")
             putJsonObject("output") { putJsonArray("content") { add(text("Running in the background.")); add(image("7")) } }
         }
-        assertNull(chatItem(detach))
+        assertEquals(emptyList<ChatItem>(), chatItems(detach))
     }
 
     @Test
     fun `compactions and interruptions are markers, and other turn ends show nothing`() {
-        assertEquals(ChatItem.Marker("event:5", MarkerKind.Compacted), chatItem(event("5", "compaction")))
+        assertEquals(listOf(ChatItem.Marker("event:5", MarkerKind.Compacted)), chatItems(event("5", "compaction")))
         val interrupted = payload("6") {
             put("type", "turn_end")
             put("reason", "interrupted")
         }
-        assertEquals(ChatItem.Marker("event:6", MarkerKind.Interrupted), chatItem(interrupted))
+        assertEquals(listOf(ChatItem.Marker("event:6", MarkerKind.Interrupted)), chatItems(interrupted))
         val completed = payload("7") {
             put("type", "turn_end")
             put("reason", "completed")
         }
-        assertNull(chatItem(completed))
-        assertNull(chatItem(deleted("8")))
-        assertNull(chatItem(event("9", "something_new")))
+        for (event in listOf(completed, deleted("8"), event("9", "something_new"))) {
+            assertEquals(emptyList<ChatItem>(), chatItems(event))
+        }
     }
 
     private fun turnEnd(cursor: String, reason: String = "completed") = payload(cursor) {
@@ -162,7 +162,7 @@ class ChatRendererTest {
     }
 
     @Test
-    fun `the final response folds the text before its reply`() {
+    fun `each run of text is a reply, and only the turn's last stays out of the fold`() {
         val search = buildJsonObject {
             put("type", "provider_tool_call")
             put("call_id", "s")
@@ -170,19 +170,14 @@ class ChatRendererTest {
         }
         val response = reply("2", search, text("Search 1."), search, text("Search 2."), search, text("Found it."))
         val history = ChatRenderer().render(state(listOf(input("1", text("Find it")), response, turnEnd("3"))), null).history
-        assertEquals(listOf("event:1", "fold:2" to listOf("event:2:earlier"), "event:2"), keys(history))
-        assertEquals("Search 1.\n\nSearch 2.", ((history[1] as ChatItem.Fold).items.single() as ChatItem.AgentReply).copyText)
-        assertEquals("Found it.", (history[2] as ChatItem.AgentReply).copyText)
+        assertEquals(listOf("event:1", "fold:2" to listOf("event:2", "event:2:1"), "event:2:2"), keys(history))
 
         val preview = Preview(
             Preview.STREAMING,
             "1",
             listOf(PreviewBlock(0, "text", text = "Search 1."), PreviewBlock(1, "provider_tool_call"), PreviewBlock(2, "text", text = "Found")),
         )
-        assertEquals(1, previewReply(preview)?.replyFrom)
-        // A reply that shows nothing yet leaves the whole preview as it is.
-        val image = preview.copy(output = preview.output.dropLast(1) + PreviewBlock(2, "text", text = "![map](map.png)"))
-        assertEquals(0, previewReply(image)?.replyFrom)
+        assertEquals(listOf(ChatItem.PREVIEW, "preview:1"), previewReplies(preview).map { it.key })
     }
 
     @Test
@@ -200,7 +195,7 @@ class ChatRendererTest {
         val blank = working + reply("3", text(" \n ")) + turnEnd("4")
         for (events in listOf(working, interrupted, silent, blank)) {
             val history = ChatRenderer().render(state(events), null).history
-            assertEquals(events.mapNotNull { chatItem(it)?.key }, keys(history))
+            assertEquals(events.flatMap { chatItems(it) }.map { it.key }, keys(history))
         }
     }
 
@@ -220,13 +215,13 @@ class ChatRendererTest {
     fun `the preview shows its text blocks in order, until an event answers it`() {
         val renderer = ChatRenderer()
         val preview = streaming("1", "One", "Two")
-        val shown = renderer.render(state(listOf(input("1"))), preview).preview!!
+        val shown = renderer.render(state(listOf(input("1"))), preview).preview.single()
         assertEquals(listOf("One", "Two"), shown.blocks.map { (it as MarkdownBlock.Paragraph).text.text })
         assertTrue(shown.streaming)
 
         // The reply may arrive on its stream before the preview's stream says so.
         val answered = renderer.render(state(listOf(input("1"), reply("2", text("One Two")))), preview)
-        assertNull(answered.preview)
+        assertTrue(answered.preview.isEmpty())
     }
 
     @Test
@@ -234,7 +229,7 @@ class ChatRendererTest {
         val renderer = ChatRenderer()
         val thinking = Preview(Preview.STREAMING, "1", listOf(PreviewBlock(0, "reasoning", text = "Hmm")))
         val chat = renderer.render(state(listOf(input("1"))), thinking)
-        assertNull(chat.preview)
+        assertTrue(chat.preview.isEmpty())
         assertEquals(Indicator.Working, chat.status.indicator)
     }
 
