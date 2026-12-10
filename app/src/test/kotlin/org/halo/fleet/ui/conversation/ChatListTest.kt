@@ -64,10 +64,10 @@ class ChatListTest {
     private val counts = mutableMapOf<String, Int>()
 
     // Made once, outside composition, so that it is the same lambda however often the chat recomposes.
-    private val countingItem: @Composable LazyItemScope.(ChatItem, BlobImages, Boolean, (String) -> Unit) -> Unit =
-        { item, images, _, onOpenImage ->
+    private val countingItem: @Composable LazyItemScope.(ChatItem, BlobImages, Boolean, Modifier, (String) -> Unit) -> Unit =
+        { item, images, _, modifier, onOpenImage ->
             counts.merge(item.key, 1, Int::plus)
-            ChatItemView(item, images, onOpenImage)
+            ChatItemView(item, images, onOpenImage, modifier)
         }
 
     private fun show(chat: ChatState, positions: MutableList<ReadingPosition>? = null) {
@@ -182,7 +182,7 @@ class ChatListTest {
         val grown = mutableStateOf(0.dp)
         compose.setContent {
             FleetTheme(lightColorScheme()) {
-                ChatList(chat, images, onLoadOlder = {}, onLeave = {}, itemContent = { item, images, _, onOpenImage ->
+                ChatList(chat, images, onLoadOlder = {}, onLeave = {}, itemContent = { item, images, _, _, onOpenImage ->
                     Column {
                         ChatItemView(item, images, onOpenImage)
                         if (item.key == "event:30") Spacer(Modifier.height(grown.value))
@@ -259,6 +259,70 @@ class ChatListTest {
         queued.intValue = 0
         compose.waitForIdle()
         assertLastAbove()
+    }
+
+    private fun reply(key: String, text: String) = ChatItem.AgentReply(key, parseMarkdown(text), copyText = text)
+
+    private val steps = (31..35).map { reply("event:$it", "Step $it") }
+
+    @Test
+    fun `a fold opens and closes in place`() {
+        val chat = ChatState(load = LoadState.Ready, history = messages(1..1) + ChatItem.Fold("fold:36", steps) + reply("event:36", "Done."))
+        show(chat)
+        compose.onNodeWithText("Step 31").assertDoesNotExist()
+
+        compose.onNodeWithText("5 earlier messages").performClick()
+        compose.onNodeWithText("Step 31").assertIsDisplayed()
+
+        compose.onNodeWithText("5 earlier messages").performClick()
+        compose.onNodeWithText("Step 31").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a fold that forms keeps the final reply where it was read`() {
+        val lines = (1..40).joinToString("\n\n") { "Final line $it" }
+        val chat = ChatState(load = LoadState.Ready, history = messages(1..1) + steps)
+        show(chat)
+        chat.preview = ChatItem.AgentReply(ChatItem.PREVIEW, parseMarkdown(lines), copyText = null)
+        compose.waitForIdle()
+        val before = compose.onNodeWithText("Final line 1").getUnclippedBoundsInRoot()
+
+        chat.showHistory(messages(1..1) + ChatItem.Fold("fold:36", steps) + reply("event:36", lines))
+        chat.preview = null
+        compose.waitForIdle()
+
+        assertEquals(before, compose.onNodeWithText("Final line 1").getUnclippedBoundsInRoot())
+        compose.onNodeWithText("Step 35").assertDoesNotExist()
+    }
+
+    @Test
+    fun `opening a fold at the end shows its first message`() {
+        val steps = (101..150).map { reply("event:$it", "Step $it") }
+        val chat = ChatState(load = LoadState.Ready, history = messages(1..1) + ChatItem.Fold("fold:151", steps) + reply("event:151", "Done."))
+        show(chat)
+
+        compose.onNodeWithText("50 earlier messages").performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Step 101").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a fold waits to form while the reader has one of its messages in view`() {
+        val steps = (31..35).map { step -> reply("event:$step", (0..10).joinToString("\n\n") { "Step $step.$it" }) }
+        val chat = ChatState(
+            load = LoadState.Ready,
+            history = messages(1..30) + steps,
+            restore = ReadingPosition(end = false, key = "event:33", offset = 0),
+        )
+        show(chat)
+        val before = compose.onNodeWithText("Step 33.0").getUnclippedBoundsInRoot().top
+
+        chat.showHistory(messages(1..30) + ChatItem.Fold("fold:36", steps) + reply("event:36", "Done."))
+        compose.waitForIdle()
+
+        assertTrue(chat.history.none { it is ChatItem.Fold })
+        assertEquals(before, compose.onNodeWithText("Step 33.0").getUnclippedBoundsInRoot().top)
     }
 
     @Test

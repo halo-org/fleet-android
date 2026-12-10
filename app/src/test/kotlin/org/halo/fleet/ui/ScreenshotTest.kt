@@ -180,6 +180,10 @@ class ScreenshotTest(private val appearance: Appearance) {
     @Test
     fun agentReading() = captureAgents("agent_reading", open = Destination.Agent(SampleAgents.READY), chat = SampleConversation.reading())
 
+    /** Two finished turns, the first with its earlier messages folded and the second with them open. */
+    @Test
+    fun agentFolded() = captureAgents("agent_folded", open = Destination.Agent(SampleAgents.READY), chat = SampleConversation.folded())
+
     /** The end of the same conversation, where only the latest reply shows its copy button. */
     @Test
     fun conversationEnd() = captureConversation("conversation_end", SampleConversation.reading().apply { restore = null })

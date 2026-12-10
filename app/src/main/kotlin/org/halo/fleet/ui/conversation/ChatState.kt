@@ -2,6 +2,7 @@ package org.halo.fleet.ui.conversation
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -32,8 +33,9 @@ enum class OlderHistory { None, Available, Loading, Failed }
  * in view, which places the reader in the other view, chat or Trace, when
  * [key] is not there. [oldest] is the oldest cursor loaded, or `0` when
  * everything was. [trace] and [selected] say whether Trace showed and
- * which row's details were open. [focusRow] gives focus to the row at
- * [key], as for a call opened from its subagent.
+ * which row's details were open, and [folds] which folds were open in
+ * chat. [focusRow] gives focus to the row at [key], as for a call opened
+ * from its subagent.
  */
 @Immutable
 data class ReadingPosition(
@@ -45,6 +47,7 @@ data class ReadingPosition(
     val trace: Boolean = false,
     val selected: String? = null,
     val focusRow: Boolean = false,
+    val folds: Set<String> = emptySet(),
 )
 
 /**
@@ -87,6 +90,42 @@ class ChatState(
         internal set
     var older: OlderHistory by mutableStateOf(older)
         internal set
+
+    /** Keys of the folds that are open. */
+    var folds: Set<String> by mutableStateOf(emptySet())
+        internal set
+
+    /** [history] as the list shows it, with each open fold's messages after it. */
+    val shown: List<ChatItem> by derivedStateOf {
+        val folds = folds
+        this.history.flatMap { item -> if (item is ChatItem.Fold && item.key in folds) listOf(item) + item.items else listOf(item) }
+    }
+
+    fun toggleFold(key: String) {
+        folds = if (key in folds) folds - key else folds + key
+    }
+
+    /**
+     * Shows [next] as the history. A fold waits to form while the reader,
+     * scrolled back, has one of its messages in view, so nothing they read moves.
+     */
+    internal fun showHistory(next: List<ChatItem>) {
+        if (next === rendered) return
+        rendered = next
+        val reading = reading
+        history = if (reading == null) {
+            next
+        } else {
+            val known = history.mapTo(HashSet()) { it.key }
+            next.flatMap { item ->
+                val waits = item is ChatItem.Fold && item.key !in known && item.items.any { reading(it.key) }
+                if (waits) (item as ChatItem.Fold).items else listOf(item)
+            }
+        }
+    }
+
+    /** The history as last rendered, before any fold waited. */
+    private var rendered: List<ChatItem>? = null
 
     /** What the composer needs to know about the agent's turn. */
     var turn: TurnState by mutableStateOf(TurnState())
@@ -131,6 +170,9 @@ class ChatState(
 
     /** Reads where the reader is while the chat shows, for switching to Trace. */
     internal var position: (() -> ReadingPosition)? = null
+
+    /** Whether the reader, scrolled back from the end, has the item with a key in view, while the chat shows. */
+    internal var reading: ((String) -> Boolean)? = null
 }
 
 /** Where each agent was left, for the rest of the session. */

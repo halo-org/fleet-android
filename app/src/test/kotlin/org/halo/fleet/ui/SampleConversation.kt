@@ -121,6 +121,26 @@ Close the tracking issue and post a short summary in the release channel, with a
         restore = ReadingPosition(end = false, key = "event:1"),
     )
 
+    /** Two finished turns, read from the top, with the first turn's earlier messages folded and the second's open. */
+    fun folded() = ChatState(
+        load = LoadState.Ready,
+        history = listOf(
+            user("1", "Why does the release build fail?"),
+            ChatItem.Fold(
+                "fold:5",
+                listOf(reply("2", "I'll check the CI configuration first."), reply("4", "The release step pins an older toolchain.")),
+            ),
+            reply("5", "The release step pins Rust 1.84, but the flake needs 1.86. Updating the pin fixes it."),
+            user("6", "Update it and run the tests."),
+            ChatItem.Fold(
+                "fold:10",
+                listOf(reply("7", "Updated the pin in `release.yml`."), reply("9", "Running the tests now.")),
+            ),
+            reply("10", "Done. All **214** tests pass."),
+        ),
+        restore = ReadingPosition(end = false, key = "event:1"),
+    ).apply { folds = setOf("fold:10") }
+
     /** A response streaming in after a steering message, at the conversation's end. */
     fun streaming() = ChatState(
         load = LoadState.Ready,

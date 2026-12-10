@@ -123,7 +123,7 @@ class ConversationModel(
 
     private val saved = positions[agent]
 
-    val chat = ChatState(restore = saved?.takeUnless { it.trace })
+    val chat = ChatState(restore = saved?.takeUnless { it.trace }).apply { folds = saved?.folds.orEmpty() }
 
     val trace = TraceState()
 
@@ -310,7 +310,12 @@ class ConversationModel(
 
     private fun remember(position: ReadingPosition): ReadingPosition {
         if (revision == null || chat.load == LoadState.Deleted) return position
-        val saved = position.copy(oldest = if (hasOlder) oldest else "0", trace = trace.showing, selected = trace.selected)
+        val saved = position.copy(
+            oldest = if (hasOlder) oldest else "0",
+            trace = trace.showing,
+            selected = trace.selected,
+            folds = chat.folds,
+        )
         positions[agent] = saved
         // The screen may come back without the model going, as after rotation.
         return saved
@@ -576,7 +581,7 @@ class ConversationModel(
         nameParent(state.metadata)
         chat.activity = state.activity
         chat.working = state.activity.turn == Turn.ACTIVE || state.pendingToolCalls.isNotEmpty()
-        chat.history = rendered.history
+        chat.showHistory(rendered.history)
         chat.preview = rendered.preview
         chat.pending = rendered.pending
         chat.status = rendered.status

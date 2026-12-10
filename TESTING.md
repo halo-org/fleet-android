@@ -136,6 +136,9 @@ These need a Fleet with halo-org/fleet#84, which counts the agents each call cre
 - [ ] Watch a long reply stream in at the end of a chat. → Scrolling stays smooth, the view follows the end, and nothing above it jumps.
 - [ ] Scroll up while a reply streams. → The view stays where you left it, and the jump-to-latest button appears.
 - [ ] Watch a reply arrive at the end of a chat. → It rises a few pixels into place.
+- [ ] Ask for work that takes several tool calls, with the agent writing between them, and watch to the end, once with a short final reply and once with a long one. → Each message shows while it works. When the final reply finishes, the messages before it fade into “N earlier messages” above it, and the reply does not move. Tap the line: they open beside a quiet rule, and tap again to close them.
+- [ ] Do the same, but scroll back to one of the earlier messages before the final reply finishes. → That message stays in place and nothing folds. Scroll to the end and send another message: the earlier turn folds.
+- [ ] Open a fold, then close it with a tap. → It shrinks under its line, and the line stays where it was.
 - [ ] Open Trace while a tool's arguments stream, tap the row to open its details, select part of the text, and let more arrive. → The selection stays.
 - [ ] Open a large tool result in Trace. → It shows on demand without a hitch.
 - [ ] Drag past the top and bottom of the agent list, a chat and Trace. → Each stretches on its own; nothing refreshes or moves the screen around it.

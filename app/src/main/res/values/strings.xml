@@ -132,6 +132,10 @@
     <string name="agent_response">Agent response</string>
     <string name="agent_response_in_progress">Agent response in progress</string>
     <string name="tool_images">Tool images</string>
+    <plurals name="earlier_messages">
+        <item quantity="one">%d earlier message</item>
+        <item quantity="other">%d earlier messages</item>
+    </plurals>
     <string name="context_compacted">Context compacted</string>
     <string name="interrupted">Interrupted</string>
     <string name="working">Working…</string>

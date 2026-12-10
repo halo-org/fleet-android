@@ -238,7 +238,8 @@ class Conversation {
     private fun publish() {
         if (!changed) return
         changed = false
-        mutableState.value = ConversationState(metadata, activity, orderedEvents(), pendingMessages(), pendingToolCalls(), subagents())
+        val loadedFrom = loadedRanges.minOfWithOrNull(DecimalOrder) { it.from } ?: "0"
+        mutableState.value = ConversationState(metadata, activity, orderedEvents(), pendingMessages(), pendingToolCalls(), subagents(), loadedFrom)
     }
 
     private companion object {
@@ -258,6 +259,8 @@ class ConversationState(
     val pendingToolCalls: List<ToolCallRecord>,
     /** How many agents each tool call has created, by call ID, for calls that created any. */
     val subagents: Map<String, Long> = emptyMap(),
+    /** Where the history loaded in pages starts. Events before it arrived alone, outside any page. */
+    val loadedFrom: String = "0",
 )
 
 /** A call's count of the agents it created, as read at [revision]. */

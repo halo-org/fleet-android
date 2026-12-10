@@ -182,6 +182,15 @@ class ChatScroll(
         return ReadingPosition(end = false, key = first.key as? String, offset = list.firstVisibleItemScrollOffset)
     }
 
+    /** Whether the reader, scrolled back from the end, has some of the item with [key] in view. */
+    fun inView(key: Any): Boolean {
+        if (following) return false
+        val info = list.layoutInfo
+        return info.visibleItemsInfo.any { item ->
+            item.key == key && item.offset + item.size > info.viewportStartOffset + margin && item.offset < info.viewportEndOffset - margin
+        }
+    }
+
     /**
      * Where the reader is, with the cursor of the first event in view by
      * [cursorOf] an item's key, for keeping that event in view in another view.

@@ -135,6 +135,51 @@ class ChatRendererTest {
         assertNull(chatItem(event("9", "something_new")))
     }
 
+    private fun turnEnd(cursor: String, reason: String = "completed") = payload(cursor) {
+        put("type", "turn_end")
+        put("reason", reason)
+    }
+
+    private fun keys(items: List<ChatItem>): List<Any> =
+        items.map { item -> if (item is ChatItem.Fold) item.key to item.items.map { it.key } else item.key }
+
+    @Test
+    fun `a completed turn folds the messages before its final reply`() {
+        val events = listOf(
+            input("1", text("Fix the build")),
+            reply("2", text("Reading the config."), call),
+            event("3", "tool_result"),
+            input("4", text("Check the flake too")),
+            reply("5", text("Checking the flake."), call),
+            reply("6", text("Done.")),
+            turnEnd("7"),
+        )
+        val history = ChatRenderer().render(state(events), null).history
+        assertEquals(
+            listOf("event:1", "fold:4" to listOf("event:2"), "event:4", "fold:6" to listOf("event:5"), "event:6"),
+            keys(history),
+        )
+    }
+
+    @Test
+    fun `events before the loaded history belong to no turn`() {
+        val events = listOf(reply("2", text("Earlier.")), reply("201", text("Reading."), call), reply("202", text("Done.")), turnEnd("203"))
+        val history = ChatRenderer().render(ConversationState(null, Activity(), events, emptyList(), emptyList(), loadedFrom = "201"), null).history
+        assertEquals(listOf("event:2", "fold:202" to listOf("event:201"), "event:202"), keys(history))
+    }
+
+    @Test
+    fun `turns that did not complete with a shown reply keep their messages`() {
+        val working = listOf(input("1", text("Fix the build")), reply("2", text("Reading the config."), call))
+        val interrupted = working + turnEnd("3", "interrupted")
+        val silent = working + reply("3", reasoning) + turnEnd("4")
+        val blank = working + reply("3", text(" \n ")) + turnEnd("4")
+        for (events in listOf(working, interrupted, silent, blank)) {
+            val history = ChatRenderer().render(state(events), null).history
+            assertEquals(events.mapNotNull { chatItem(it)?.key }, keys(history))
+        }
+    }
+
     @Test
     fun `items of unchanged events are reused`() {
         val renderer = ChatRenderer()
