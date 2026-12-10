@@ -42,7 +42,7 @@ class LauncherTest {
 
     @Test
     fun `icons have every adaptive layer`() {
-        for (id in listOf(R.mipmap.ic_launcher, R.drawable.ic_shortcut_new_agent)) {
+        for (id in listOf(R.mipmap.ic_launcher, R.drawable.ic_shortcut_new_agent, R.drawable.ic_shortcut_agent)) {
             val icon = context.getDrawable(id) as AdaptiveIconDrawable
             assertNotNull(icon.background)
             assertNotNull(icon.foreground)

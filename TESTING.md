@@ -131,6 +131,11 @@ These need a Fleet with halo-org/fleet#84, which counts the agents each call cre
 - [ ] Paste a copied image into the composer, and insert a GIF from the keyboard. → Each becomes a tile that uploads.
 - [ ] On a tablet, drag an image from Files onto the composer. → It becomes a tile.
 - [ ] Share an image from Photos or Files to Fleet. → The new-agent page opens with the image attached.
+- [ ] Share a link from the browser to Fleet. → The new-agent page opens with the link in the draft, after anything already typed there.
+- [ ] Let two agents finish, then share a link and then an image. → The share sheet offers both agents by title, with Fleet's chat icon. Choosing one opens it with the link in its draft or the image attached, unsent.
+- [ ] Long-press Fleet's launcher icon. → **New agent** and the agents waiting for you, most recent first. Settle one, here or in Fleet Web, and open Fleet. → It leaves the menu and the share sheet.
+- [ ] Drag a waiting agent from the launcher's menu to the home screen, then delete the agent. → The home screen shortcut greys out and says the agent was deleted.
+- [ ] Sign out. → No agent shows in the launcher's menu or the share sheet.
 - [ ] Send an animated GIF. → It plays in chat, in Trace and full size.
 - [ ] Open an image in chat, pinch and pan it, and double-tap in and out. → It zooms around the fingers and never pans past its edges.
 - [ ] Attach an image in airplane mode, then turn the network back on and retry the tile. → The tile says it failed, and uploads on retry.

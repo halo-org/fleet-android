@@ -34,8 +34,12 @@ import org.halo.fleet.session.Session
 import org.halo.fleet.session.SessionState
 import org.halo.fleet.session.SessionStore
 import org.halo.fleet.session.KeystoreTokenCipher
+import org.halo.fleet.shortcuts.AgentShortcuts
 import java.io.File
 import kotlin.time.Duration.Companion.seconds
+
+/** Content shared to the app: to the [agent] whose shortcut it was shared to, or else for a new agent. */
+data class Shared(val agent: String?, val text: String?, val images: List<Uri>)
 
 /** The app's long-lived objects, created once per process. */
 class AppContainer(private val application: Application) {
@@ -63,8 +67,11 @@ class AppContainer(private val application: Application) {
         reconnects = merge(network.regained, foreground.returns),
     )
 
+    /** Shortcuts to the agents waiting for the user. */
+    val agentShortcuts = AgentShortcuts(application)
+
     /** Shows Fleet's notifications. */
-    val notifications = AgentNotifications(application)
+    val notifications = AgentNotifications(application, agentShortcuts)
 
     /** Sends replies written in notifications. */
     val replies = AgentReplies(sessions, api, notifications)
@@ -103,8 +110,8 @@ class AppContainer(private val application: Application) {
 
     private var signedIn: SignedInSession? = null
 
-    /** Images shared to the app, waiting for the new-agent page to attach them. */
-    val sharedImages = MutableStateFlow<List<Uri>>(emptyList())
+    /** Content shared to the app, in order, waiting for drafts to take it. */
+    val shared = MutableStateFlow<List<Shared>>(emptyList())
 
     /** Text shared to the app, such as the address a sign-in page finished on, waiting for its sign-in. */
     val sharedText = MutableStateFlow<String?>(null)
@@ -124,7 +131,10 @@ class AppContainer(private val application: Application) {
                     signedIn = null
                 }
                 // Another server's agents may come next.
-                if (state is SessionState.SignedOut) notifications.dismissAll()
+                if (state is SessionState.SignedOut) {
+                    notifications.dismissAll()
+                    launch(Dispatchers.IO) { agentShortcuts.clear() }
+                }
             }
         }
     }
@@ -140,6 +150,7 @@ class AppContainer(private val application: Application) {
             network,
             drafts,
             notifications,
+            agentShortcuts,
             device,
             openWebPage = application::openWebPage,
             acceptSignInAddresses = ::acceptSignInAddresses,

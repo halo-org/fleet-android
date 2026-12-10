@@ -419,4 +419,23 @@ class ComposerTest {
         runCurrent()
         assertEquals(JsonPrimitive("Image"), writes[1].message["title"])
     }
+
+    @Test
+    fun `shared text follows what the draft already has`() = runTest {
+        val composer = composer()
+        type(composer, "7", "Look at this:")
+        composer.share("7", "https://example.com/log")
+        composer.share(NEW_AGENT, "Fresh")
+        assertEquals("Look at this:\n\nhttps://example.com/log", composer.draft("7").text.text.toString())
+        assertEquals("Fresh", composer.draft(NEW_AGENT).text.text.toString())
+    }
+
+    @Test
+    fun `shared text that would make the draft too long is left out`() = runTest {
+        val composer = composer()
+        type(composer, "7", "x".repeat(MAX_DRAFT_LENGTH - 5))
+        composer.share("7", "longer than five")
+        assertEquals(MAX_DRAFT_LENGTH - 5, composer.draft("7").text.text.length)
+        assertNotNull(composer.messages.current)
+    }
 }

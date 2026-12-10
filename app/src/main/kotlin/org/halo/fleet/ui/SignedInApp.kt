@@ -81,6 +81,7 @@ import androidx.core.content.edit
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.getAndUpdate
 import org.halo.fleet.AppContainer
 import org.halo.fleet.session.LOCAL_NETWORK_PERMISSION
 import org.halo.fleet.session.needsLocalNetworkAccess
@@ -123,7 +124,6 @@ private fun AskForLocalNetwork(signedIn: SignedInSession) {
 @OptIn(ExperimentalMaterial3AdaptiveApi::class)
 @Composable
 fun SignedInApp(signedIn: SignedInSession, container: AppContainer) {
-    val sharedImages = container.sharedImages
     LifecycleStartEffect(signedIn) {
         signedIn.start()
         onStopOrDispose { signedIn.stop() }
@@ -226,12 +226,15 @@ fun SignedInApp(signedIn: SignedInSession, container: AppContainer) {
         }
     }
     LaunchedEffect(signedIn) {
-        // Images shared to the app start a new agent with them attached.
-        sharedImages.collect { uris ->
-            if (uris.isEmpty()) return@collect
-            sharedImages.value = emptyList()
-            backStack.showNewAgent(currentTwoPane)
-            signedIn.composer.attach(NEW_AGENT, imageFiles(context.contentResolver, uris))
+        // Content shared to the app goes into the draft of the agent it was shared to, or of a new agent.
+        container.shared.filter { it.isNotEmpty() }.collect {
+            for (shared in container.shared.getAndUpdate { emptyList() }) {
+                val agent = shared.agent
+                if (agent != null) backStack.show(Destination.Agent(agent)) else backStack.showNewAgent(currentTwoPane)
+                val draft = agent ?: NEW_AGENT
+                shared.text?.let { signedIn.composer.share(draft, it) }
+                if (shared.images.isNotEmpty()) signedIn.composer.attach(draft, imageFiles(context.contentResolver, shared.images))
+            }
         }
     }
     LaunchedEffect(signedIn) {

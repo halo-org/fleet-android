@@ -16,6 +16,7 @@ import org.halo.fleet.api.TestServer
 import org.halo.fleet.session.Session
 import org.halo.fleet.session.SessionStore
 import org.halo.fleet.session.StandInCipher
+import org.halo.fleet.shortcuts.AgentShortcuts
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -33,7 +34,7 @@ class AgentRepliesTest {
     private val manager = application.getSystemService(NotificationManager::class.java)
     private val server = TestServer()
     private val sessions = SessionStore(application, StandInCipher)
-    private val notifications = AgentNotifications(application)
+    private val notifications = AgentNotifications(application, AgentShortcuts(application))
     private val replies = AgentReplies(sessions, FleetApi(lazyOf(OkHttpClient.Builder().followRedirects(false).followSslRedirects(false).build())), notifications)
 
     @Before

@@ -237,7 +237,7 @@ fun ComposerBar(
                     enabled = enabled,
                     placeholder = { Text(placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 1, maxHeightInLines = 8),
-                    inputTransformation = InputTransformation.maxLength(MAX_LENGTH),
+                    inputTransformation = InputTransformation.maxLength(MAX_DRAFT_LENGTH),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     textStyle = MaterialTheme.typography.bodyLarge,
                     colors = TextFieldDefaults.colors(
@@ -314,7 +314,6 @@ private fun Modifier.above(): Modifier = layout { measurable, constraints ->
     layout(placeable.width, 0) { placeable.place(0, -placeable.height) }
 }
 
-private const val MAX_LENGTH = 200_000
 private const val MIN_LINES = 2
 /** The text field's padding above and below its text. */
 private val FIELD_PADDING = 32.dp

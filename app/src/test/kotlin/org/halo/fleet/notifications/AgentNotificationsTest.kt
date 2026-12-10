@@ -4,9 +4,11 @@ import android.Manifest
 import android.app.Application
 import android.app.NotificationManager
 import android.content.Intent
+import android.content.pm.ShortcutManager
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.serialization.json.Json
+import org.halo.fleet.shortcuts.AgentShortcuts
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -21,7 +23,7 @@ class AgentNotificationsTest {
 
     private val application = ApplicationProvider.getApplicationContext<Application>()
     private val manager = application.getSystemService(NotificationManager::class.java)
-    private val notifications = AgentNotifications(application)
+    private val notifications = AgentNotifications(application, AgentShortcuts(application))
 
     @Before
     fun allow() = shadowOf(application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
@@ -156,6 +158,12 @@ class AgentNotificationsTest {
         notifications.receive(finished("123", "Second."), SERVER)
         notifications.replied("123", first - 1)
         assertEquals(listOf("agent-123" to "Second."), shown())
+    }
+
+    @Test
+    fun aFinishedAgentIsOfferedForSharing() {
+        notifications.receive(finished("123"), SERVER)
+        assertEquals(listOf("agent-123"), application.getSystemService(ShortcutManager::class.java).dynamicShortcuts.map { it.id })
     }
 
     @Test

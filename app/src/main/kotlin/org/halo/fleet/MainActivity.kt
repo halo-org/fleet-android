@@ -17,7 +17,9 @@ import android.widget.FrameLayout
 import androidx.compose.ui.platform.ComposeView
 import androidx.activity.enableEdgeToEdge
 import org.halo.fleet.notifications.AgentNotifications
+import kotlinx.coroutines.flow.update
 import org.halo.fleet.session.SessionState
+import org.halo.fleet.shortcuts.AgentShortcuts
 import org.halo.fleet.ui.ACTION_NEW_AGENT
 import org.halo.fleet.ui.shortcutFor
 import org.halo.fleet.ui.shortcutList
@@ -63,28 +65,33 @@ class MainActivity : ComponentActivity() {
     private fun receive(intent: Intent?) {
         val container = (application as FleetApplication).container
         receiveShared(intent)
-        receiveText(intent)
         AgentNotifications.agentOf(intent)?.let { container.openAgent.value = it }
         if (intent?.action == ACTION_NEW_AGENT) container.openNewAgent.value = true
     }
 
-    /** Images shared to the app go to the new-agent page. */
+    /**
+     * Text and images shared to the app go into a draft: that of the agent
+     * whose shortcut they were shared to, or else a new agent's. Text shared
+     * to **Finish sign-in** goes to the sign-in waiting for it.
+     */
     private fun receiveShared(intent: Intent?) {
-        if (intent?.type?.startsWith("image/") != true) return
-        val uris = when (intent.action) {
-            Intent.ACTION_SEND -> listOfNotNull(intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java))
-            Intent.ACTION_SEND_MULTIPLE -> intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
-            else -> return
+        if (intent?.action != Intent.ACTION_SEND && intent?.action != Intent.ACTION_SEND_MULTIPLE) return
+        val container = (application as FleetApplication).container
+        val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.takeIf { it.isNotBlank() }
+        if (intent.component?.className == SIGN_IN_ADDRESS) {
+            container.sharedText.value = text
+            return
         }
-        val shared = (application as FleetApplication).container.sharedImages
-        if (uris.isNotEmpty()) shared.value += uris
-    }
-
-    /** Text shared to the app, which a sign-in waiting for the address its page finished on takes. */
-    private fun receiveText(intent: Intent?) {
-        if (intent?.action != Intent.ACTION_SEND || intent.type != "text/plain") return
-        val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return
-        (application as FleetApplication).container.sharedText.value = text
+        val images = if (intent.type?.startsWith("image/") != true) {
+            emptyList()
+        } else if (intent.action == Intent.ACTION_SEND) {
+            listOfNotNull(intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java))
+        } else {
+            intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+        }
+        if (text == null && images.isEmpty()) return
+        val shared = Shared(AgentShortcuts.agentOf(intent.getStringExtra(Intent.EXTRA_SHORTCUT_ID)), text, images)
+        container.shared.update { it + shared }
     }
 
     /** Holds the first frame, and so the system splash screen, until the session is read. */
@@ -101,6 +108,8 @@ class MainActivity : ComponentActivity() {
         )
     }
 }
+
+private const val SIGN_IN_ADDRESS = "org.halo.fleet.SignInAddress"
 
 /**
  * Asks for access to content dropped from other apps, such as images, so

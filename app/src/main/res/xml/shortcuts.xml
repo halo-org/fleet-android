@@ -9,4 +9,10 @@
             android:targetClass="org.halo.fleet.MainActivity"
             android:targetPackage="org.halo.fleet" />
     </shortcut>
+    <!-- Agents' shortcuts take text and images shared to them. -->
+    <share-target android:targetClass="org.halo.fleet.MainActivity">
+        <data android:mimeType="text/plain" />
+        <data android:mimeType="image/*" />
+        <category android:name="org.halo.fleet.category.AGENT" />
+    </share-target>
 </shortcuts>

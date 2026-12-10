@@ -12,9 +12,13 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.halo.fleet.api.ConnectionStatus
 import org.halo.fleet.api.Connectivity
 import org.halo.fleet.api.DefaultNetwork
@@ -35,6 +39,8 @@ import org.halo.fleet.session.Session
 import org.halo.fleet.skills.SkillStore
 import org.halo.fleet.ui.usage.UsageChoices
 import org.halo.fleet.usage.UsageReader
+import org.halo.fleet.shortcuts.AgentShortcuts
+import org.halo.fleet.shortcuts.waitingAgents
 import org.halo.fleet.sync.AgentCollection
 import org.halo.fleet.sync.Inbox
 import org.halo.fleet.sync.RootSummary
@@ -60,6 +66,7 @@ class SignedInSession(
     network: DefaultNetwork,
     drafts: File,
     val notifications: AgentNotifications,
+    private val shortcuts: AgentShortcuts,
     val device: DeviceNotifications,
     openWebPage: (String) -> Boolean = { false },
     private val acceptSignInAddresses: (Boolean) -> Unit = {},
@@ -192,6 +199,13 @@ class SignedInSession(
             }
         }
         scope.launch {
+            // Shortcuts follow the agents waiting for the user, once every one of them has loaded.
+            combine(agents.state, roles.titles) { state, roleTitles -> if (state.complete) waitingAgents(state, roleTitles) else null }
+                .filterNotNull()
+                .conflate()
+                .collect { waiting -> withContext(Dispatchers.IO) { shortcuts.show(waiting) } }
+        }
+        scope.launch {
             // Addresses can be shared to the app only while a sign-in waits for one.
             snapshotFlow { signIns.awaitingAddress }.distinctUntilChanged().collect(acceptSignInAddresses)
         }
@@ -259,6 +273,7 @@ class SignedInSession(
         knownAgents.forget(removed)
         actions.forget(removed)
         notifications.dismiss(removed)
+        scope.launch(Dispatchers.IO) { shortcuts.deleted(removed) }
     }
 
     fun close() {

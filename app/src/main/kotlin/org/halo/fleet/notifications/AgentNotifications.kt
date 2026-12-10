@@ -13,6 +13,7 @@ import android.graphics.drawable.Icon
 import android.net.Uri
 import org.halo.fleet.MainActivity
 import org.halo.fleet.R
+import org.halo.fleet.shortcuts.AgentShortcuts
 import kotlinx.serialization.json.Json
 import java.util.concurrent.ConcurrentHashMap
 
@@ -21,7 +22,7 @@ import java.util.concurrent.ConcurrentHashMap
  * replaces, and none for the agent open on screen. Opening one shows its
  * agent, and its agent can be answered from it once the phone is unlocked.
  */
-class AgentNotifications(private val context: Context) {
+class AgentNotifications(private val context: Context, private val shortcuts: AgentShortcuts) {
 
     private val manager by lazy { context.getSystemService(NotificationManager::class.java) }
 
@@ -48,6 +49,8 @@ class AgentNotifications(private val context: Context) {
         val builder = builder(notice.title, notice.body, notice.agent, posted) ?: return
         if (notice.agent != null && server != null) builder.addAction(replyAction(notice.agent, notice.title, server, posted))
         post(notice.agent, builder.build())
+        // A finished agent waits for the user, so it is offered where things are shared.
+        if (notice.agent != null && server != null) shortcuts.push(notice.agent, notice.title)
     }
 
     /**

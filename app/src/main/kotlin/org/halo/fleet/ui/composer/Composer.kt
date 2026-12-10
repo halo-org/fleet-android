@@ -144,7 +144,29 @@ class Composer(
         draft
     }
 
-    fun attach(key: String, files: List<ImageFile>) = attachments.add(key, files)
+    /** Attaches [files] to draft [key], once the saved drafts are read, so that they join any images saved with it. */
+    suspend fun attach(key: String, files: List<ImageFile>) {
+        loaded.await()
+        attachments.add(key, files)
+    }
+
+    /**
+     * Adds [text] shared to the app to the end of draft [key], once the
+     * saved drafts are read. Text that would make the draft too long is
+     * left out, and the user is told.
+     */
+    suspend fun share(key: String, text: String) {
+        loaded.await()
+        val draft = draft(key).text
+        val separator = if (draft.text.isEmpty()) "" else "\n\n"
+        if (draft.text.length + separator.length + text.length > MAX_DRAFT_LENGTH) {
+            return messages.show(SHARED_TOO_LONG, agent = key.takeUnless { it == NEW_AGENT })
+        }
+        draft.edit {
+            append(separator)
+            append(text)
+        }
+    }
 
     /**
      * Sends draft [key]: a message to that agent, or for [NEW_AGENT] a new
@@ -338,5 +360,9 @@ class Composer(
         const val BLOCKED = "An earlier send is still unconfirmed. Retry it before sending a different message."
         const val RESTORE = "Restore"
         const val RETRY = "Retry"
+        const val SHARED_TOO_LONG = "The shared text is too long to add to this draft."
     }
 }
+
+/** The longest draft the composer takes, in characters. */
+const val MAX_DRAFT_LENGTH = 200_000
