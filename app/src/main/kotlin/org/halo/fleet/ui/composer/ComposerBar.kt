@@ -23,6 +23,7 @@ import androidx.compose.foundation.content.consume
 import androidx.compose.foundation.content.contentReceiver
 import androidx.compose.foundation.content.hasMediaType
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -32,6 +33,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.maxLength
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
@@ -128,6 +131,7 @@ fun ComposerBar(
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(ImageLimits.MAX_COUNT)) { uris ->
         if (uris.isNotEmpty()) onAttach(uris)
     }
+    val camera = rememberCameraCapture { currentAttach(listOf(it)) }
     val receiver = remember {
         object : ReceiveContentListener {
             override fun onDragEnter() {
@@ -254,14 +258,11 @@ fun ComposerBar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    IconButton(
-                        onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                    AttachButton(
                         enabled = attachEnabled,
-                        shapes = IconButtonDefaults.shapes(),
-                        colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
-                    ) {
-                        Icon(painterResource(R.drawable.ic_add_photo), contentDescription = stringResource(R.string.attach_images))
-                    }
+                        onPhotos = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                        onCamera = camera,
+                    )
                     Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         if (role != null) RoleChip(role, onOpenRole)
                         chips()
@@ -317,3 +318,40 @@ private fun Modifier.above(): Modifier = layout { measurable, constraints ->
 private const val MIN_LINES = 2
 /** The text field's padding above and below its text. */
 private val FIELD_PADDING = 32.dp
+
+/** Attaches images: from the photo picker, or with a choice of it or the camera when there is one. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun AttachButton(enabled: Boolean, onPhotos: () -> Unit, onCamera: (() -> Unit)?) {
+    var choosing by remember { mutableStateOf(false) }
+    Box {
+        IconButton(
+            onClick = { if (onCamera == null) onPhotos() else choosing = true },
+            enabled = enabled,
+            shapes = IconButtonDefaults.shapes(),
+            colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
+        ) {
+            Icon(painterResource(R.drawable.ic_add_photo), contentDescription = stringResource(R.string.attach_images))
+        }
+        if (onCamera != null) {
+            DropdownMenu(expanded = choosing && enabled, onDismissRequest = { choosing = false }) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.attach_photos)) },
+                    leadingIcon = { Icon(painterResource(R.drawable.ic_photo_library), contentDescription = null) },
+                    onClick = {
+                        choosing = false
+                        onPhotos()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.attach_camera)) },
+                    leadingIcon = { Icon(painterResource(R.drawable.ic_photo_camera), contentDescription = null) },
+                    onClick = {
+                        choosing = false
+                        onCamera()
+                    },
+                )
+            }
+        }
+    }
+}

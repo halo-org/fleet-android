@@ -169,6 +169,8 @@
     <string name="queue">Queue</string>
     <string name="queue_detail">Send after this turn</string>
     <string name="attach_images">Attach images</string>
+    <string name="attach_photos">Photos</string>
+    <string name="attach_camera">Camera</string>
     <string name="remove_attachment">Remove %1$s</string>
     <string name="uploading_percent">Uploading %1$d%%</string>
     <string name="queued_messages">Queued messages</string>
