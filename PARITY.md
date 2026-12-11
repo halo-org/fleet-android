@@ -282,7 +282,7 @@ Each item is a behavior of Fleet Web (`fleet-web/`) that the Android app must ha
 - [x] `preview_block` and `preview_text` are ignored while compacting (tested)
 - [x] A preview is discarded once a loaded event has a cursor after the preview's `input_cursor` and is a `model_response`, `compaction` or `turn_end`, or is of any type while compacting. This holds whether the event comes from a page or an update, and whichever stream arrives first (tested)
 - [x] A compacting preview survives a stale interrupt update and ends only with a later `preview` that clears it (tested)
-- [x] Chat shows the streaming preview's text blocks, sorted by index, as agent replies in progress (“Agent response in progress”), one for each run of text, without a copy button (tested, screenshot) — Android: each keeps room for the actions its finished reply will have
+- [x] Chat shows the streaming preview's text blocks, sorted by index, as agent replies, one for each run of text. A run that another block follows has ended and has **Copy response** while the rest streams. The run still streaming is an agent reply in progress (“Agent response in progress”), without a copy button (tested, screenshot) — Android: each keeps room for the actions its finished reply will have
 - [x] Streaming appends text without recomposing the whole conversation — Android: only the preview item recomposes for each token (tested: composition counts while 20 tokens arrive)
 - [x] Trace never shows a preview that a committed event has made obsolete (tested)
 

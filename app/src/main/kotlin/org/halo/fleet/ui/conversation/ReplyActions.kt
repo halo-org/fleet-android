@@ -26,6 +26,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -55,6 +56,13 @@ import org.halo.fleet.ui.MenuItem
 import org.halo.fleet.ui.onSecondaryClick
 
 /**
+ * Shows text on its own to select from, where the reply that asks for it
+ * may give way to another, as a reply in progress does to the one that
+ * answers it. Without it, a reply shows its own.
+ */
+internal val LocalSelectText = staticCompositionLocalOf<((List<MarkdownBlock>) -> Unit)?> { null }
+
+/**
  * A finished reply's [content], which a long-press or a right click opens a
  * small menu on, at the pointer: **Copy**, and **Select text**, which shows
  * the reply on its own to select from. Screen readers find both as actions
@@ -76,6 +84,8 @@ internal fun ReplyActions(reply: ChatItem.AgentReply, modifier: Modifier = Modif
     var menuOpen by remember { mutableStateOf(false) }
     var height by remember { mutableStateOf(0) }
     var selecting by remember { mutableStateOf(false) }
+    val selectText = LocalSelectText.current
+    val select = { if (selectText != null) selectText(reply.blocks) else selecting = true }
     val copyLabel = stringResource(R.string.copy_response)
     val selectLabel = stringResource(R.string.select_text)
     val copy = { scope.launch { clipboard.copy(copyLabel, text) } }
@@ -102,7 +112,7 @@ internal fun ReplyActions(reply: ChatItem.AgentReply, modifier: Modifier = Modif
                         true
                     },
                     CustomAccessibilityAction(selectLabel) {
-                        selecting = true
+                        select()
                         true
                     },
                 )
@@ -133,7 +143,7 @@ internal fun ReplyActions(reply: ChatItem.AgentReply, modifier: Modifier = Modif
                     count = 2,
                     onClick = {
                         menuOpen = false
-                        selecting = true
+                        select()
                     },
                 )
             }
@@ -145,7 +155,7 @@ internal fun ReplyActions(reply: ChatItem.AgentReply, modifier: Modifier = Modif
 /** A reply over the whole window, where a long-press or double-tap starts selecting its text. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SelectTextDialog(blocks: List<MarkdownBlock>, onClose: () -> Unit) {
+internal fun SelectTextDialog(blocks: List<MarkdownBlock>, onClose: () -> Unit) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),

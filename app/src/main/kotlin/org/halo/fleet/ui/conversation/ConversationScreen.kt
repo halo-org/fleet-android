@@ -208,6 +208,8 @@ internal fun ChatList(
     }
     var positioned by remember { mutableStateOf(false) }
     var viewing by remember { mutableStateOf<String?>(null) }
+    // Text being selected stays open while the reply it came from gives way to another.
+    var selecting by remember { mutableStateOf<List<MarkdownBlock>?>(null) }
     val currentLoadOlder by rememberUpdatedState(onLoadOlder)
     val currentLeave by rememberUpdatedState(onLeave)
     val header = LocalHeaderFocus.current
@@ -301,7 +303,8 @@ internal fun ChatList(
     val focusScrolling = remember(bringIntoView, scroll, insets) { bringIntoView.uncovered(insets).reporting(scroll::stopFollowing) }
     BoxWithConstraints(modifier.fillMaxSize().then(insets.modifier)) {
         val side = readingMargin(maxWidth)
-        CompositionLocalProvider(LocalBringIntoViewSpec provides focusScrolling) {
+        val selectText = remember { { blocks: List<MarkdownBlock> -> selecting = blocks } }
+        CompositionLocalProvider(LocalBringIntoViewSpec provides focusScrolling, LocalSelectText provides selectText) {
             LazyColumn(
                 state = list,
                 modifier = Modifier
@@ -377,6 +380,7 @@ internal fun ChatList(
         }
     }
     viewing?.let { ImageViewer(it, images, onClose = { viewing = null }) }
+    selecting?.let { SelectTextDialog(it, onClose = { selecting = null }) }
 }
 
 /**

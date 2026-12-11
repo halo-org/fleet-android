@@ -178,6 +178,8 @@ class ChatRendererTest {
             listOf(PreviewBlock(0, "text", text = "Search 1."), PreviewBlock(1, "provider_tool_call"), PreviewBlock(2, "text", text = "Found")),
         )
         assertEquals(listOf(ChatItem.PREVIEW, "preview:1"), previewReplies(preview).map { it.key })
+        // A run another block follows can be copied while the rest streams.
+        assertEquals(listOf("Search 1.", null), previewReplies(preview).map { it.copyText })
     }
 
     @Test

@@ -290,25 +290,35 @@ private fun foldTurn(turn: List<Pair<Event, List<ChatItem>>>, items: MutableList
 /**
  * The keys in [preview] of the replies in progress that followed [after],
  * by the keys of the replies in [history] that took their place: those of
- * the newest response, when it came after them, matched from the last.
+ * the newest response, when it came after them, run by run.
  */
 internal fun streamedKeys(history: List<ChatItem>, preview: List<String>, after: String?): Map<String, String> {
     if (preview.isEmpty() || after == null) return emptyMap()
     val replies = history.flatMap { if (it is ChatItem.Fold) it.items else listOf(it) }.filterIsInstance<ChatItem.AgentReply>()
     val newest = replies.lastOrNull()?.key?.let(::eventCursor)?.takeIf { compareDecimal(it, after) > 0 } ?: return emptyMap()
-    val keys = replies.map { it.key }.filter { eventCursor(it) == newest }
-    return keys.takeLast(preview.size).zip(preview.takeLast(keys.size)).toMap()
+    val keys = replies.mapTo(HashSet()) { it.key }
+    return preview.mapNotNull { key ->
+        val run = key.removePrefix(ChatItem.PREVIEW)
+        "$EVENT$newest$run".takeIf { it in keys }?.let { it to key }
+    }.toMap()
 }
 
 /** The cursor in `event:<cursor>` or `event:<cursor>:<run>`. */
 internal fun eventCursor(key: String): String? = key.takeIf { it.startsWith(EVENT) }?.removePrefix(EVENT)?.substringBefore(':')
 
-/** The response in progress, as a reply in progress for each run of its text that has some. */
+/**
+ * The response in progress, as a reply for each run of its text that has
+ * some. A run that another block follows has ended, and can be copied
+ * while the rest streams.
+ */
 fun previewReplies(preview: Preview): List<ChatItem.AgentReply> {
     if (preview.status != Preview.STREAMING) return emptyList()
     val blocks = preview.output.sortedBy { it.index }
-    return textRuns(blocks) { block -> block.text.takeIf { block.type == TEXT } }.mapIndexedNotNull { run, texts ->
-        agentReply(if (run == 0) ChatItem.PREVIEW else "${ChatItem.PREVIEW}:$run", texts, copyText = null)
+    val runs = textRuns(blocks) { block -> block.text.takeIf { block.type == TEXT } }
+    val ended = blocks.lastOrNull()?.type != TEXT
+    return runs.mapIndexedNotNull { run, texts ->
+        val copyText = if (run < runs.lastIndex || ended) texts.joinToString("\n\n") else null
+        agentReply(if (run == 0) ChatItem.PREVIEW else "${ChatItem.PREVIEW}:$run", texts, copyText)
     }
 }
 

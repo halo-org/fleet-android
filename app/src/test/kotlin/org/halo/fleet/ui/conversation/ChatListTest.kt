@@ -24,6 +24,9 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -352,6 +355,35 @@ class ChatListTest {
         chat.showHistory(messages(1..1) + ChatItem.Fold("fold:2", listOf(reply("event:2", "Searching first."))) + reply("event:2:1", "Found it."))
 
         assertEquals(listOf("event:1", "event:2", "event:2:1"), chat.history.map { it.key })
+    }
+
+    @Test
+    fun `a reply in progress is matched by its run, even before the next run shows`() {
+        val chat = ChatState(load = LoadState.Ready, preview = listOf(streaming(ChatItem.PREVIEW, "Searching first.")))
+        chat.previewAfter = "1"
+        chat.reading = { it == ChatItem.PREVIEW }
+        chat.showHistory(messages(1..1) + ChatItem.Fold("fold:2", listOf(reply("event:2", "Searching first."))) + reply("event:2:1", "Found it."))
+
+        assertEquals(listOf("event:1", "event:2", "event:2:1"), chat.history.map { it.key })
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun `text being selected stays open as the response arrives`() {
+        val chat = ChatState(load = LoadState.Ready, history = messages(1..1))
+        show(chat)
+        chat.previewAfter = "1"
+        val note = ChatItem.AgentReply(ChatItem.PREVIEW, parseMarkdown("A finished note."), copyText = "A finished note.")
+        chat.preview = listOf(note, streaming("preview:1", "Found"))
+        compose.waitForIdle()
+        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.CustomActions)).performCustomAccessibilityActionWithLabel("Select text")
+        compose.onNodeWithText("Select text").assertIsDisplayed()
+
+        chat.showHistory(messages(1..1) + reply("event:2", "A finished note.") + reply("event:2:1", "Found it."))
+        chat.preview = emptyList()
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Select text").assertIsDisplayed()
     }
 
     @Test
