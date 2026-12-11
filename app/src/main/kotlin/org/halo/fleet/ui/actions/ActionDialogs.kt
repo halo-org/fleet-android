@@ -128,12 +128,13 @@ fun RenameDialog(
 ) {
     val focus = remember { FocusRequester() }
     val locked = edit.saving || edit.operation != null
-    LaunchedEffect(edit) { focus.requestFocus() }
     AlertDialog(
         onDismissRequest = onDismiss,
         properties = properties,
         title = { Text(stringResource(R.string.rename_title)) },
         text = {
+            // The dialog's content composes after its caller, so the field only exists from here.
+            LaunchedEffect(edit) { focus.requestFocus() }
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
                     state = edit.field,
