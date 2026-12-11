@@ -42,7 +42,7 @@ fun ShortMessageHost(messages: ShortMessages, modifier: Modifier = Modifier) {
                 it,
                 containsIcons = true,
                 containsText = true,
-                containsControls = message.action != null,
+                containsControls = true,
             ) ?: it
         }
         val result = withTimeoutOrNull(millis) {
