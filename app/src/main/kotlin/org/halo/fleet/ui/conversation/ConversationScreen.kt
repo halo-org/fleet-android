@@ -216,7 +216,7 @@ internal fun ChatList(
     val listed = remember { arrayOf(emptyList<ChatItem>()) }
     val scroll = remember(list) {
         with(density) {
-            ChatScroll(list, scope, margin = 16.dp.toPx(), latestDistance = 80.dp.toPx()) {
+            ChatScroll(list, scope, margin = 16.dp.toPx(), latestDistance = 80.dp.toPx(), stepLimit = FOLLOW_STEP.toPx()) {
                 val shown = listed[0]
                 if (chat.preview.isNotEmpty()) shown.size else shown.lastIndex.takeIf { it >= 0 && shown[it] is ChatItem.AgentReply }
             }
@@ -240,6 +240,8 @@ internal fun ChatList(
     val pending = chat.pending
     val status = chat.status
     val rising = chat.rising
+    // An item that arrived live rises the first time it shows, and only then.
+    val rises = @Composable { key: String -> (key in rising).also { if (it) SideEffect { chat.rose(key) } } }
     // Only the newest finished reply shows its actions; the others keep them behind a long-press.
 
     val folded = remember(chat.history, chat.folds) { chat.history.foldedItems(chat.folds) }
@@ -340,6 +342,7 @@ internal fun ChatList(
                 // fold that forms over messages in view fades its line in itself. Nothing moves
                 // with a spring, which would trail behind a fold as it closes.
                 items(history, key = { it.key }, contentType = { it.contentType }) { item ->
+                    val rise = rises(item.key)
                     if (item is ChatItem.Fold) {
                         val open = item.key in chat.folds
                         val motion = motions[item.key]
@@ -372,11 +375,11 @@ internal fun ChatList(
                                 closing -= item.key
                                 scroll.releaseFold()
                             },
-                            modifier = Modifier.riseIn(item.key in rising),
+                            modifier = Modifier.riseIn(rise),
                         )
                     } else {
                         val last = folded[item.key]
-                        itemContent(item, images, item.key in rising, if (last == null) Modifier else Modifier.foldRule(last, MESSAGE_GAP)) {
+                        itemContent(item, images, rise, if (last == null) Modifier else Modifier.foldRule(last, MESSAGE_GAP)) {
                             viewing = it
                         }
                     }
@@ -387,7 +390,7 @@ internal fun ChatList(
                     }
                 }
                 items(pending, key = { it.key }, contentType = { it.contentType }) { item ->
-                    itemContent(item, images, item.key in rising, Modifier) { viewing = it }
+                    itemContent(item, images, rises(item.key), Modifier) { viewing = it }
                 }
                 status.indicator?.let { indicator ->
                     item(key = INDICATOR, contentType = INDICATOR) { WorkingIndicator(indicator, Modifier.itemMotion(this, move = false, fadeOut = false)) }
@@ -865,12 +868,15 @@ internal fun OlderHistoryStatus(older: OlderHistory, onRetry: () -> Unit, modifi
     }
 }
 
-/** Messages that arrive live at the end rise into place. */
+/**
+ * Messages that arrive live at the end rise into place, as gently as a reply
+ * in progress fades in. One that starts to [rise] rises all the way, though
+ * the next update no longer says it arrived.
+ */
 @Composable
 private fun Modifier.riseIn(rise: Boolean): Modifier {
-    if (!rise) return this
-    val progress = remember { Animatable(0f) }
-    val spec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    val progress = remember { if (rise) Animatable(0f) else null } ?: return this
+    val spec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     LaunchedEffect(progress) { progress.animateTo(1f, spec) }
     return graphicsLayer {
         alpha = progress.value
@@ -919,6 +925,9 @@ private val FOLD_INSET = 8.dp
 private val FOLD_INDENT = 18.dp
 private val FOLD_RULE = 1.dp
 private val CUT_FADE = 40.dp
+
+/** How far following moves the view at once, about two lines of text. */
+internal val FOLLOW_STEP = 48.dp
 
 /** How far a forming fold has closed when its messages have faded out and its line starts to fade in. */
 private const val FADE_THROUGH = 0.7f

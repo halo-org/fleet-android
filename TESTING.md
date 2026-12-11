@@ -151,6 +151,7 @@ These need a Fleet with halo-org/fleet#84, which counts the agents each call cre
 - [ ] Watch a long reply stream in at the end of a chat. → Scrolling stays smooth, the view follows the end, and nothing above it jumps.
 - [ ] Scroll up while a reply streams. → The view stays where you left it, and the jump-to-latest button appears.
 - [ ] Watch a reply arrive at the end of a chat. → It rises a few pixels into place.
+- [ ] With a provider that streams in large chunks, watch several turns that write commentary between tool calls, at the end of a long chat. → Each message makes its room with a glide and fades in, never jumping into place or appearing at once, and “Working…” below it glides in too.
 - [ ] Ask for replies with and without web searches, and watch each finish several times. → The streamed text turns into the finished reply in place, without vanishing, “Working…” or fading back in.
 - [ ] Ask for work that takes several tool calls, with the agent writing between them, and watch to the end, once with a short final reply and once with a long one. → Each message shows while it works. When the final reply finishes, the messages before it fade into “N earlier messages” above it, and the reply does not move. Tap the line: they open beside a quiet rule, and tap again to close them.
 - [ ] Do the same, but scroll back to one of the earlier messages before the final reply finishes. → That message stays in place and nothing folds. Scroll to the end and send another message: the earlier turn folds.

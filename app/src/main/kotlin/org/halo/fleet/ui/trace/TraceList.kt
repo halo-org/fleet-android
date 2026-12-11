@@ -74,6 +74,7 @@ import kotlinx.coroutines.launch
 import org.halo.fleet.R
 import org.halo.fleet.ui.itemMotion
 import org.halo.fleet.sync.compareDecimal
+import org.halo.fleet.ui.conversation.FOLLOW_STEP
 import org.halo.fleet.ui.conversation.ChatScroll
 import org.halo.fleet.ui.conversation.END_GAP
 import org.halo.fleet.ui.conversation.edgeFades
@@ -116,7 +117,7 @@ fun TraceList(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val scroll = remember(list) {
-        with(density) { ChatScroll(list, scope, margin = 16.dp.toPx(), latestDistance = 80.dp.toPx()) { null } }
+        with(density) { ChatScroll(list, scope, margin = 16.dp.toPx(), latestDistance = 80.dp.toPx(), stepLimit = FOLLOW_STEP.toPx()) { null } }
     }
     var positioned by remember { mutableStateOf(false) }
     val focus = remember { TraceFocus() }

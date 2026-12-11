@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.MotionDurationScale
@@ -85,6 +86,35 @@ class GlideTest {
         assertEquals(0, moved)
         assertEquals(-20f, spec.calculateScrollDistance(-20f, 50f, 400f))
         assertEquals(1, moved)
+    }
+
+    @Test
+    fun `content that arrives as a glide ends glides in too`() {
+        lateinit var scroll: ChatScroll
+        lateinit var scope: CoroutineScope
+        val rows = mutableIntStateOf(100)
+        compose.setContent {
+            val list = rememberLazyListState()
+            scope = rememberCoroutineScope { Scale(1f) }
+            scroll = remember { ChatScroll(list, scope, margin = 0f, latestDistance = 0f, stepLimit = 10f, response = { null }) }
+            LazyColumn(state = list, modifier = Modifier.height(400.dp)) {
+                items(rows.intValue) { Text("Row $it", Modifier.height(50.dp)) }
+            }
+        }
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        compose.runOnUiThread { scope.launch { scroll.toLatest(smooth = true) } }
+        repeat(18) { compose.mainClock.advanceTimeByFrame() }
+
+        compose.runOnIdle { rows.intValue += 3 }
+        val left = (1..40).map {
+            compose.mainClock.advanceTimeByFrame()
+            compose.runOnIdle { scroll.distanceFromEnd() }
+        }
+
+        val grown = left.first()
+        assertTrue("$left", left.zipWithNext { before, after -> before - after }.max() < grown / 2)
+        assertEquals(0f, left.last(), 1f)
     }
 
     @Test

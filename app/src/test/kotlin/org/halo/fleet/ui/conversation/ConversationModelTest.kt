@@ -36,6 +36,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.time.Duration.Companion.seconds
+import org.halo.fleet.sync.event
 import java.io.IOException
 
 /** Opening, following, resetting and paging one agent's conversation against a fake Fleet. */
@@ -147,6 +149,25 @@ class ConversationModelTest {
 
         model.stop()
         assertEquals(listOf(SubscriptionStatus.Live, null), statuses)
+    }
+
+    @Test
+    fun `a message that arrives live keeps rising through the next update, for a second`() = runTest {
+        fleet.agent(listOf(input("1")))
+        val model = model()
+        model.start()
+        runCurrent()
+
+        fleet.update("11", listOf(reply("2", "Hello")))
+        runCurrent()
+        assertEquals(setOf("event:2"), model.chat.rising)
+        fleet.update("12", listOf(event("3", EventPayload.TOOL_RESULT)))
+        runCurrent()
+        assertEquals(setOf("event:2"), model.chat.rising)
+
+        advanceTimeBy(1.seconds)
+        runCurrent()
+        assertEquals(emptySet<String>(), model.chat.rising)
     }
 
     @Test

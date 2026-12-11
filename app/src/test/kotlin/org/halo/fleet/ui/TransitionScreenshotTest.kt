@@ -41,10 +41,11 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Partway through three transitions on a phone: an agent coming forward
- * over the list along the shared axis, the list's rows crossfading in place
- * from Ready to Working, and a turn's earlier messages fading out as their
- * fold closes, before its line fades in.
+ * Partway through four transitions on a phone: an agent coming forward over
+ * the list along the shared axis, the list's rows crossfading in place from
+ * Ready to Working, a turn's earlier messages fading out as their fold
+ * closes, before its line fades in, and a message that arrived live rising
+ * into place.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -85,6 +86,24 @@ class TransitionScreenshotTest {
             chat.showHistory(listOf(question, ChatItem.Fold("fold:3", listOf(early, reply("event:3", note))), reply("event:3:1", final)))
             chat.preview = emptyList()
         }
+    }
+
+    @Test
+    fun risingMessage() {
+        val answer = reply("event:2", "A message that arrived live, partway through rising into place.")
+        val chat = ChatState(load = LoadState.Ready, history = listOf(question))
+        compose.setContent { FleetTheme(fleetColorScheme(dark = false)) { ChatList(chat, SampleConversation.images, onLoadOlder = {}, onLeave = {}) } }
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        compose.runOnIdle {
+            chat.showHistory(listOf(question, answer))
+            chat.rising = setOf(answer.key)
+        }
+        repeat(4) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+        }
+        compose.onRoot().captureRoboImage("src/test/screenshots/transition_message_rises_phone_light.png")
     }
 
     private val question = ChatItem.UserMessage("event:1", "How do folds work?", emptyList())

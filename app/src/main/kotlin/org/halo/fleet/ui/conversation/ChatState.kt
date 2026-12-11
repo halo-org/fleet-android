@@ -166,9 +166,14 @@ class ChatState(
         latestRequests++
     }
 
-    /** Keys that arrived live at the end and rise into place. */
+    /** Keys that arrived live at the end in the last second, which rise into place as they first show. */
     var rising: Set<String> by mutableStateOf(emptySet())
         internal set
+
+    /** Says that the item with [key] has started to rise, so that it does not rise again if it shows again. */
+    fun rose(key: String) {
+        if (key in rising) rising -= key
+    }
 
     /** Where to open the conversation once it is ready: null for its end. */
     var restore: ReadingPosition? = restore

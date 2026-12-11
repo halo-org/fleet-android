@@ -499,6 +499,53 @@ class ChatListTest {
         assertFalse("the latest button showed", latest)
     }
 
+    @Test
+    fun `a chunk of text at the end glides into view rather than jumping`() {
+        val chat = ChatState(load = LoadState.Ready, history = messages(1..12))
+        show(chat)
+        val top = { compose.onNodeWithText("Message 12").getUnclippedBoundsInRoot().top.value }
+        val start = top()
+
+        compose.mainClock.autoAdvance = false
+        chat.previewAfter = "12"
+        chat.preview = listOf(streaming(ChatItem.PREVIEW, "A first line of the chunk.\n\nAnd a second one."))
+        val tops = (1..30).map {
+            compose.mainClock.advanceTimeByFrame()
+            top()
+        }
+
+        val moves = (listOf(start) + tops).zipWithNext { before, after -> before - after }
+        assertTrue(moves.sum() > 0f)
+        assertTrue("$moves", moves.max() < moves.sum() / 2)
+    }
+
+    @Test
+    fun `a reply that grows past the view as it glides in stops at its top`() {
+        val chat = ChatState(load = LoadState.Ready, history = messages(1..12))
+        show(chat)
+
+        val frames = { count: Int ->
+            repeat(count) {
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+            }
+        }
+        compose.mainClock.autoAdvance = false
+        compose.runOnIdle {
+            chat.previewAfter = "12"
+            chat.preview = listOf(streaming(ChatItem.PREVIEW, "Reply line 1\n\nReply line 2"))
+        }
+        frames(3)
+        compose.runOnIdle { chat.preview = listOf(streaming(ChatItem.PREVIEW, (1..40).joinToString("\n\n") { "Reply line $it" })) }
+        frames(60)
+
+        val top = compose.onAllNodesWithText("Reply line 1").fetchSemanticsNodes().single().boundsInRoot.top
+        assertTrue("$top", top >= 0f && top <= with(compose.density) { 24.dp.toPx() })
+        compose.mainClock.autoAdvance = true
+        compose.onNodeWithContentDescription("Scroll to latest").performClick()
+        compose.onNode(hasScrollAction()).assert(hasScrollToEnd())
+    }
+
     /** Shows [before] at its end, then [after], and checks that its first message and final reply move in step as folds close. */
     private fun assertMovesTogether(before: List<ChatItem>, after: List<ChatItem>) {
         val chat = ChatState(load = LoadState.Ready, history = before)

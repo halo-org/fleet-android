@@ -83,6 +83,8 @@ class ChatScroll(
     private val margin: Float,
     /** How far from the end the latest button shows, in pixels. */
     private val latestDistance: Float,
+    /** How far following moves the view at once, in pixels. It glides further, so that a large chunk of text does not jump. */
+    private val stepLimit: Float = Float.POSITIVE_INFINITY,
     private val response: () -> Int?,
 ) {
     var following: Boolean by mutableStateOf(true)
@@ -155,7 +157,7 @@ class ChatScroll(
             val step = followStep(remaining, if (seekingEnd) null else responseTop(), viewportHeight())
             following = step.follow
             when {
-                step.smooth -> glideTo(if (step.follow) ::distanceFromEnd else ::responseTop)
+                step.smooth || step.by > stepLimit -> glideTo(if (step.follow) ::followDistance else ::responseTop)
                 step.by >= 1f -> list.scrollBy(step.by)
             }
         }
@@ -284,13 +286,21 @@ class ChatScroll(
             try {
                 list.scroll {
                     val scale = coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
-                    val start = withFrameMillis { it }
+                    var start = withFrameMillis { it }
+                    var frame = start
                     var before = 0f
+                    var left = 0f
                     while (true) {
-                        val elapsed = withFrameMillis { it } - start
-                        val now = if (scale == 0f) 1f else glideProgress(elapsed / scale)
+                        val previous = frame
+                        frame = withFrameMillis { it }
                         val remaining = glideTarget?.invoke() ?: break
-                        scrollBy(glideStep(remaining, before, now))
+                        // Content that arrives as it glides starts a glide of its own, rather than a dash to finish in time.
+                        if (remaining - left > stepLimit) {
+                            start = previous
+                            before = 0f
+                        }
+                        val now = if (scale == 0f) 1f else glideProgress((frame - start) / scale)
+                        left = remaining - scrollBy(glideStep(remaining, before, now))
                         before = now
                         if (now >= 1f) break
                     }
@@ -315,6 +325,20 @@ class ChatScroll(
         val last = info.visibleItemsInfo.lastOrNull() ?: return 0f
         val unseen = info.totalItemsCount - 1 - last.index
         return (last.offset + last.size + info.afterContentPadding - space - info.viewportEndOffset).toFloat() + unseen * averageSize()
+    }
+
+    /**
+     * How far following goes from here: to the end, unless content that
+     * arrives brings the end below the newest response's top, where it then
+     * stops following, as it would have had the content come at once.
+     */
+    private fun followDistance(): Float {
+        val end = distanceFromEnd()
+        val top = if (seekingEnd) null else responseTop()
+        if (top == null || top < 0f || top >= end) return end
+        following = false
+        glideTarget = ::responseTop
+        return top
     }
 
     /** How far the newest response's top, less [margin], is below the viewport's top, or null without one. */

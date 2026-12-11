@@ -138,6 +138,9 @@ class ConversationModel(
     private var started = false
     private var running: Job? = null
     private var rendering: Job? = null
+
+    /** The arrival each key that arrived live last came with, which ends its rising after a while. */
+    private val arrivals = HashMap<String, Any>()
     private var tracing: Job? = null
     private var loadingOlder: Job? = null
 
@@ -555,10 +558,11 @@ class ConversationModel(
         rendering?.cancel()
         val renderer = ChatRenderer()
         rendering = viewModelScope.launch {
+            // The state flow drops what the renderer has no time for. Each render it makes reaches the chat, since
+            // what arrived live is told once, against the render before.
             log.view
                 .map { view -> view.state to renderer.render(view.state, view.preview, view.ended) }
                 .flowOn(decoding)
-                .conflate()
                 .collect { (state, rendered) ->
                     if (log === conversation) cached.chat = state to rendered
                     showChat(state, rendered)
@@ -596,10 +600,24 @@ class ConversationModel(
         chat.previewAfter = rendered.previewAfter
         chat.pending = rendered.pending
         chat.status = rendered.status
-        chat.rising = rendered.rising
+        // Renders can come closer together than frames, so the next one must not undo a message's arrival before it shows.
+        if (rendered.rising.isNotEmpty()) arrive(rendered.rising)
         chat.turn = rendered.turn
         chat.queued = rendered.queued
         chat.load = LoadState.Ready
+    }
+
+    /** Marks [keys] as arrived live for a while, so that each rises as it first shows, unless they arrive again. */
+    private fun arrive(keys: Set<String>) {
+        val arrival = Any()
+        for (key in keys) arrivals[key] = arrival
+        chat.rising += keys
+        viewModelScope.launch {
+            delay(ARRIVING)
+            val gone = keys.filterTo(HashSet()) { arrivals[it] === arrival }
+            arrivals -= gone
+            chat.rising -= gone
+        }
     }
 
     /**
@@ -851,5 +869,6 @@ class ConversationModel(
         const val RETRY_UNCONFIRMED = "Could not confirm the retry. Try again."
         val STALL_RECHECK = 1.minutes
         val PREVIEW_HOLD = 1.seconds
+        val ARRIVING = 1.seconds
     }
 }
