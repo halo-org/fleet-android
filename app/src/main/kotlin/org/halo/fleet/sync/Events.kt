@@ -87,6 +87,8 @@ sealed interface EventPayload {
     data class Input(
         @SerialName("message_id") val messageId: String = "",
         val content: List<ContentBlock> = emptyList(),
+        /** Where the message came from. An older Fleet sends none, for a message from a client. */
+        val origin: MessageOrigin? = null,
     ) : EventPayload {
         override val type: String get() = INPUT
     }
@@ -150,6 +152,24 @@ sealed interface EventPayload {
         const val TURN_END = "turn_end"
     }
 }
+
+/**
+ * Where a message came from: a client, such as this app, or one of the
+ * agent's own tool calls, such as a monitor reporting what it saw.
+ */
+@Serializable
+data class MessageOrigin(
+    val type: String = CLIENT,
+    @SerialName("call_id") val callId: String? = null,
+) {
+    companion object {
+        const val CLIENT = "client"
+        const val TOOL_CALL = "tool_call"
+    }
+}
+
+/** The call that sent a message, or null for a message from a client or from an older Fleet. */
+val MessageOrigin?.call: String? get() = this?.callId?.takeIf { type == MessageOrigin.TOOL_CALL }
 
 /** A block of message or tool result content. */
 @Serializable(with = ContentBlockSerializer::class)

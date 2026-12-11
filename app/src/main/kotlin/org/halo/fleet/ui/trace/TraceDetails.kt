@@ -121,7 +121,8 @@ import org.halo.fleet.ui.sheetCatchPoint
  * that screen as back previews the way back, and is there as it was left
  * once back has gone. Back and focus reach the pane and the sheet only
  * while the screen is [onTop]. A call that created agents opens its
- * Subagents screen with [onOpenSubagents].
+ * Subagents screen with [onOpenSubagents], and a message from a background
+ * task leads to the call that sent it with [onShowCall].
  */
 @Composable
 fun WithTraceDetails(
@@ -133,6 +134,7 @@ fun WithTraceDetails(
     onTop: Boolean = true,
     listMakesRoom: Boolean = false,
     onBeside: (Boolean) -> Unit = {},
+    onShowCall: (call: String) -> Unit = {},
     content: @Composable () -> Unit,
 ) {
     // Only which row's details are open is read here, so a streamed token recomposes the details alone.
@@ -173,6 +175,7 @@ fun WithTraceDetails(
                         key,
                         images,
                         subagents,
+                        onShowCall,
                         onClose,
                         onTop,
                         // The pane's surface rounds its own corners.
@@ -189,7 +192,7 @@ fun WithTraceDetails(
         }
         if (sheetRow != null) {
             sheetPlaces.SaveableStateProvider(sheetRow) {
-                trace.selected?.let { key -> DetailsSheet(trace, key, images, subagents, onClose, onTop) }
+                trace.selected?.let { key -> DetailsSheet(trace, key, images, subagents, onShowCall, onClose, onTop) }
             }
         }
         if (inPane && onTop) {
@@ -209,6 +212,7 @@ private fun DetailsPane(
     key: String,
     images: BlobImages,
     subagents: SubagentsReturn,
+    onShowCall: (call: String) -> Unit,
     onClose: () -> Unit,
     onTop: Boolean,
     modifier: Modifier,
@@ -242,7 +246,7 @@ private fun DetailsPane(
                     Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.trace_close_details))
                 }
             }
-            DetailsBody(row, key(row.identity) { rememberScrollState() }, images, subagents)
+            DetailsBody(row, key(row.identity) { rememberScrollState() }, images, subagents, onShowCall)
         }
     }
 }
@@ -261,6 +265,7 @@ private fun DetailsSheet(
     key: String,
     images: BlobImages,
     subagents: SubagentsReturn,
+    onShowCall: (call: String) -> Unit,
     onClose: () -> Unit,
     onTop: Boolean,
 ) {
@@ -309,7 +314,7 @@ private fun DetailsSheet(
             contentWindowInsets = { BottomSheetDefaults.modalWindowInsets },
         ) {
             DetailsTitle(row, title, Modifier.fillMaxWidth().padding(horizontal = 16.dp))
-            DetailsBody(row, scroll, images, subagents)
+            DetailsBody(row, scroll, images, subagents, onShowCall)
         }
     }
 }
@@ -338,12 +343,12 @@ private fun Modifier.behindSheet(behind: Boolean): Modifier =
 
 /** What the details are titled: the row's name, or its kind. */
 @Composable
-private fun detailsTitle(row: TraceRow): String = row.name?.takeIf { it.isNotEmpty() } ?: kindLabel(row.kind)
+private fun detailsTitle(row: TraceRow): String = row.name?.takeIf { it.isNotEmpty() } ?: kindLabel(row)
 
 /** The row's icon and title, with its kind and status below when the title is a name. */
 @Composable
 private fun DetailsTitle(row: TraceRow, title: String, modifier: Modifier = Modifier) {
-    val kind = kindLabel(row.kind)
+    val kind = kindLabel(row)
     val line = listOfNotNull(kind.takeIf { it != title }, statusLabel(row)).joinToString(" · ")
     Row(modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Icon(painterResource(rowIcon(row)), contentDescription = null, modifier = Modifier.size(20.dp), tint = rowIconTint(row))
@@ -369,11 +374,11 @@ private fun DetailsTitle(row: TraceRow, title: String, modifier: Modifier = Modi
  * keeps a preview row's when it commits.
  */
 @Composable
-private fun DetailsBody(row: TraceRow, scroll: ScrollState, images: BlobImages, subagents: SubagentsReturn) {
+private fun DetailsBody(row: TraceRow, scroll: ScrollState, images: BlobImages, subagents: SubagentsReturn, onShowCall: (call: String) -> Unit) {
     var viewing by remember { mutableStateOf<OpenedImages?>(null) }
     var raw by remember { mutableStateOf<TraceRow?>(null) }
     Column(Modifier.fillMaxWidth().sheetCatchPoint(scroll).verticalScroll(scroll)) {
-        RowDetails(row, images, subagents, { viewing = it }, { raw = it })
+        RowDetails(row, images, subagents, onShowCall, { viewing = it }, { raw = it })
     }
     viewing?.let { ImageViewer(it, images, onClose = { viewing = null }) }
     raw?.let { shown -> RawEventsDialog(shown.rawEvents(), onClose = { raw = null }) }
@@ -384,6 +389,7 @@ private fun RowDetails(
     row: TraceRow,
     images: BlobImages,
     subagents: SubagentsReturn,
+    onShowCall: (call: String) -> Unit,
     onOpenImage: (OpenedImages) -> Unit,
     onRawEvents: (TraceRow) -> Unit,
 ) {
@@ -406,6 +412,7 @@ private fun RowDetails(
                 if (call != null) SubagentsRow(row.subagents, subagents.focus) { subagents.open(call.id) }
             }
         }
+        row.sentBy?.let { call -> SendingCallRow(call) { onShowCall(call.id) } }
         // Keyed by what they hold, so output arriving before a section keeps that section's state.
         for (section in sections) key(section.kind.slot) { Section(row, section, images, onOpenImage) }
         Footer(row, onRawEvents)
@@ -428,7 +435,7 @@ private fun Section(row: TraceRow, section: DetailSection, images: BlobImages, o
         SectionKind.Result -> stringResource(R.string.trace_result)
         SectionKind.Error -> stringResource(R.string.trace_error)
         SectionKind.StructuredOutput -> stringResource(R.string.trace_structured_output)
-        SectionKind.Content -> kindLabel(row.kind)
+        SectionKind.Content -> kindLabel(row)
     }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -502,6 +509,36 @@ private fun SubagentsRow(count: Long, focus: FocusRequester, onClick: () -> Unit
     }
 }
 
+/** The way from a message to the call that sent it, named as its Trace row names it. */
+@Composable
+private fun SendingCallRow(call: SendingCall, onClick: () -> Unit) {
+    val label = listOfNotNull(call.name?.takeIf { it.isNotEmpty() }, call.summary.takeIf { it.isNotEmpty() })
+        .joinToString(" · ")
+        .ifEmpty { stringResource(R.string.trace_show_call) }
+    val show = stringResource(R.string.trace_show_sending_call)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.large)
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            .clickable(onClickLabel = show, role = Role.Button, onClick = onClick)
+            .clearAndSetSemantics {
+                contentDescription = label
+                role = Role.Button
+                onClick(show) { onClick(); true }
+            }
+            .heightIn(min = 56.dp)
+            .padding(start = 16.dp, end = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        val supporting = MaterialTheme.colorScheme.onSurfaceVariant
+        Icon(painterResource(R.drawable.ic_code), contentDescription = null, modifier = Modifier.size(24.dp), tint = supporting)
+        Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null, modifier = Modifier.size(20.dp), tint = supporting)
+    }
+}
+
 /**
  * Opening a call's Subagents screen from its details, and coming back to
  * them: focus goes back to **Subagents** rather than where details first put it.
@@ -554,6 +591,7 @@ private fun Footer(row: TraceRow, onRawEvents: (TraceRow) -> Unit) {
             if (it.isAsync) add(stringResource(R.string.trace_async))
         }
         row.providerCall?.let { add(stringResource(R.string.trace_provider_call, it)) }
+        row.sentBy?.let { add(stringResource(R.string.trace_from_call, it.id)) }
         (row.event?.payload as? EventPayload.ModelResponse)?.provenance?.modelId?.takeIf { it.isNotEmpty() }?.let(::add)
         row.rawEvents().takeIf { it.isNotEmpty() }?.let { events -> add(stringResource(R.string.trace_events, events.joinToString(", ") { it.cursor })) }
     }

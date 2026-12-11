@@ -296,16 +296,22 @@ internal fun List<TraceRow>.indexOfPosition(position: ReadingPosition): Int? {
 @Composable
 private fun PendingLineView(line: PendingLine, modifier: Modifier) {
     val label = stringResource(R.string.trace_pending)
+    val description = if (line.fromTask) stringResource(R.string.trace_pending_task) else label
     Row(
         modifier
             .fillMaxWidth()
             .heightIn(min = 40.dp)
-            .clearAndSetSemantics { contentDescription = "$label: ${line.text}" }
+            .clearAndSetSemantics { contentDescription = "$description: ${line.text}" }
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Icon(painterResource(R.drawable.ic_schedule), contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.secondary)
+        Icon(
+            painterResource(if (line.fromTask) R.drawable.ic_dot else R.drawable.ic_schedule),
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+            tint = if (line.fromTask) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.secondary,
+        )
         Text(line.text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }

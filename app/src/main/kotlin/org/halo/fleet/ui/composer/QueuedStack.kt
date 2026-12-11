@@ -50,10 +50,11 @@ import org.halo.fleet.R
 import org.halo.fleet.ui.conversation.QueuedMessage
 
 /**
- * Messages waiting for the next turn, one line each with a clock, until
- * their turn starts. Beyond [VISIBLE_LINES] lines, or with less room than
- * that, they scroll, showing the newest by the composer, with half a line
- * above to show there is more.
+ * Messages waiting for the next turn, one line each, until their turn
+ * starts: a clock for the user's own and a dot for a background task's.
+ * Beyond [VISIBLE_LINES] lines, or with less room than that, they scroll,
+ * showing the newest by the composer, with half a line above to show there
+ * is more.
  */
 @Composable
 fun QueuedStack(queued: List<QueuedMessage>, modifier: Modifier = Modifier) {
@@ -109,7 +110,8 @@ private fun QueuedLine(message: QueuedMessage, first: Boolean, modifier: Modifie
         message.others.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.attachments_count, it, it) },
     ).joinToString(", ")
     val text = message.text.ifEmpty { extras }
-    val description = stringResource(R.string.queued_message, listOf(message.text, extras).filter(String::isNotEmpty).joinToString(", "))
+    val content = listOf(message.text, extras).filter(String::isNotEmpty).joinToString(", ")
+    val description = stringResource(if (message.fromTask) R.string.queued_task_message else R.string.queued_message, content)
     // Grouped lines share rounded outer corners, and the last one meets the composer below.
     val outer = OUTER_CORNER
     val inner = 4.dp
@@ -129,9 +131,9 @@ private fun QueuedLine(message: QueuedMessage, first: Boolean, modifier: Modifie
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Icon(
-                painterResource(R.drawable.ic_schedule),
+                painterResource(if (message.fromTask) R.drawable.ic_dot else R.drawable.ic_schedule),
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
+                tint = if (message.fromTask) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(18.dp),
             )
             // One line, so a long text gives way to the counts after it.

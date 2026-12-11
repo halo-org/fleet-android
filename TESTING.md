@@ -125,6 +125,12 @@ These need a Fleet with halo-org/fleet#84, which counts the agents each call cre
 - [ ] On a phone, open the role chooser. → The keyboard stays down until the search field is tapped.
 - [ ] In a role with `date` and `time` parameters, open each option and tap its calendar or clock button. → The Material date and time pickers open over the dialog and fill the field.
 
+## Messages from background tasks
+
+These need a Fleet tool that sends messages to its agent, which none does yet.
+
+- [ ] When a background task sends a message, look at chat, the queue and Trace. → Chat shows a quiet note marked “Background task”, not your bubble; a queued one has a dot rather than a clock; Trace's row names the call, and its details lead to the call.
+
 ## Images and attachments
 
 - [ ] Attach with the button and choose **Photos**. → The system photo picker opens, with no storage permission asked; picked images become tiles that upload.

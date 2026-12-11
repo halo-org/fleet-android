@@ -558,6 +558,46 @@ class TraceRowsTest {
         assertNull(history.rows.single().status)
     }
 
+    @Test
+    fun `a message from a background task names the call that sent it`() {
+        fun message(cursor: String, origin: JsonObject?) = event(
+            cursor,
+            buildJsonObject {
+                put("type", "input")
+                put("message_id", cursor)
+                put("content", JsonArray(listOf(text("Build failed"))))
+                if (origin != null) put("origin", origin)
+            },
+        )
+        fun task(call: String) = buildJsonObject {
+            put("type", "tool_call")
+            put("call_id", call)
+        }
+        val rows = traceRows(
+            listOf(
+                response("1", call("watch", obj("url" to "https://ci.example.com"), async = true)),
+                message("2", task("watch")),
+                message("3", task("older")),
+                message("4", task("gone")),
+                message("5", buildJsonObject { put("type", "client") }),
+                message("6", null),
+            ),
+            listOf(pending("older", async = true).copy(tool = "monitor")),
+        )
+        fun from(cursor: String) = rows.single { it.key == "event:$cursor" }.sentBy
+
+        assertEquals(SendingCall("watch", "read", "https://ci.example.com"), from("2"))
+        assertEquals(SendingCall("older", "monitor", ""), from("3"))
+        assertEquals(SendingCall("gone"), from("4"))
+        assertNull(from("5"))
+        assertNull(from("6"))
+        // The row names the call as Trace names it, and keeps the message as its summary.
+        val row = rows.single { it.key == "event:2" }
+        assertEquals("read", row.name)
+        assertEquals("Build failed", row.summary)
+        assertEquals(TraceKind.Input, row.kind)
+    }
+
     private fun json(text: String): JsonObject = FleetJson.parseToJsonElement(text) as JsonObject
 
     private fun output(text: String): ToolOutput = FleetJson.decodeFromString(ToolOutput.serializer(), text)
