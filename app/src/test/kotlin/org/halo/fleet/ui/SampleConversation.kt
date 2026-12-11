@@ -21,12 +21,23 @@ import java.io.ByteArrayOutputStream
 object SampleConversation {
 
     const val BROKEN_IMAGE = "999"
+    const val NARROW_IMAGE = "998"
 
-    /** Images drawn on the spot: a wide one for “1” and a tall one for anything else. */
+    /**
+     * Images drawn on the spot: a wide one for “1”, a square, a wide and a
+     * tall one in other colours for “3” to “5”, a narrow one, and a tall one for anything else.
+     */
     val images = BlobImages(
         fetch = { id ->
             if (id == BROKEN_IMAGE) error("No such blob")
-            image(if (id == "1") 640 else 360, if (id == "1") 400 else 560)
+            when (id) {
+                "1" -> image(640, 400)
+                "3" -> image(500, 500, 0xFF3F8F7A.toInt(), 0xFFD6E86B.toInt())
+                "4" -> image(800, 450, 0xFF8E4E9E.toInt(), 0xFFF0A3A3.toInt())
+                "5" -> image(400, 640, 0xFF2E4F6E.toInt(), 0xFF8FD3E8.toInt())
+                NARROW_IMAGE -> image(60, 600)
+                else -> image(360, 560)
+            }
         },
         decoding = Dispatchers.Unconfined,
     )
@@ -109,6 +120,27 @@ Close the tracking issue and post a short summary in the release channel, with a
         restore = ReadingPosition(end = false, key = "event:1"),
     )
 
+    /** Messages with one, two and three images, the latest in view. */
+    fun pictures() = ChatState(
+        load = LoadState.Ready,
+        history = listOf(
+            user("1", "The settings screen crashes when I open it.", "2"),
+            reply("2", "Thanks. Can you send the screens just before it?"),
+            user("3", "", "3", "4"),
+            user("4", "And these are from the tablet.", "5", "1", "3"),
+        ),
+    )
+
+    /** Six images in one message, and two from a tool, the latest in view. */
+    fun collage() = ChatState(
+        load = LoadState.Ready,
+        history = listOf(
+            user("1", "Here is every step, in order.", "1", "3", "4", "5", "2", "3"),
+            reply("2", "I'll compare them with the build from yesterday."),
+            ChatItem.ToolImages("event:3", listOf("4", "5")),
+        ),
+    )
+
     /** A long, varied reply between short messages, read from its top, for the rhythm of text. */
     fun reading() = ChatState(
         load = LoadState.Ready,
@@ -189,10 +221,10 @@ Close the tracking issue and post a short summary in the release channel, with a
         status = ChatStatus(indicator = Indicator.Working),
     )
 
-    private fun image(width: Int, height: Int): ByteArray {
+    private fun image(width: Int, height: Int, from: Int = 0xFF5B7DB1.toInt(), to: Int = 0xFFE7B76B.toInt()): ByteArray {
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val paint = Paint().apply {
-            shader = LinearGradient(0f, 0f, width.toFloat(), height.toFloat(), 0xFF5B7DB1.toInt(), 0xFFE7B76B.toInt(), Shader.TileMode.CLAMP)
+            shader = LinearGradient(0f, 0f, width.toFloat(), height.toFloat(), from, to, Shader.TileMode.CLAMP)
         }
         Canvas(bitmap).drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
         return ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()

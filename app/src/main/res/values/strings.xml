@@ -156,6 +156,13 @@
     <string name="attached_image">Attached image</string>
     <string name="image_unavailable">Image unavailable</string>
     <string name="close_image">Close image</string>
+    <string name="open_image">Open</string>
+    <string name="image_position">Image %1$d of %2$d</string>
+    <plurals name="image_position_more">
+        <item quantity="one">Image %1$d of %2$d, and %3$d more image</item>
+        <item quantity="other">Image %1$d of %2$d, and %3$d more images</item>
+    </plurals>
+    <string name="image_position_title">%1$d of %2$d</string>
     <string name="composer_new_agent">Describe your task…</string>
     <string name="composer_agent">Send a message…</string>
     <string name="send_message">Send message</string>

@@ -2,6 +2,7 @@ package org.halo.fleet.ui.conversation
 
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
+import android.graphics.Rect
 import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.BitmapDrawable
 import android.util.LruCache
@@ -35,21 +36,22 @@ class BlobImages(
         override fun sizeOf(key: String, value: ByteArray): Int = value.size
     }
 
-    /** The image already decoded to fit [maxWidth] by [maxHeight] pixels, if it is in memory. */
-    fun cached(id: String, maxWidth: Int, maxHeight: Int): ImageBitmap? = bitmaps[key(id, maxWidth, maxHeight)]?.asImageBitmap()
+    /** The image already decoded for [width] by [height] pixels with [fit], if it is in memory. */
+    fun cached(id: String, width: Int, height: Int, fit: Fit = Fit.Within): ImageBitmap? =
+        bitmaps[key(id, width, height, fit)]?.asImageBitmap()
 
     /**
-     * Loads image [id], scaled down to fit [maxWidth] by [maxHeight] pixels.
-     * Animated images give their first frame.
+     * Loads image [id], scaled down to fit [width] by [height] pixels as
+     * [fit] says. Animated images give their first frame.
      *
      * @throws Exception when it cannot be fetched or decoded.
      */
-    suspend fun load(id: String, maxWidth: Int, maxHeight: Int): ImageBitmap {
-        val key = key(id, maxWidth, maxHeight)
+    suspend fun load(id: String, width: Int, height: Int, fit: Fit = Fit.Within): ImageBitmap {
+        val key = key(id, width, height, fit)
         bitmaps[key]?.let { return it.asImageBitmap() }
         val bytes = bytes(id)
         val bitmap = withContext(decoding) {
-            ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ -> fit(decoder, info, maxWidth, maxHeight) }
+            ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ -> scale(decoder, info, width, height, fit) }
         }
         bitmaps.put(key, bitmap)
         return bitmap.asImageBitmap()
@@ -59,33 +61,57 @@ class BlobImages(
      * Loads image [id] to show, as [load] does, except that an animated GIF
      * or WebP comes as its animation. Each call gives an animation of its own.
      */
-    suspend fun loadShown(id: String, maxWidth: Int, maxHeight: Int): ShownImage {
-        cached(id, maxWidth, maxHeight)?.let { return ShownImage.Still(it) }
+    suspend fun loadShown(id: String, width: Int, height: Int, fit: Fit = Fit.Within): ShownImage {
+        cached(id, width, height, fit)?.let { return ShownImage.Still(it) }
         val bytes = bytes(id)
         val drawable = withContext(decoding) {
-            ImageDecoder.decodeDrawable(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ -> fit(decoder, info, maxWidth, maxHeight) }
+            ImageDecoder.decodeDrawable(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ -> scale(decoder, info, width, height, fit) }
         }
         if (drawable is AnimatedImageDrawable) return ShownImage.Animated(drawable)
         val bitmap = (drawable as BitmapDrawable).bitmap
-        bitmaps.put(key(id, maxWidth, maxHeight), bitmap)
+        bitmaps.put(key(id, width, height, fit), bitmap)
         return ShownImage.Still(bitmap.asImageBitmap())
     }
 
     private suspend fun bytes(id: String): ByteArray = files[id] ?: fetch(id).also { files.put(id, it) }
 
-    private fun fit(decoder: ImageDecoder, info: ImageDecoder.ImageInfo, maxWidth: Int, maxHeight: Int) {
-        val width = info.size.width
-        val height = info.size.height
-        val scale = min(1f, min(maxWidth.toFloat() / width, maxHeight.toFloat() / height))
-        if (scale < 1f) decoder.setTargetSize(max(1, (width * scale).roundToInt()), max(1, (height * scale).roundToInt()))
+    private fun scale(decoder: ImageDecoder, info: ImageDecoder.ImageInfo, width: Int, height: Int, fit: Fit) {
+        val scale = decodedScale(info.size.width, info.size.height, width, height, fit)
+        val scaledWidth = max(1, (info.size.width * scale).roundToInt())
+        val scaledHeight = max(1, (info.size.height * scale).roundToInt())
+        if (scale < 1f) decoder.setTargetSize(scaledWidth, scaledHeight)
+        // Only the middle shows when cropped to the box, so a very long image costs no more than the box.
+        if (fit == Fit.Cover) decoder.crop = centerCrop(scaledWidth, scaledHeight, width, height)
     }
 
-    private fun key(id: String, maxWidth: Int, maxHeight: Int) = "$id:${maxWidth}x$maxHeight"
+    private fun key(id: String, width: Int, height: Int, fit: Fit) = "$id:${width}x$height:$fit"
 
     private companion object {
         const val BITMAP_BYTES = 32 * 1024 * 1024
         const val FILE_BYTES = 16 * 1024 * 1024
     }
+}
+
+/** How an image is decoded for a box: [Within] it, whole, or to [Cover] it, cropped to the box's proportions. */
+enum class Fit { Within, Cover }
+
+/**
+ * The scale, never above 1, that decodes an image [sourceWidth] by
+ * [sourceHeight] pixels for a box [width] by [height] pixels as [fit] says.
+ */
+internal fun decodedScale(sourceWidth: Int, sourceHeight: Int, width: Int, height: Int, fit: Fit): Float {
+    val across = width.toFloat() / sourceWidth
+    val down = height.toFloat() / sourceHeight
+    return min(1f, if (fit == Fit.Within) min(across, down) else max(across, down))
+}
+
+/** The middle of an image [width] by [height] pixels in the proportions of a box [boxWidth] by [boxHeight]. */
+internal fun centerCrop(width: Int, height: Int, boxWidth: Int, boxHeight: Int): Rect {
+    val cropWidth = min(width, max(1, (height.toLong() * boxWidth / boxHeight).toInt()))
+    val cropHeight = min(height, max(1, (width.toLong() * boxHeight / boxWidth).toInt()))
+    val left = (width - cropWidth) / 2
+    val top = (height - cropHeight) / 2
+    return Rect(left, top, left + cropWidth, top + cropHeight)
 }
 
 /** A decoded image to show: a still, or an animation that plays while it is shown. */

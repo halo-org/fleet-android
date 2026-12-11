@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -101,7 +100,8 @@ import org.halo.fleet.sync.EventPayload
 import org.halo.fleet.ui.back.BackPreviewHandler
 import org.halo.fleet.ui.back.backPreview
 import org.halo.fleet.ui.back.rememberBackPreviewState
-import org.halo.fleet.ui.conversation.BlobImage
+import org.halo.fleet.ui.conversation.ImageGroup
+import org.halo.fleet.ui.conversation.OpenedImages
 import org.halo.fleet.ui.conversation.BlobImages
 import org.halo.fleet.ui.conversation.CopyButton
 import org.halo.fleet.ui.conversation.CopyGlyphInset
@@ -370,7 +370,7 @@ private fun DetailsTitle(row: TraceRow, title: String, modifier: Modifier = Modi
  */
 @Composable
 private fun DetailsBody(row: TraceRow, scroll: ScrollState, images: BlobImages, subagents: SubagentsReturn) {
-    var viewing by remember { mutableStateOf<String?>(null) }
+    var viewing by remember { mutableStateOf<OpenedImages?>(null) }
     var raw by remember { mutableStateOf<TraceRow?>(null) }
     Column(Modifier.fillMaxWidth().sheetCatchPoint(scroll).verticalScroll(scroll)) {
         RowDetails(row, images, subagents, { viewing = it }, { raw = it })
@@ -384,7 +384,7 @@ private fun RowDetails(
     row: TraceRow,
     images: BlobImages,
     subagents: SubagentsReturn,
-    onOpenImage: (String) -> Unit,
+    onOpenImage: (OpenedImages) -> Unit,
     onRawEvents: (TraceRow) -> Unit,
 ) {
     val sections = remember(row) { detailSections(row) }
@@ -413,7 +413,7 @@ private fun RowDetails(
 }
 
 @Composable
-private fun Section(row: TraceRow, section: DetailSection, images: BlobImages, onOpenImage: (String) -> Unit) {
+private fun Section(row: TraceRow, section: DetailSection, images: BlobImages, onOpenImage: (OpenedImages) -> Unit) {
     val label = when (section.kind) {
         SectionKind.Arguments -> stringResource(R.string.trace_arguments)
         SectionKind.ArgumentsGenerating -> stringResource(R.string.trace_arguments_generating)
@@ -456,11 +456,7 @@ private fun Section(row: TraceRow, section: DetailSection, images: BlobImages, o
             )
             SectionBody.None -> Unit
         }
-        if (section.images.isNotEmpty()) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (id in section.images) BlobImage(id, images, onOpenImage)
-            }
-        }
+        ImageGroup(section.images, images, MaterialTheme.shapes.large, onOpenImage)
     }
 }
 

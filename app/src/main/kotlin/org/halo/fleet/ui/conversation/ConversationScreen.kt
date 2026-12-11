@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -207,7 +206,7 @@ internal fun ChatList(
         images: BlobImages,
         rise: Boolean,
         modifier: Modifier,
-        onOpenImage: (String) -> Unit,
+        onOpenImage: (OpenedImages) -> Unit,
     ) -> Unit = { item, images, rise, modifier, onOpenImage -> ChatItemView(item, images, onOpenImage, modifier.riseIn(rise)) },
 ) {
     val list = rememberLazyListState()
@@ -224,7 +223,7 @@ internal fun ChatList(
         }
     }
     var positioned by remember { mutableStateOf(false) }
-    var viewing by remember { mutableStateOf<String?>(null) }
+    var viewing by remember { mutableStateOf<OpenedImages?>(null) }
     // Text being selected stays open while the reply it came from gives way to another.
     var selecting by remember { mutableStateOf<List<MarkdownBlock>?>(null) }
     val currentLoadOlder by rememberUpdatedState(onLoadOlder)
@@ -507,7 +506,7 @@ private fun LazyListState.keepPlace(after: List<ChatItem>, streamed: Map<String,
 
 /** One message or marker. */
 @Composable
-internal fun ChatItemView(item: ChatItem, images: BlobImages, onOpenImage: (String) -> Unit, modifier: Modifier = Modifier) {
+internal fun ChatItemView(item: ChatItem, images: BlobImages, onOpenImage: (OpenedImages) -> Unit, modifier: Modifier = Modifier) {
     when (item) {
         is ChatItem.UserMessage -> UserMessage(item, images, onOpenImage, modifier)
         is ChatItem.AgentReply -> AgentReply(item, modifier)
@@ -519,19 +518,21 @@ internal fun ChatItemView(item: ChatItem, images: BlobImages, onOpenImage: (Stri
 }
 
 @Composable
-private fun UserMessage(message: ChatItem.UserMessage, images: BlobImages, onOpenImage: (String) -> Unit, modifier: Modifier) {
+private fun UserMessage(message: ChatItem.UserMessage, images: BlobImages, onOpenImage: (OpenedImages) -> Unit, modifier: Modifier) {
     val label = stringResource(R.string.your_message)
+    // The images come first and the words under them, the two meeting at tight corners as one message.
     Column(
         modifier
             .fillMaxWidth()
             .padding(start = 56.dp)
             .semantics { contentDescription = label },
         horizontalAlignment = Alignment.End,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
+        ImageGroup(message.images, images, UserBubble, onOpenImage)
         if (message.text.isNotEmpty()) {
             Surface(
-                shape = UserBubble,
+                shape = if (message.images.isEmpty()) UserBubble else UserBubbleUnderImages,
                 color = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
             ) {
@@ -542,11 +543,6 @@ private fun UserMessage(message: ChatItem.UserMessage, images: BlobImages, onOpe
                         style = MaterialTheme.typography.bodyLarge,
                     )
                 }
-            }
-        }
-        if (message.images.isNotEmpty()) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (id in message.images) BlobImage(id, images, onOpenImage)
             }
         }
     }
@@ -571,16 +567,14 @@ private fun AgentReply(reply: ChatItem.AgentReply, modifier: Modifier) {
 }
 
 @Composable
-private fun ToolImages(item: ChatItem.ToolImages, images: BlobImages, onOpenImage: (String) -> Unit, modifier: Modifier) {
+private fun ToolImages(item: ChatItem.ToolImages, images: BlobImages, onOpenImage: (OpenedImages) -> Unit, modifier: Modifier) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             stringResource(R.string.tool_images),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (id in item.images) BlobImage(id, images, onOpenImage)
-        }
+        ImageGroup(item.images, images, MaterialTheme.shapes.large, onOpenImage)
     }
 }
 
@@ -932,6 +926,7 @@ private const val FADE_THROUGH = 0.7f
 /** How long a fold takes to form over messages in view. */
 private const val FORM_MILLIS = 420
 private val UserBubble = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomEnd = 8.dp, bottomStart = 24.dp)
+private val UserBubbleUnderImages = RoundedCornerShape(topStart = 24.dp, topEnd = 8.dp, bottomEnd = 8.dp, bottomStart = 24.dp)
 
 /** How wide the chat and Trace read at most, centered in a wider pane. */
 val ReadingWidth = 760.dp

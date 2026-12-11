@@ -3,73 +3,87 @@ package org.halo.fleet.ui.conversation
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.material3.LoadingIndicator
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.painter.Painter
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import org.halo.fleet.R
-import org.halo.fleet.ui.back.WindowPage
 
-/** An image in a message, loaded when it is first shown. Tapping it opens [onOpen]. */
+/**
+ * The images the viewer pages through, by blob ID, opened at [start].
+ * Each tap opens them anew, so it is not a data class: a viewer still
+ * closing is not taken for it and reopened at the page it was left on.
+ */
+@Immutable
+class OpenedImages(val ids: List<String>, val start: Int)
+
+/**
+ * Images that came together, as in one message: a lone image in its own
+ * proportions, or several as one collage, cut to [shape]. Tapping one
+ * opens them all with [onOpen], at the one tapped.
+ */
+@Composable
+fun ImageGroup(ids: List<String>, images: BlobImages, shape: Shape, onOpen: (OpenedImages) -> Unit, modifier: Modifier = Modifier) {
+    when (ids.size) {
+        0 -> Unit
+        1 -> LoneImage(ids[0], images, shape, onClick = { onOpen(OpenedImages(ids, 0)) }, modifier)
+        else -> Collage(ids, images, shape, onOpen, modifier)
+    }
+}
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun BlobImage(id: String, images: BlobImages, onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
+private fun LoneImage(id: String, images: BlobImages, shape: Shape, onClick: () -> Unit, modifier: Modifier) {
     val density = LocalDensity.current
-    val width = with(density) { MAX_WIDTH.roundToPx() }
-    val height = with(density) { MAX_HEIGHT.roundToPx() }
-    val image = loadedImage(id, images, width, height)
+    val width = with(density) { LONE_WIDTH.roundToPx() }
+    val height = with(density) { LONE_HEIGHT.roundToPx() }
     val description = stringResource(R.string.attached_image)
-    val shape = MaterialTheme.shapes.large
-    when (image) {
+    when (val image = loadedImage(id, images, width, height, Fit.Within)) {
         is Loaded.Image -> Image(
             rememberShownPainter(image.image),
             contentDescription = description,
             modifier = modifier
-                .sizeIn(maxWidth = MAX_WIDTH, maxHeight = MAX_HEIGHT)
+                .sizeIn(maxWidth = LONE_WIDTH, maxHeight = LONE_HEIGHT)
                 .clip(shape)
-                .clickable(role = Role.Image) { onOpen(id) },
+                .clickable(onClickLabel = stringResource(R.string.open_image), role = Role.Image, onClick = onClick),
             contentScale = ContentScale.Fit,
         )
-        // The placeholder holds the image's room while it loads, so nothing jumps.
+        // The placeholder holds room for the image while it loads.
         Loaded.Waiting -> Box(
             modifier
                 .size(PLACEHOLDER_WIDTH, PLACEHOLDER_HEIGHT)
@@ -105,126 +119,133 @@ fun BlobImage(id: String, images: BlobImages, onOpen: (String) -> Unit, modifier
 }
 
 /**
- * An image full screen, over everything else. It zooms with a pinch or a
- * double tap, and back closes it, following the predictive back gesture.
+ * Two images side by side, three as one large beside two small, and four
+ * or more in a grid of four whose last counts the images it leaves out.
+ * Each tile is cropped to fill its place.
  */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun ImageViewer(id: String, images: BlobImages, onClose: () -> Unit) {
-    WindowPage(key = id, onBack = onClose) {
-        BoxWithConstraints(
-            Modifier
-                .fillMaxSize()
-                .background(Color.Black),
-            contentAlignment = Alignment.Center,
-        ) {
-            // Twice the screen keeps detail when zoomed in, within what one bitmap should hold.
-            val width = (constraints.maxWidth * 2).coerceAtMost(MAX_VIEWER_PIXELS)
-            val height = (constraints.maxHeight * 2).coerceAtMost(MAX_VIEWER_PIXELS)
-            when (val image = loadedImage(id, images, width, height)) {
-                is Loaded.Image -> ZoomableImage(rememberShownPainter(image.image), stringResource(R.string.attached_image))
-                Loaded.Waiting -> LoadingIndicator(color = Color.White)
-                Loaded.Failed -> Text(stringResource(R.string.image_unavailable), color = Color.White)
+private fun Collage(ids: List<String>, images: BlobImages, shape: Shape, onOpen: (OpenedImages) -> Unit, modifier: Modifier) {
+    val open = { index: Int -> onOpen(OpenedImages(ids, index)) }
+    val half = (COLLAGE_WIDTH - GAP) / 2
+    Column(
+        modifier.widthIn(max = COLLAGE_WIDTH).fillMaxWidth().clip(shape),
+        verticalArrangement = Arrangement.spacedBy(GAP),
+    ) {
+        when (ids.size) {
+            2 -> Row(horizontalArrangement = Arrangement.spacedBy(GAP)) {
+                for (index in 0..1) CollageTile(ids, index, images, half, PAIR_HEIGHT, open, Modifier.weight(1f))
             }
-            IconButton(
-                onClick = onClose,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .windowInsetsPadding(WindowInsets.safeDrawing)
-                    .padding(8.dp),
-                colors = IconButtonDefaults.iconButtonColors(contentColor = Color.White),
-            ) {
-                Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.close_image))
+            3 -> Row(Modifier.height(TRIO_HEIGHT), horizontalArrangement = Arrangement.spacedBy(GAP)) {
+                val wide = (COLLAGE_WIDTH - GAP) * 3 / 5
+                CollageTile(ids, 0, images, wide, TRIO_HEIGHT, open, Modifier.weight(3f))
+                Column(Modifier.weight(2f), verticalArrangement = Arrangement.spacedBy(GAP)) {
+                    val small = (TRIO_HEIGHT - GAP) / 2
+                    for (index in 1..2) CollageTile(ids, index, images, COLLAGE_WIDTH - GAP - wide, small, open)
+                }
+            }
+            else -> for (row in 0..1) {
+                Row(horizontalArrangement = Arrangement.spacedBy(GAP)) {
+                    for (index in row * 2..row * 2 + 1) CollageTile(ids, index, images, half, half, open, Modifier.weight(1f))
+                }
             }
         }
     }
 }
 
 /**
- * An image that zooms around the fingers that pinch it, or around a double
- * tap, and pans while zoomed without leaving its edges behind.
+ * Image [index] of [ids] in a collage, about [width] by [height], with the
+ * inner corners of a tile among others. The last of a full grid covers the
+ * images that do not fit with how many there are.
  */
 @Composable
-private fun ZoomableImage(painter: Painter, description: String) {
-    var scale by remember { mutableFloatStateOf(1f) }
-    var offset by remember { mutableStateOf(Offset.Zero) }
-    Image(
-        painter,
-        contentDescription = description,
-        modifier = Modifier
-            .fillMaxSize()
-            .pointerInput(Unit) {
-                detectTapGestures(
-                    onDoubleTap = { tap ->
-                        if (scale > 1f) {
-                            scale = 1f
-                            offset = Offset.Zero
-                        } else {
-                            val center = Offset(size.width / 2f, size.height / 2f)
-                            scale = DOUBLE_TAP_ZOOM
-                            offset = zoomedOffset(Offset.Zero, 1f, DOUBLE_TAP_ZOOM, tap - center, Offset.Zero, size.width, size.height)
-                        }
-                    },
-                )
-            }
-            .pointerInput(Unit) {
-                detectTransformGestures { centroid, pan, zoom, _ ->
-                    val zoomed = (scale * zoom).coerceIn(1f, MAX_ZOOM)
-                    val center = Offset(size.width / 2f, size.height / 2f)
-                    offset = zoomedOffset(offset, scale, zoomed, centroid - center, pan, size.width, size.height)
-                    scale = zoomed
-                }
-            }
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-                translationX = offset.x
-                translationY = offset.y
+private fun CollageTile(
+    ids: List<String>,
+    index: Int,
+    images: BlobImages,
+    width: Dp,
+    height: Dp,
+    onOpen: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    val image = loadedImage(ids[index], images, with(density) { width.roundToPx() }, with(density) { height.roundToPx() }, Fit.Cover)
+    val more = if (index == GRID_TILES - 1) ids.size - GRID_TILES else 0
+    val label = if (more > 0) {
+        pluralStringResource(R.plurals.image_position_more, more, index + 1, ids.size, more)
+    } else {
+        stringResource(R.string.image_position, index + 1, ids.size)
+    }
+    val unavailable = stringResource(R.string.image_unavailable)
+    Box(
+        modifier
+            .height(height)
+            .fillMaxWidth()
+            .clip(TileShape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .clickable(onClickLabel = stringResource(R.string.open_image), role = Role.Image) { onOpen(index) }
+            .semantics {
+                contentDescription = label
+                if (image == Loaded.Failed) stateDescription = unavailable
             },
-        contentScale = ContentScale.Fit,
-    )
+        contentAlignment = Alignment.Center,
+    ) {
+        when (image) {
+            is Loaded.Image -> Image(
+                rememberShownPainter(image.image),
+                contentDescription = null,
+                modifier = Modifier.matchParentSize(),
+                contentScale = ContentScale.Crop,
+            )
+            Loaded.Waiting -> Unit
+            Loaded.Failed -> Icon(
+                painterResource(R.drawable.ic_error),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(24.dp),
+            )
+        }
+        if (more > 0) {
+            Box(Modifier.matchParentSize().background(MORE_SCRIM), contentAlignment = Alignment.Center) {
+                Text("+$more", color = Color.White, style = MaterialTheme.typography.headlineSmall)
+            }
+        }
+    }
 }
 
-/**
- * Where a view [width] by [height] pixels, scaled about its center, moves
- * when its scale goes from [before] to [after] and the fingers' centroid
- * [focus], measured from the center, moves by [pan]: the point under the
- * fingers stays under them, and the view still covers its own bounds.
- */
-internal fun zoomedOffset(offset: Offset, before: Float, after: Float, focus: Offset, pan: Offset, width: Int, height: Int): Offset {
-    if (after <= 1f) return Offset.Zero
-    val moved = focus + pan - (focus - offset) * (after / before)
-    val maxX = width * (after - 1f) / 2f
-    val maxY = height * (after - 1f) / 2f
-    return Offset(moved.x.coerceIn(-maxX, maxX), moved.y.coerceIn(-maxY, maxY))
-}
-
-private sealed interface Loaded {
+internal sealed interface Loaded {
     data object Waiting : Loaded
     data object Failed : Loaded
     class Image(val image: ShownImage) : Loaded
 }
 
+/** Image [id] decoded for [width] by [height] pixels with [fit], loaded when first shown. */
 @Composable
-private fun loadedImage(id: String, images: BlobImages, width: Int, height: Int): Loaded {
-    val initial = images.cached(id, width, height)?.let { Loaded.Image(ShownImage.Still(it)) } ?: Loaded.Waiting
-    val state by produceState(initial, id, images, width, height) {
-        if (value is Loaded.Image) return@produceState
-        value = try {
-            Loaded.Image(images.loadShown(id, width, height))
+internal fun loadedImage(id: String, images: BlobImages, width: Int, height: Int, fit: Fit): Loaded {
+    // Keyed as a whole, so that another image in the same place never shows this one's.
+    val state = remember(images, id, width, height, fit) {
+        mutableStateOf(images.cached(id, width, height, fit)?.let { Loaded.Image(ShownImage.Still(it)) } ?: Loaded.Waiting)
+    }
+    LaunchedEffect(state) {
+        if (state.value is Loaded.Image) return@LaunchedEffect
+        state.value = try {
+            Loaded.Image(images.loadShown(id, width, height, fit))
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             Loaded.Failed
         }
     }
-    return state
+    return state.value
 }
 
-private val MAX_WIDTH = 240.dp
-private val MAX_HEIGHT = 320.dp
+private val LONE_WIDTH = 220.dp
+private val LONE_HEIGHT = 260.dp
 private val PLACEHOLDER_WIDTH = 160.dp
 private val PLACEHOLDER_HEIGHT = 120.dp
-private const val MAX_VIEWER_PIXELS = 4096
-private const val MAX_ZOOM = 5f
-private const val DOUBLE_TAP_ZOOM = 2.5f
+private val COLLAGE_WIDTH = 264.dp
+private val GAP = 2.dp
+private val PAIR_HEIGHT = 176.dp
+private val TRIO_HEIGHT = 200.dp
+private const val GRID_TILES = 4
+private val TileShape = RoundedCornerShape(4.dp)
+private val MORE_SCRIM = Color.Black.copy(alpha = 0.5f)
