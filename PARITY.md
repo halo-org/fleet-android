@@ -277,7 +277,7 @@ Each item is a behavior of Fleet Web (`fleet-web/`) that the Android app must ha
 
 ### Previews and streaming
 
-- [x] A `preview` event replaces the preview when its status is `streaming` or `compacting`, and clears it otherwise. It also clears the current block
+- [x] A `preview` event replaces the preview when its status is `streaming` or `compacting`, and clears it otherwise. It also clears the current block — Android: a streaming preview cleared this way stays in chat until an event commits it, another preview starts or a second passes, since the response it streamed can arrive after it on the other stream, as it can on a phone's network. It does not count as working, and none is kept once a stall or interrupt is known. Trace keeps its own handling of the race (tested)
 - [x] A `preview_block` event (only while streaming) selects the block at `index`. With a `type`, it starts that block fresh (empty `text`, `input` and `content`), replacing any block with the same index (tested)
 - [x] A `preview_text` event appends raw text to the selected block: to `input` for `tool_call` blocks (partial JSON), to `content` for `provider_tool_call` blocks, and to `text` otherwise (tested)
 - [x] `preview_block` and `preview_text` are ignored while compacting (tested)

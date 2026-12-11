@@ -114,7 +114,12 @@ class ChatRenderer {
     private var queued: List<QueuedMessage> = emptyList()
     private var rendered: RenderedChat? = null
 
-    fun render(state: ConversationState, preview: Preview?): RenderedChat {
+    /**
+     * The chat for [state] and the [preview] in progress. A preview that
+     * [ended] before what it streamed arrived shows in its place meanwhile,
+     * without counting as work.
+     */
+    fun render(state: ConversationState, preview: Preview?, ended: Preview? = null): RenderedChat {
         val previous = rendered
         if (state.events !== lastEvents) {
             lastEvents = state.events
@@ -137,7 +142,8 @@ class ChatRenderer {
         }
         // The two streams arrive apart, so a preview may already be answered by an event here.
         val current = preview?.takeUnless { it.isCommittedBy(state.events) }
-        val previewItems = current?.let(::previewReplies).orEmpty()
+        val shown = current ?: ended?.takeUnless { it.isCommittedBy(state.events) }
+        val previewItems = shown?.let(::previewReplies).orEmpty()
         val status = status(state, current, previewItems.lastOrNull()?.streaming == true)
         val rising = if (previous == null || previous.preview.isNotEmpty() || previous.pending.isNotEmpty()) {
             emptySet()
@@ -156,7 +162,7 @@ class ChatRenderer {
                 (state.activity.turn == Turn.ACTIVE || state.pendingToolCalls.any { !it.isAsync }),
             interruptPending = state.activity.interruptPending,
         )
-        return RenderedChat(history, previewItems, pending, status, rising, turn, queued, current?.inputCursor).also { rendered = it }
+        return RenderedChat(history, previewItems, pending, status, rising, turn, queued, shown?.inputCursor).also { rendered = it }
     }
 
     /** The working indicator shows unless text streams at the end of the response, as [streaming] says. */

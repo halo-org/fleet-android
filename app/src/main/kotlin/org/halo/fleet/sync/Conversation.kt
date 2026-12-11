@@ -47,11 +47,24 @@ class Conversation {
 
     private val mutableState = MutableStateFlow(ConversationState(null, activity, emptyList(), emptyList(), emptyList(), emptyMap()))
     private val mutablePreview = MutableStateFlow<Preview?>(null)
+    private var ended: EndedPreview? = null
+    private val mutableView = MutableStateFlow(ConversationView(mutableState.value, null, null))
 
     val state: StateFlow<ConversationState> = mutableState.asStateFlow()
     val previewState: StateFlow<Preview?> = mutablePreview.asStateFlow()
 
+    /** [state], [previewState] and [endedPreview] as of the end of each change, together. */
+    val view: StateFlow<ConversationView> = mutableView.asStateFlow()
+
     val preview: Preview? get() = mutablePreview.value
+
+    /**
+     * A streaming preview that ended before what it streamed arrived, since
+     * the two subscriptions arrive in either order. It stays until an event
+     * commits it, another preview starts, the preview is cleared or
+     * [releaseEndedPreview] ends it. A known stall or interrupt holds none.
+     */
+    val endedPreview: EndedPreview? get() = ended
 
     /** The history pages loaded, each with the read revision it was loaded at. */
     val ranges: List<LoadedRange> get() = loadedRanges.toList()
@@ -62,6 +75,7 @@ class Conversation {
         metadataRevision = revision
         changed = true
         publish()
+        publishView()
     }
 
     /** Sets the activity from `GET /agents/{id}/activity`. */
@@ -70,6 +84,7 @@ class Conversation {
         activityRevision = revision
         changed = true
         publish()
+        publishView()
     }
 
     /** Sets the pending messages from `GET /agents/{id}/messages`. */
@@ -78,6 +93,7 @@ class Conversation {
         pendingMessagesCache = null
         changed = true
         publish()
+        publishView()
     }
 
     /** Sets the pending tool calls from `GET /agents/{id}/tool-calls`. */
@@ -87,6 +103,7 @@ class Conversation {
         pendingToolCallsCache = null
         changed = true
         publish()
+        publishView()
     }
 
     /**
@@ -108,6 +125,7 @@ class Conversation {
         // The events first, so that a reader never sees the preview gone before what replaced it.
         publish()
         discardCommittedPreview()
+        publishView()
     }
 
     /** Merges an update from the agent's subscription. */
@@ -143,6 +161,7 @@ class Conversation {
         }
         publish()
         discardCommittedPreview()
+        publishView()
     }
 
     /** Applies an event of the preview subscription. */
@@ -152,6 +171,11 @@ class Conversation {
             is PreviewEvent.Replace -> {
                 val status = event.preview.status
                 mutablePreview.value = event.preview.takeIf { status == Preview.STREAMING || status == Preview.COMPACTING }
+                ended = when {
+                    preview != null -> null
+                    current?.status == Preview.STREAMING && !activity.isStalled && !activity.interruptPending -> EndedPreview(current)
+                    else -> ended
+                }
                 previewBlock = null
             }
             is PreviewEvent.Select -> if (current?.status == Preview.STREAMING) {
@@ -169,12 +193,22 @@ class Conversation {
             }
         }
         discardCommittedPreview()
+        publishView()
     }
 
     /** Forgets the preview, as when its subscription goes offline. */
     fun clearPreview() {
         mutablePreview.value = null
+        ended = null
         previewBlock = null
+        publishView()
+    }
+
+    /** Ends [ended] if it is still the [endedPreview], as once what it streamed has not arrived for a while. */
+    fun releaseEndedPreview(ended: EndedPreview) {
+        if (this.ended !== ended) return
+        this.ended = null
+        publishView()
     }
 
     /** The newest loaded event's cursor, or null. */
@@ -225,14 +259,22 @@ class Conversation {
         }
     }
 
-    /** Drops a preview once an event after its input commits it, whichever stream arrived first. */
+    /** Drops a preview, and one that ended, once an event after its input commits it, whichever stream arrived first. */
     private fun discardCommittedPreview() {
-        val current = preview ?: return
-        val committed = events.after(current.inputCursor).any { record ->
-            val event = record.value ?: return@any false
-            current.status == Preview.COMPACTING || event.payload?.type in committingTypes
+        if (preview?.let(::isCommitted) == true) {
+            mutablePreview.value = null
+            previewBlock = null
         }
-        if (committed) clearPreview()
+        if (ended?.preview?.let(::isCommitted) == true) ended = null
+    }
+
+    private fun isCommitted(preview: Preview): Boolean = events.after(preview.inputCursor).any { record ->
+        val event = record.value ?: return@any false
+        preview.status == Preview.COMPACTING || event.payload?.type in committingTypes
+    }
+
+    private fun publishView() {
+        mutableView.value = ConversationView(mutableState.value, preview, ended?.preview)
     }
 
     private fun publish() {
@@ -246,6 +288,16 @@ class Conversation {
         val committingTypes = setOf(EventPayload.MODEL_RESPONSE, EventPayload.COMPACTION, EventPayload.TURN_END)
     }
 }
+
+/** A preview that ended before what it streamed arrived, held for views as one hold of its own. */
+class EndedPreview(val preview: Preview)
+
+/**
+ * What a view shows of a conversation, published together after each change
+ * so that it never sees one part without the other: the durable [state], the
+ * [preview] in progress and the [ended] preview it keeps showing meanwhile.
+ */
+class ConversationView(val state: ConversationState, val preview: Preview?, val ended: Preview?)
 
 /** An immutable snapshot of a conversation's durable state. */
 class ConversationState(

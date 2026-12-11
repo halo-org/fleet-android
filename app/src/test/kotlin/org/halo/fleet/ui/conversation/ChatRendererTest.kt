@@ -7,11 +7,14 @@ import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import org.halo.fleet.sync.Activity
 import org.halo.fleet.sync.AgentDetails
+import org.halo.fleet.sync.AgentUpdate
+import org.halo.fleet.sync.Conversation
 import org.halo.fleet.sync.ConversationState
 import org.halo.fleet.sync.Event
 import org.halo.fleet.sync.MessageRecord
 import org.halo.fleet.sync.Preview
 import org.halo.fleet.sync.PreviewBlock
+import org.halo.fleet.sync.PreviewEvent
 import org.halo.fleet.sync.RecordStatus
 import org.halo.fleet.sync.StallReason
 import org.halo.fleet.sync.ToolCallRecord
@@ -233,6 +236,30 @@ class ChatRendererTest {
         val chat = renderer.render(state(listOf(input("1"))), thinking)
         assertTrue(chat.preview.isEmpty())
         assertEquals(Indicator.Working, chat.status.indicator)
+    }
+
+    @Test
+    fun `a reply in progress stays until its response arrives, whichever stream comes first`() {
+        val log = Conversation()
+        val renderer = ChatRenderer()
+        val renders = ArrayList<RenderedChat>()
+        val render = { log.view.value.let { renders += renderer.render(it.state, it.preview, it.ended) } }
+        log.update(AgentUpdate(activity = Activity(turn = Turn.ACTIVE), events = listOf(input("1", text("Hi")))), "10")
+        log.previewEvent(PreviewEvent.Replace(Preview(Preview.STREAMING, "1", listOf(PreviewBlock(0, "text", text = "Hello there")))))
+        render()
+
+        log.previewEvent(PreviewEvent.Replace(Preview(Preview.IDLE)))
+        render()
+        log.update(AgentUpdate(activity = Activity(turn = Turn.ACTIVE)), "11")
+        render()
+        log.update(AgentUpdate(activity = Activity(), events = listOf(reply("2", text("Hello there")), turnEnd("3"))), "12")
+        render()
+
+        for (chat in renders) {
+            assertEquals(1, chat.preview.size + chat.history.count { it.key == "event:2" })
+            assertNull(chat.status.indicator)
+            assertFalse("event:2" in chat.rising)
+        }
     }
 
     @Test

@@ -78,6 +78,28 @@ class MergingTest {
     }
 
     @Test
+    fun `a response preview that ends before its response stays for views until an event commits it`() {
+        val log = Conversation()
+        val streaming = """{"status":"streaming","input_cursor":"4","output":[{"index":0,"type":"text","text":"Hello"}]}"""
+        log.preview("preview", streaming)
+        log.preview("preview", """{"status":"idle"}""")
+        val first = checkNotNull(log.endedPreview)
+        log.update(AgentUpdate(activity = Activity(turn = Turn.ACTIVE)), "5")
+
+        assertNull(log.view.value.preview)
+        assertEquals("Hello", log.view.value.ended?.output?.single()?.text)
+
+        // Another attempt that ends the same way is a hold of its own.
+        log.preview("preview", streaming)
+        log.preview("preview", """{"status":"idle"}""")
+        log.releaseEndedPreview(first)
+        assertEquals("Hello", log.view.value.ended?.output?.single()?.text)
+
+        log.update(AgentUpdate(events = listOf(event("5", EventPayload.MODEL_RESPONSE))), "6")
+        assertNull(log.view.value.ended)
+    }
+
+    @Test
     fun `streamed text changes only the preview`() {
         val log = Conversation()
         log.eventPage(listOf(input("4")), "5")

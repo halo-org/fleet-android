@@ -520,7 +520,18 @@ class ConversationModel(
             .collect { update ->
                 when (update) {
                     is SubscriptionUpdate.Status -> if (update.status == SubscriptionStatus.Offline) log.clearPreview()
-                    is PreviewEvent -> log.previewEvent(update)
+                    is PreviewEvent -> {
+                        val held = log.endedPreview
+                        log.previewEvent(update)
+                        val ended = log.endedPreview
+                        // Chat shows it until what it streamed arrives on the other stream, but not for long.
+                        if (ended != null && ended !== held) {
+                            viewModelScope.launch {
+                                delay(PREVIEW_HOLD)
+                                log.releaseEndedPreview(ended)
+                            }
+                        }
+                    }
                 }
             }
     }
@@ -544,9 +555,8 @@ class ConversationModel(
         rendering?.cancel()
         val renderer = ChatRenderer()
         rendering = viewModelScope.launch {
-            combine(log.state, log.previewState) { state, preview -> state to preview }
-                .conflate()
-                .map { (state, preview) -> state to renderer.render(state, preview) }
+            log.view
+                .map { view -> view.state to renderer.render(view.state, view.preview, view.ended) }
                 .flowOn(decoding)
                 .conflate()
                 .collect { (state, rendered) ->
@@ -840,5 +850,6 @@ class ConversationModel(
         const val PAGE_SIZE = 100
         const val RETRY_UNCONFIRMED = "Could not confirm the retry. Try again."
         val STALL_RECHECK = 1.minutes
+        val PREVIEW_HOLD = 1.seconds
     }
 }
