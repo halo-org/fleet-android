@@ -1,6 +1,8 @@
 package org.halo.fleet.ui
 
 import android.app.Application
+import android.content.ComponentName
+import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -38,6 +40,12 @@ class LauncherTest {
         }
 
         assertEquals(listOf(ACTION_NEW_AGENT to MainActivity::class.java.name), intents)
+    }
+
+    @Test
+    fun `MainActivity keeps one task`() {
+        val activity = context.packageManager.getActivityInfo(ComponentName(context, MainActivity::class.java), 0)
+        assertEquals(ActivityInfo.LAUNCH_SINGLE_TASK, activity.launchMode)
     }
 
     @Test

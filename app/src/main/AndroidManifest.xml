@@ -35,10 +35,12 @@
         android:theme="@style/Theme.Fleet"
         android:usesCleartextTraffic="true"
         tools:ignore="UsesCleartextTraffic">
+        <!-- One Fleet task, which shares, shortcuts and notifications bring
+             forward rather than starting another Fleet in the sharing app. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:launchMode="singleTop"
+            android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
