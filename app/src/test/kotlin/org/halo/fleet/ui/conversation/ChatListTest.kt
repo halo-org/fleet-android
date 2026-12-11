@@ -19,6 +19,7 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
@@ -33,6 +34,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithText
 import kotlinx.coroutines.Dispatchers
 import org.halo.fleet.ui.WithComposer
 import org.halo.fleet.ui.theme.FleetTheme
@@ -283,9 +285,12 @@ class ChatListTest {
         compose.onNodeWithText("Step 31").assertDoesNotExist()
     }
 
-    @Test
-    fun `messages cut off as a fold closes cannot be reached`() {
+    private fun animate() =
         Settings.Global.putFloat(RuntimeEnvironment.getApplication().contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+
+    @Test
+    fun `the messages of a fold that moves cannot be reached`() {
+        animate()
         val chat = ChatState(load = LoadState.Ready, history = messages(1..1) + ChatItem.Fold("fold:36", steps) + reply("event:36", "Done."))
         chat.toggleFold("fold:36")
         show(chat)
@@ -294,8 +299,53 @@ class ChatListTest {
         compose.onNodeWithText("5 earlier messages").performClick()
         compose.mainClock.advanceTimeBy(128)
 
-        compose.onNodeWithText("Step 31").assertIsDisplayed()
-        compose.onNodeWithText("Step 35").assertIsNotDisplayed()
+        compose.onNodeWithText("Step 31").assertDoesNotExist()
+        assertTrue("fold:36" !in chat.folds)
+    }
+
+    @Test
+    fun `a fold turns back from where it got to`() {
+        animate()
+        val chat = ChatState(load = LoadState.Ready, history = messages(1..1) + ChatItem.Fold("fold:36", steps) + reply("event:36", "Done."))
+        show(chat)
+        val tops = mutableListOf<Float>()
+        val done = { compose.onNodeWithText("Done.").getUnclippedBoundsInRoot().top.value }
+
+        val tap = { compose.onNodeWithText("5 earlier messages").performSemanticsAction(SemanticsActions.OnClick) }
+        compose.mainClock.autoAdvance = false
+        tap()
+        repeat(6) {
+            compose.mainClock.advanceTimeByFrame()
+            tops += done()
+        }
+        tap()
+        repeat(6) {
+            compose.mainClock.advanceTimeByFrame()
+            tops += done()
+        }
+
+        // The reply keeps the fold's pace as it turns, then goes back up.
+        assertTrue("$tops", kotlin.math.abs(tops[6] - tops[5]) <= kotlin.math.abs(tops[5] - tops[4]))
+        assertTrue("$tops", tops.last() < tops[6])
+    }
+
+    @Test
+    @Config(qualifiers = "w400dp-h1600dp")
+    fun `a fold that opens on a tall screen hands its messages to the list where they are`() {
+        animate()
+        val steps = (101..130).map { reply("event:$it", "Step $it") }
+        val chat = ChatState(load = LoadState.Ready, history = messages(1..1) + ChatItem.Fold("fold:131", steps) + reply("event:131", "Done."))
+        show(chat)
+
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithText("30 earlier messages").performClick()
+        // The reply has gone below the view by the time the list shows the messages.
+        var shown = false
+        while (compose.onAllNodesWithText("Step 101").fetchSemanticsNodes().isEmpty()) {
+            shown = compose.onAllNodesWithText("Done.").fetchSemanticsNodes().any { it.boundsInRoot.top < 1600 * it.layoutInfo.density.density }
+            compose.mainClock.advanceTimeByFrame()
+        }
+        assertTrue(!shown)
     }
 
     private fun streaming(key: String, text: String) = ChatItem.AgentReply(key, parseMarkdown(text), copyText = null)

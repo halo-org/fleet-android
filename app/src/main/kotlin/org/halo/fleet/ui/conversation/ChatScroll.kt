@@ -91,6 +91,9 @@ class ChatScroll(
 
     // The reader moved away from the end, or was placed there, rather than following stopping at a response.
     private var readerAway = false
+
+    // The reader stopped following by acting on the chat, as by opening a fold, so it only resumes once they scroll.
+    private var held = false
     private var glide: Job? = null
     private var glideTarget: (() -> Float?)? = null
     private var viewport = 0
@@ -100,6 +103,7 @@ class ChatScroll(
     /** Ends a glide and stops following when the reader scrolls. */
     val readerScrolling = object : NestedScrollConnection {
         override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+            if (available.y != 0f) held = false
             if (glide != null) {
                 stopGlide()
                 following = false
@@ -125,7 +129,7 @@ class ChatScroll(
             val resized = info.visibleHeight != viewport
             viewport = info.visibleHeight
             val remaining = distanceFromEnd()
-            if (remaining <= END_SLACK) {
+            if (remaining <= END_SLACK && !held) {
                 following = true
                 seekingEnd = false
                 readerAway = false
@@ -150,6 +154,7 @@ class ChatScroll(
         following = true
         seekingEnd = true
         readerAway = false
+        held = false
         if (smooth) {
             glideTo(::distanceFromEnd)
         } else {
@@ -176,6 +181,7 @@ class ChatScroll(
         following = false
         seekingEnd = false
         readerAway = true
+        held = true
     }
 
     fun stopGlide() {
