@@ -58,6 +58,7 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import org.halo.fleet.R
+import org.halo.fleet.ui.FocusWithKeyboard
 import org.halo.fleet.sync.Agents
 import org.halo.fleet.sync.Inbox
 import org.halo.fleet.sync.RootSummary
@@ -133,8 +134,7 @@ fun RenameDialog(
         properties = properties,
         title = { Text(stringResource(R.string.rename_title)) },
         text = {
-            // The dialog's content composes after its caller, so the field only exists from here.
-            LaunchedEffect(edit) { focus.requestFocus() }
+            FocusWithKeyboard(focus, key = edit)
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
                     state = edit.field,

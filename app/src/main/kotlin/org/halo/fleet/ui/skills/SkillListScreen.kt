@@ -29,7 +29,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -44,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import org.halo.fleet.R
+import org.halo.fleet.ui.FocusWithKeyboard
 import org.halo.fleet.skills.SkillSummary
 import org.halo.fleet.ui.EmptyState
 import org.halo.fleet.ui.roles.PageLoad
@@ -172,15 +172,12 @@ private fun ImportControl(alert: String?, importing: String?, onImport: () -> Un
 @Composable
 fun SkillNameDialog(naming: SkillNaming, onDismiss: () -> Unit) {
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        withFrameNanos { }
-        runCatching { focus.requestFocus() }
-    }
     AlertDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(dismissOnClickOutside = !naming.checking),
         title = { Text(stringResource(R.string.new_skill)) },
         text = {
+            FocusWithKeyboard(focus)
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(stringResource(R.string.skill_name_help), style = MaterialTheme.typography.bodyMedium)
                 OutlinedTextField(
