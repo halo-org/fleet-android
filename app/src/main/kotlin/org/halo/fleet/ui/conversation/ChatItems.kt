@@ -138,7 +138,7 @@ class ChatRenderer {
         // The two streams arrive apart, so a preview may already be answered by an event here.
         val current = preview?.takeUnless { it.isCommittedBy(state.events) }
         val previewItems = current?.let(::previewReplies).orEmpty()
-        val status = status(state, current, previewItems.isNotEmpty())
+        val status = status(state, current, previewItems.lastOrNull()?.streaming == true)
         val rising = if (previous == null || previous.preview.isNotEmpty() || previous.pending.isNotEmpty()) {
             emptySet()
         } else {
@@ -159,7 +159,8 @@ class ChatRenderer {
         return RenderedChat(history, previewItems, pending, status, rising, turn, queued, current?.inputCursor).also { rendered = it }
     }
 
-    private fun status(state: ConversationState, preview: Preview?, previewShown: Boolean): ChatStatus {
+    /** The working indicator shows unless text streams at the end of the response, as [streaming] says. */
+    private fun status(state: ConversationState, preview: Preview?, streaming: Boolean): ChatStatus {
         val activity = state.activity
         val compacting = preview?.status == Preview.COMPACTING
         // Async calls can outlive the turn, so they do not count as work.
@@ -170,7 +171,7 @@ class ChatRenderer {
         val stalled = activity.isStalled
         val indicator = when {
             !working || stalled -> null
-            previewShown && !activity.interruptPending && !compacting -> null
+            streaming && !activity.interruptPending && !compacting -> null
             activity.interruptPending -> Indicator.Interrupting
             compacting -> Indicator.Compacting
             else -> Indicator.Working

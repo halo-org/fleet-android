@@ -236,6 +236,16 @@ class ChatRendererTest {
     }
 
     @Test
+    fun `a run of text that has ended leaves the indicator to show the work after it`() {
+        val renderer = ChatRenderer()
+        val searching = Preview(Preview.STREAMING, "1", listOf(PreviewBlock(0, "text", text = "Search 1."), PreviewBlock(1, "provider_tool_call")))
+        assertEquals(Indicator.Working, renderer.render(state(listOf(input("1"))), searching).status.indicator)
+
+        val writing = searching.copy(output = searching.output + PreviewBlock(2, "text", text = "Found"))
+        assertNull(renderer.render(state(listOf(input("1"))), writing).status.indicator)
+    }
+
+    @Test
     fun `the indicator says what the agent is doing, unless the preview shows it`() {
         val renderer = ChatRenderer()
         val active = Activity(turn = Turn.ACTIVE)

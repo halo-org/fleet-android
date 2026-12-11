@@ -292,7 +292,7 @@ Each item is a behavior of Fleet Web (`fleet-web/`) that the Android app must ha
 - [x] The agent counts as working when its turn is `active`, a synchronous tool call is pending, a preview exists, or an interrupt is pending. Async calls alone do not count (tested)
 - [x] The indicator reads “Interrupting…” while an interrupt is pending, “Compacting context…” while compacting, and otherwise “Working…” (tested, screenshot)
 - [x] In Trace, the indicator names running synchronous tools: “Running <tool>…” for one and “Running N tools…” for several (tested)
-- [x] The indicator hides while the activity is already visible (a preview in chat, or a streaming, generating or running synchronous row in Trace), unless an interrupt is pending or the agent is compacting (tested)
+- [x] The indicator hides while the activity is already visible (text streaming at the end of the response in chat, not a run of it that has ended, or a streaming, generating or running synchronous row in Trace), unless an interrupt is pending or the agent is compacting (tested)
 - [x] A call Fleet reports pending and async does not count as a running synchronous row, even when it was made synchronous and then detached (tested)
 - [x] “Compacting context…” shows in both chat and Trace, including while the next message is still pending (tested; screenshot in chat)
 - [x] A stall notice takes the indicator's place — Android: the indicator hides while the activity reports a stall (tested), and the stall notice shows above the composer (screenshot)
