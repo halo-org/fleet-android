@@ -1,0 +1,80 @@
+package org.halo.fleet.ui.queue
+
+import androidx.compose.runtime.Immutable
+import org.halo.fleet.sync.ContentBlock
+import org.halo.fleet.sync.MessageRecord
+import org.halo.fleet.sync.call
+
+/**
+ * A message queued for the next turn. By the composer it is one line: up
+ * to 400 characters of its [text], and how many [images] and [others] it
+ * has, as Fleet Web's queue summary writes them. The line is made when
+ * first shown.
+ */
+@Immutable
+data class QueuedMessage(
+    val id: String,
+    val content: List<ContentBlock>,
+    /** The tool call that sent it, or null for the person's own. */
+    val call: String? = null,
+    /** Removing it has started, and Fleet has not answered yet. */
+    val removing: Boolean = false,
+) {
+    val text: String by lazy(LazyThreadSafetyMode.NONE) { oneLine(content) }
+    val images: Int = content.count { it is ContentBlock.Image }
+    val others: Int = content.count { it !is ContentBlock.Text && it !is ContentBlock.Image }
+
+    /** Sent by one of the agent's own tool calls, a background task. */
+    val fromTask: Boolean get() = call != null
+
+    /** This message with its content as an edit leaves it. */
+    fun edited(content: List<ContentBlock>): QueuedMessage = copy(content = content)
+}
+
+/**
+ * The queued messages among [pending], in Fleet's order, reusing those of
+ * [previous] whose content is unchanged, so that their lines are not made
+ * again.
+ */
+fun queuedMessages(pending: List<MessageRecord>, previous: List<QueuedMessage> = emptyList()): List<QueuedMessage> {
+    val known = previous.associateBy { it.id }
+    return pending.filter { it.mode == QUEUE }.map { record ->
+        val call = record.origin.call
+        known[record.id]?.takeIf { it.content === record.content && it.call == call && !it.removing }
+            ?: QueuedMessage(record.id, record.content, call)
+    }
+}
+
+/**
+ * The text blocks of [content] on one line: joined by spaces, each run of
+ * whitespace one space, trimmed and cut to [QUEUED_TEXT_LENGTH]. Only as
+ * much text is read as the line can show, so a long message costs no more.
+ */
+private fun oneLine(content: List<ContentBlock>): String {
+    val line = StringBuilder()
+    var space = false
+    for (block in content) {
+        if (block !is ContentBlock.Text) continue
+        if (line.isNotEmpty()) space = true
+        for (char in block.text) {
+            if (line.length >= READ_LENGTH) return line.toString().trim().take(QUEUED_TEXT_LENGTH)
+            if (char.isSpace()) {
+                space = true
+            } else {
+                if (space && line.isNotEmpty()) line.append(' ')
+                space = false
+                line.append(char)
+            }
+        }
+    }
+    return line.toString().trim().take(QUEUED_TEXT_LENGTH)
+}
+
+/** The whitespace Fleet Web collapses: `\s` and the Unicode spaces. */
+private fun Char.isSpace(): Boolean = this in " \t\n\u000B\u000C\r\u00A0\u1680\u2028\u2029\u202F\u205F\u3000\uFEFF" || this in '\u2000'..'\u200A'
+
+private const val QUEUE = "queue"
+private const val QUEUED_TEXT_LENGTH = 400
+
+/** Enough of the text to fill the line once trimmed. */
+private const val READ_LENGTH = QUEUED_TEXT_LENGTH * 2

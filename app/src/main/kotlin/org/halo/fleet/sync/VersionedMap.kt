@@ -40,6 +40,21 @@ class VersionedMap<V : Any>(order: Comparator<String>? = null) {
         floor = revision
     }
 
+    /**
+     * Merges a read of every record at [revision], which leaves no floor:
+     * records it leaves out are deleted then, unless written since. Returns
+     * whether any record's value changed.
+     */
+    fun page(values: Iterable<V>, revision: String, key: (V) -> String): Boolean {
+        val listed = values.associateBy(key)
+        var changed = false
+        for ((id, record) in records.entries.toList()) {
+            if (id !in listed && set(id, null, revision) && record.value != null) changed = true
+        }
+        for ((id, value) in listed) changed = set(id, value, revision) || changed
+        return changed
+    }
+
     operator fun get(id: String): V? = records[id]?.value
 
     /** Forgets a record entirely, tombstone included. */

@@ -1,5 +1,6 @@
 package org.halo.fleet.ui.conversation
 
+import org.halo.fleet.ui.queue.MessagesRead
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
@@ -286,6 +287,35 @@ class ConversationCacheTest {
         runCurrent()
         assertEquals(listOf("event:4"), screen.keys)
         assertEquals(updates("7") to "3", fleet.subscriptions.last { it.first == updates("7") })
+    }
+
+    @Test
+    fun `a read after changes to the queue outlasts an older read of the agent read again meanwhile`() = runTest {
+        val cache = cache()
+        fleet.agent("7", "10", 1)
+        val queued = buildJsonObject {
+            put("status", "pending")
+            put("id", "40")
+            put("position", "1")
+            put("mode", "queue")
+            put("content", JsonArray(emptyList()))
+        }
+        fleet.answers["/agents/7/messages"] = ApiResponse(JsonArray(listOf(queued)), "10")
+        val screen = show("7", cache)
+        runCurrent()
+        assertEquals(listOf("40"), screen.model.chat.queued.map { it.id })
+
+        fleet.gate = CompletableDeferred()
+        fleet.send("7", SubscriptionUpdate.Reset(400))
+        runCurrent()
+        // Removing message 40 is confirmed while the agent is read again, by reads from before it.
+        cache.readMessages("7", MessagesRead(emptyList(), "15"))
+        runCurrent()
+        assertEquals(emptyList<String>(), screen.model.chat.queued.map { it.id })
+
+        fleet.gate?.complete(Unit)
+        runCurrent()
+        assertEquals(emptyList<String>(), screen.model.chat.queued.map { it.id })
     }
 
     @Test

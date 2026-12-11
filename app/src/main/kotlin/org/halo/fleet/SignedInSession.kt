@@ -1,5 +1,6 @@
 package org.halo.fleet
 
+import org.halo.fleet.ui.queue.MessageQueues
 import android.content.ContentResolver
 import android.os.SystemClock
 import kotlinx.coroutines.CoroutineScope
@@ -163,6 +164,16 @@ class SignedInSession(
         follow = { path, after -> api.subscribe(session, path, after) },
         agents = agents,
         positions = positions,
+    )
+
+    /** Changes to queued messages, which outlive the screen that made them. */
+    val queues = MessageQueues(
+        scope,
+        write = { api.write(session, it) },
+        read = { api.request(session, it) },
+        messages = composer.messages,
+        onRead = conversations::readMessages,
+        removals = agents.removals,
     )
 
     /** The status menu's writes and dialogs. */

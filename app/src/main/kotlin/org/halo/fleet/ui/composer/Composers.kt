@@ -18,13 +18,18 @@ import org.halo.fleet.ui.conversation.BlobImages
 import org.halo.fleet.ui.conversation.ChatState
 import org.halo.fleet.ui.conversation.LoadState
 import org.halo.fleet.ui.newagent.NewAgentPage
+import org.halo.fleet.ui.queue.MessageQueues
+import org.halo.fleet.ui.queue.QueueWindows
+import org.halo.fleet.ui.queue.rememberQueueSheet
+import org.halo.fleet.ui.queue.step
 import org.halo.fleet.ui.newagent.NewAgentViewModel
 
 /**
  * The composer of an open agent. [known] says Fleet has told whether the
  * agent takes messages; until then it cannot be used. Sending also waits
  * until the conversation has loaded. The [role] chip opens the role's page
- * with [onOpenRole].
+ * with [onOpenRole]. Queued messages show with the reader's changes from
+ * [queues], and open the queue, which can change them once [known].
  */
 @Composable
 fun AgentComposer(
@@ -34,10 +39,13 @@ fun AgentComposer(
     known: Boolean,
     role: String?,
     images: BlobImages,
+    queues: MessageQueues,
     modifier: Modifier = Modifier,
     onOpenRole: (() -> Unit)? = null,
 ) {
     val draft = remember(composer, agent) { composer.draft(agent) }
+    val queued by remember(queues, agent, chat) { derivedStateOf { queues.shown(agent, chat.queued) } }
+    val sheet = rememberQueueSheet()
     val focus = remember { FocusRequester() }
     val action by remember(draft, chat) {
         derivedStateOf {
@@ -67,7 +75,7 @@ fun AgentComposer(
         sending = composer.sending,
         role = role,
         onOpenRole = onOpenRole,
-        queued = chat.queued,
+        queued = queued,
         messages = composer.messages,
         images = images,
         onSend = { delivery, _ -> if (composer.send(agent, delivery) == SendStart.Started) chat.showLatest() },
@@ -77,7 +85,12 @@ fun AgentComposer(
         onRemove = { composer.attachments.remove(agent, it) },
         modifier = modifier,
         focusRequester = focus,
+        onOpenQueued = sheet::show,
+        // Until Fleet says the agent is a root, its queue may be a subagent's, which can't be changed.
+        onStepQueued = if (known) ({ id, by -> queues.step(agent, queued, id, by) }) else null,
+        showMessages = !sheet.open,
     )
+    QueueWindows(agent, queued, editable = known, sheet, queues, composer.messages)
 }
 
 /**

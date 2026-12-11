@@ -1,5 +1,6 @@
 package org.halo.fleet.ui.conversation
 
+import org.halo.fleet.ui.queue.MessagesRead
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -54,6 +55,13 @@ class CachedConversation internal constructor(val agent: String) {
 
     /** Trace as last drawn. */
     internal var trace: RenderedTrace? = null
+
+    /**
+     * The newest read of the pending messages after changes to them, which
+     * a conversation read again takes too, since its own read may be older
+     * and the changes it confirmed no longer show.
+     */
+    internal var messagesRead: MessagesRead? = null
 
     /** Whether the agent was found to have a subagent, which stays true, so that opening it again need not ask. */
     internal var hasSubagents = false
@@ -206,6 +214,14 @@ class ConversationCache(
     fun stop() {
         foreground = false
         update()
+    }
+
+    /** Merges a read of [agent]'s pending messages into its conversation, if this session holds it. */
+    fun readMessages(agent: String, read: MessagesRead) {
+        val entry = entries[agent] ?: return
+        entry.conversation.readMessages(read.records, read.revision)
+        val held = entry.messagesRead
+        if (held == null || compareDecimal(read.revision, held.revision) > 0) entry.messagesRead = read
     }
 
     /** Forgets deleted agents. */

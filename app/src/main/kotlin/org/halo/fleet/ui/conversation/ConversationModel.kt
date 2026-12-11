@@ -31,6 +31,7 @@ import org.halo.fleet.api.SubscriptionStatus
 import org.halo.fleet.api.SubscriptionUpdate
 import org.halo.fleet.api.WriteOperation
 import org.halo.fleet.api.failureMessage
+import org.halo.fleet.ui.queue.queuedMessages
 import org.halo.fleet.sync.Activity
 import org.halo.fleet.sync.AgentCollection
 import org.halo.fleet.sync.AgentDetails
@@ -142,6 +143,7 @@ class ConversationModel(
     /** The arrival each key that arrived live last came with, which ends its rising after a while. */
     private val arrivals = HashMap<String, Any>()
     private var tracing: Job? = null
+    private var queuing: Job? = null
     private var loadingOlder: Job? = null
 
     /** How far back a conversation reloaded after a reset loads, to keep the history the reader had. */
@@ -461,6 +463,8 @@ class ConversationModel(
             log.loadMetadata(events.metadata, details.revisionOrZero)
             log.eventPage(events.history, history.revisionOrZero)
             log.loadMessages(events.messages, messages.revisionOrZero)
+            // A read after changes to queued messages may have come while these were read, and be newer.
+            cached.messagesRead?.let { log.readMessages(it.records, it.revision) }
             log.loadActivity(events.activity, activity.revisionOrZero)
             resume.reloaded(activity.revisionOrZero)
             log.loadToolCalls(events.tools, tools.revisionOrZero)
@@ -568,6 +572,12 @@ class ConversationModel(
                     showChat(state, rendered)
                 }
         }
+        // Queued messages follow the conversation at once rather than through the renderer, so that what a read of them
+        // shows lands together with the changes to them that it ends.
+        queuing?.cancel()
+        queuing = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            log.state.map { it.pendingMessages }.distinctUntilChanged { a, b -> a === b }.collect { chat.queued = queuedMessages(it, chat.queued) }
+        }
         stalling?.cancel()
         stalling = viewModelScope.launch {
             // The root's summary decides whether a waiting notice marks it, so collection updates count.
@@ -603,7 +613,6 @@ class ConversationModel(
         // Renders can come closer together than frames, so the next one must not undo a message's arrival before it shows.
         if (rendered.rising.isNotEmpty()) arrive(rendered.rising)
         chat.turn = rendered.turn
-        chat.queued = rendered.queued
         chat.load = LoadState.Ready
     }
 
@@ -627,7 +636,8 @@ class ConversationModel(
      */
     private fun showCached() {
         cached.chat?.let { (state, rendered) ->
-            showChat(state, RenderedChat(rendered.history, emptyList(), rendered.pending, rendered.status, emptySet(), rendered.turn, rendered.queued))
+            showChat(state, RenderedChat(rendered.history, emptyList(), rendered.pending, rendered.status, emptySet(), rendered.turn))
+            chat.queued = queuedMessages(state.pendingMessages)
         }
         cached.trace?.let { rendered ->
             trace.update(

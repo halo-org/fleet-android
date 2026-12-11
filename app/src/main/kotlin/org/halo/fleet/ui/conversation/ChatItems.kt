@@ -84,17 +84,6 @@ data class TurnState(
     val interruptPending: Boolean = false,
 )
 
-/**
- * A message queued for the next turn, as one line by the composer: up to
- * 400 characters of its text, and how many images and other attachments
- * it has. [call] is the tool call that sent it, or null for the user's own.
- */
-@Immutable
-data class QueuedMessage(val id: String, val text: String, val images: Int, val others: Int, val call: String? = null) {
-    /** Sent by one of the agent's own tool calls, a background task. */
-    val fromTask: Boolean get() = call != null
-}
-
 /** The chat for one conversation snapshot and preview. */
 class RenderedChat(
     val history: List<ChatItem>,
@@ -106,7 +95,6 @@ class RenderedChat(
     /** Keys new at the end since the last render while nothing stood in for them, which rise into place. */
     val rising: Set<String>,
     val turn: TurnState = TurnState(),
-    val queued: List<QueuedMessage> = emptyList(),
     /** The cursor the response in progress follows, which the response that answers it comes after. */
     val previewAfter: String? = null,
 )
@@ -122,7 +110,6 @@ class ChatRenderer {
     private var lastPending: List<MessageRecord>? = null
     private var history: List<ChatItem> = emptyList()
     private var pending: List<ChatItem> = emptyList()
-    private var queued: List<QueuedMessage> = emptyList()
     private var rendered: RenderedChat? = null
 
     /**
@@ -149,7 +136,6 @@ class ChatRenderer {
             pending = state.pendingMessages.filter { it.mode != QUEUE }.map { message ->
                 inputMessage("message:${message.id}", message.content, message.origin)
             }
-            queued = state.pendingMessages.filter { it.mode == QUEUE }.map { queuedMessage(it.id, it.content, it.origin.call) }
         }
         // The two streams arrive apart, so a preview may already be answered by an event here.
         val current = preview?.takeUnless { it.isCommittedBy(state.events) }
@@ -173,7 +159,7 @@ class ChatRenderer {
                 (state.activity.turn == Turn.ACTIVE || state.pendingToolCalls.any { !it.isAsync }),
             interruptPending = state.activity.interruptPending,
         )
-        return RenderedChat(history, previewItems, pending, status, rising, turn, queued, shown?.inputCursor).also { rendered = it }
+        return RenderedChat(history, previewItems, pending, status, rising, turn, shown?.inputCursor).also { rendered = it }
     }
 
     /** The working indicator shows unless text streams at the end of the response, as [streaming] says. */
@@ -206,23 +192,6 @@ class ChatRenderer {
         const val QUEUE = "queue"
     }
 }
-
-/** A queued message as its one line by the composer, as Fleet Web's `queuedSummary` writes it. */
-fun queuedMessage(id: String, content: List<ContentBlock>, call: String? = null): QueuedMessage {
-    val text = content.filterIsInstance<ContentBlock.Text>().joinToString(" ") { it.text }
-        .replace(whitespace, " ")
-        .trim()
-    return QueuedMessage(
-        id = id,
-        text = text.take(QUEUED_TEXT_LENGTH),
-        images = content.count { it is ContentBlock.Image },
-        others = content.count { it !is ContentBlock.Text && it !is ContentBlock.Image },
-        call = call,
-    )
-}
-
-private val whitespace = Regex("[\\s\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]+")
-private const val QUEUED_TEXT_LENGTH = 400
 
 /**
  * The chat items for an event, none for what only Trace shows. A response

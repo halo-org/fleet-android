@@ -22,7 +22,7 @@ import org.halo.fleet.api.ImageFile
 import org.halo.fleet.api.ImageUpload
 import org.halo.fleet.ui.SampleConversation
 import org.halo.fleet.ui.WithComposer
-import org.halo.fleet.ui.conversation.QueuedMessage
+import org.halo.fleet.ui.queue.queued
 import org.halo.fleet.ui.theme.FleetTheme
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -53,7 +53,7 @@ class ComposerSpaceTest {
         )
         val text = (1..draftLines).joinToString("\n") { "Line $it of a long message" }
         val draft = Draft("7", TextFieldState(text), mutableStateListOf(photo))
-        val queued = (1..queuedCount).map { QueuedMessage("$it", "Queued message $it", images = 0, others = 0) }
+        val lines = (1..queuedCount).map { queued("$it", "Queued message $it") }
         compose.setContent {
             FleetTheme(lightColorScheme()) {
                 WithComposer(
@@ -66,7 +66,7 @@ class ComposerSpaceTest {
                             enabled = true,
                             sending = false,
                             role = "Assistant",
-                            queued = queued,
+                            queued = lines,
                             messages = ShortMessages(),
                             images = SampleConversation.images,
                             onSend = { _, _ -> },

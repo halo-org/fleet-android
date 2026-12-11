@@ -90,7 +90,7 @@ import org.halo.fleet.ui.menuItemShapes
 import org.halo.fleet.api.ImageLimits
 import org.halo.fleet.ui.conversation.BlobImages
 import org.halo.fleet.ui.conversation.LocalEnclosingOverlay
-import org.halo.fleet.ui.conversation.QueuedMessage
+import org.halo.fleet.ui.queue.QueuedMessage
 
 /**
  * The composer: short messages and queued messages above a rounded field
@@ -103,6 +103,9 @@ import org.halo.fleet.ui.conversation.QueuedMessage
  * image button.
  * [onSend] gets the delivery chosen, if any, and whether the field had
  * focus. Sending never takes focus from the field, so the keyboard stays up.
+ * A queued message opens the queue with [onOpenQueued], and Alt with an
+ * arrow key moves it with [onStepQueued]. Short messages show only while
+ * [showMessages], as when nothing shows over the composer that has its own.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalFoundationApi::class)
 @Composable
@@ -126,6 +129,9 @@ fun ComposerBar(
     menu: DeliveryMenu = remember { DeliveryMenu() },
     onOpenRole: (() -> Unit)? = null,
     chips: @Composable RowScope.() -> Unit = {},
+    onOpenQueued: ((id: String) -> Unit)? = null,
+    onStepQueued: ((id: String, by: Int) -> Unit)? = null,
+    showMessages: Boolean = true,
 ) {
     var focused by remember { mutableStateOf(false) }
     var dropping by remember { mutableStateOf(false) }
@@ -184,9 +190,14 @@ fun ComposerBar(
 
     Column(modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 8.dp)) {
         // Short messages float above the composer rather than pushing the conversation up.
-        ShortMessageHost(messages, Modifier.above())
+        if (showMessages) ShortMessageHost(messages, Modifier.above())
         // Queued messages sit on the composer's top edge, as tabs on a folder. They take the room the composer leaves.
-        QueuedStack(queued, Modifier.weight(1f, fill = false).padding(horizontal = 20.dp).padding(bottom = 2.dp))
+        QueuedStack(
+            queued,
+            Modifier.weight(1f, fill = false).padding(horizontal = 20.dp).padding(bottom = 2.dp),
+            onOpen = onOpenQueued,
+            onStep = onStepQueued,
+        )
         Surface(
             shape = MaterialTheme.shapes.extraLarge,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
