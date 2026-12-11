@@ -63,12 +63,15 @@ internal class ListInsets(private val window: WindowInsets, private val overlay:
     val covered: Int
         get() = (window.getBottom(density) - consumed.getBottom(density)).coerceAtLeast(0) + (overlay?.height ?: 0)
 
-    /** Padding that keeps a list's end [gap] clear of what covers its bottom, which follows it without recomposing. */
-    fun padding(horizontal: Dp, top: Dp, gap: Dp): PaddingValues = object : PaddingValues {
+    /**
+     * Padding that keeps a list's end [gap] clear of what covers its bottom,
+     * with [after] pixels more, which follows them without recomposing.
+     */
+    fun padding(horizontal: Dp, top: Dp, gap: Dp, after: () -> Int = { 0 }): PaddingValues = object : PaddingValues {
         override fun calculateLeftPadding(layoutDirection: LayoutDirection) = horizontal
         override fun calculateRightPadding(layoutDirection: LayoutDirection) = horizontal
         override fun calculateTopPadding() = top
-        override fun calculateBottomPadding() = gap + with(density) { covered.toDp() }
+        override fun calculateBottomPadding() = gap + with(density) { (covered + after()).toDp() }
     }
 }
 

@@ -455,6 +455,41 @@ class ChatListTest {
     }
 
     @Test
+    fun `a fold that closes by more than the view can scroll back moves what is above and below it together`() {
+        val final = reply("event:36", (1..5).joinToString("\n\n") { "Final line $it" })
+        val before = messages(1..1) + steps.take(3) + final
+        assertMovesTogether(before, messages(1..1) + ChatItem.Fold("fold:36", steps.take(3)) + final)
+    }
+
+    @Test
+    fun `folds that close together share the room the view has to scroll back`() {
+        val final = reply("event:36", (1..2).joinToString("\n\n") { "Final line $it" })
+        val before = messages(1..1) + steps.take(2) + messages(33..33) + steps.drop(3) + final
+        val folded = messages(1..1) + ChatItem.Fold("fold:33", steps.take(2)) + messages(33..33) + ChatItem.Fold("fold:36", steps.drop(3)) + final
+        assertMovesTogether(before, folded)
+    }
+
+    /** Shows [before] at its end, then [after], and checks that its first message and final reply move in step as folds close. */
+    private fun assertMovesTogether(before: List<ChatItem>, after: List<ChatItem>) {
+        val chat = ChatState(load = LoadState.Ready, history = before)
+        show(chat)
+        val top = { text: String -> compose.onNodeWithText(text).getUnclippedBoundsInRoot().top.value }
+        val above = top("Message 1")
+        val below = top("Final line 1")
+
+        compose.mainClock.autoAdvance = false
+        chat.showHistory(after)
+        val moves = (1..40).map {
+            compose.mainClock.advanceTimeByFrame()
+            top("Message 1") - above to below - top("Final line 1")
+        }
+
+        val (down, up) = moves.last()
+        assertTrue(down > 0f && up > 0f)
+        for ((moved, rose) in moves) assertEquals(moved / down, rose / up, 0.05f)
+    }
+
+    @Test
     fun `opening a fold at the end shows its first message`() {
         val steps = (101..150).map { reply("event:$it", "Step $it") }
         val chat = ChatState(load = LoadState.Ready, history = messages(1..1) + ChatItem.Fold("fold:151", steps) + reply("event:151", "Done."))

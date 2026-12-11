@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -21,6 +22,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.runtime.withFrameMillis
 import kotlin.coroutines.coroutineContext
 import kotlin.math.max
+import kotlin.math.roundToInt
 import kotlin.math.pow
 
 /** How following moves the view: [by] pixels down, whether it still follows, and whether it glides. */
@@ -95,10 +97,17 @@ class ChatScroll(
     // The reader stopped following by acting on the chat, as by opening a fold, so it only resumes once they scroll.
     private var held = false
     private var glide: Job? = null
+    private var holding = 0
+    private var batch: FoldBatch? = null
+    private var unrounded = 0f
     private var glideTarget: (() -> Float?)? = null
     private var viewport = 0
 
     val showLatest: Boolean by derivedStateOf { distanceFromEnd() > latestDistance }
+
+    /** Room after the content, in whole pixels, that keeps the list's length while folds close. */
+    var space: Int by mutableIntStateOf(0)
+        private set
 
     /** Ends a glide and stops following when the reader scrolls. */
     val readerScrolling = object : NestedScrollConnection {
@@ -184,6 +193,41 @@ class ChatScroll(
         held = true
     }
 
+    /**
+     * Keeps what follows a fold in place as it closes by [by] pixels, as far
+     * as the view can scroll back, and gives what to call with each step it
+     * closes. Folds that start closing together share the view's room. Where
+     * it cannot scroll back all the way, it scrolls back the same share of
+     * each step, and what follows rises the rest of the way as they close,
+     * rather than all at once after the view stops. [space] meanwhile keeps
+     * the list from pulling its end back down. Call [releaseFold] when the
+     * fold stops.
+     */
+    fun holdFold(by: Float): (Float) -> Unit {
+        holding++
+        val closing = batch?.takeIf { it.share.isNaN() } ?: FoldBatch().also { batch = it }
+        closing.by += by
+        return { step ->
+            if (closing.share.isNaN()) {
+                val room = if (closing.by > 0f) -list.dispatchRawDelta(-closing.by) else 0f
+                if (room > 0f) list.dispatchRawDelta(room)
+                closing.share = if (closing.by > 0f) room / closing.by else 1f
+            }
+            list.dispatchRawDelta(-step * closing.share)
+            unrounded += step * (1 - closing.share)
+            space = unrounded.roundToInt()
+        }
+    }
+
+    /** Ends what [holdFold] began, giving up [space] once no fold is closing. */
+    fun releaseFold() {
+        holding--
+        if (holding > 0) return
+        batch = null
+        unrounded = 0f
+        space = 0
+    }
+
     fun stopGlide() {
         glide?.cancel()
         glide = null
@@ -255,7 +299,7 @@ class ChatScroll(
     private fun viewportHeight(): Float = list.layoutInfo.visibleHeight.toFloat()
 
     /** The height in which items show, above the padding that keeps them clear of what covers the list's bottom. */
-    private val LazyListLayoutInfo.visibleHeight: Int get() = viewportSize.height - afterContentPadding
+    private val LazyListLayoutInfo.visibleHeight: Int get() = viewportSize.height - afterContentPadding + space
 
     /** How far the end of the content is below the viewport, estimated from item sizes when it is not laid out. */
     fun distanceFromEnd(): Float {
@@ -284,6 +328,9 @@ class ChatScroll(
         val visible = list.layoutInfo.visibleItemsInfo
         return if (visible.isEmpty()) 0f else visible.sumOf { it.size }.toFloat() / visible.size + list.layoutInfo.mainAxisItemSpacing
     }
+
+    /** Folds that started closing together, by how far, and the share of each step the view scrolls back once known. */
+    private class FoldBatch(var by: Float = 0f, var share: Float = Float.NaN)
 
     private companion object {
         const val END_SLACK = 2f

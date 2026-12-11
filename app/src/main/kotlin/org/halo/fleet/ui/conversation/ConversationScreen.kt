@@ -326,7 +326,7 @@ internal fun ChatList(
                     .fillMaxSize()
                     .then(remember(insets, list, background) { Modifier.edgeFades(insets, list, background) })
                     .nestedScroll(scroll.readerScrolling),
-                contentPadding = remember(insets, side) { insets.padding(horizontal = side, top = 8.dp, gap = END_GAP) },
+                contentPadding = remember(insets, side, scroll) { insets.padding(horizontal = side, top = 8.dp, gap = END_GAP, after = { scroll.space }) },
                 // In sp, like the space inside replies, so messages stay further apart than paragraphs.
                 verticalArrangement = Arrangement.spacedBy(with(density) { MESSAGE_GAP.toDp() }),
             ) {
@@ -362,8 +362,11 @@ internal fun ChatList(
                                     motions -= item.key
                                 }
                             },
-                            onClosed = { closing -= item.key },
-                            onShrink = { list.dispatchRawDelta(-it) },
+                            onClose = scroll::holdFold,
+                            onClosed = {
+                                closing -= item.key
+                                scroll.releaseFold()
+                            },
                             modifier = Modifier.riseIn(item.key in rising),
                         )
                     } else {
@@ -590,9 +593,10 @@ private fun Marker(kind: MarkerKind, modifier: Modifier) {
 /**
  * A completed turn's earlier messages as one quiet line, which opens them
  * below it. While [closing], the fold has just formed around messages in
- * view: they fade and are cut off from the top as it closes to its line,
- * with [onShrink] told each step so that what follows can stay where it
- * was. While the reader opens or closes it, [motion] says how open it is,
+ * view: they fade and are cut off from the top as it closes to its line.
+ * [onClose] hears how far it will close and gives what to tell each step,
+ * so that what follows can stay where it was, and [onClosed] hears that it
+ * stopped. While the reader opens or closes it, [motion] says how open it is,
  * and its messages grow in or shrink back below the line, up to the height
  * of the [viewport], until the list shows them.
  */
@@ -605,8 +609,8 @@ private fun FoldItem(
     viewport: () -> Int,
     images: BlobImages,
     onToggle: () -> Unit,
+    onClose: (by: Float) -> (step: Float) -> Unit,
     onClosed: () -> Unit,
-    onShrink: (Float) -> Unit,
     modifier: Modifier,
 ) {
     val progress = remember(closing) { Animatable(if (closing == null) 1f else 0f) }
@@ -617,12 +621,16 @@ private fun FoldItem(
     if (closing != null) {
         LaunchedEffect(closing) {
             var shown = height(0f)
-            progress.animateTo(1f, spec) {
-                val next = height(value)
-                onShrink((shown - next).toFloat())
-                shown = next
+            val shrink = onClose((shown - height(1f)).toFloat())
+            try {
+                progress.animateTo(1f, spec) {
+                    val next = height(value)
+                    shrink((shown - next).toFloat())
+                    shown = next
+                }
+            } finally {
+                onClosed()
             }
-            onClosed()
         }
     }
     Layout(
