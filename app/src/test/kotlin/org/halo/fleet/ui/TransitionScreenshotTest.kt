@@ -22,7 +22,12 @@ import org.halo.fleet.sync.AgentListState
 import org.halo.fleet.ui.actions.statusMenu
 import org.halo.fleet.ui.agents.LocalClock
 import org.halo.fleet.ui.agents.Section
+import org.halo.fleet.ui.conversation.ChatItem
+import org.halo.fleet.ui.conversation.ChatList
+import org.halo.fleet.ui.conversation.ChatState
 import org.halo.fleet.ui.conversation.ConversationBody
+import org.halo.fleet.ui.conversation.LoadState
+import org.halo.fleet.ui.conversation.parseMarkdown
 import org.halo.fleet.ui.theme.FleetTheme
 import org.halo.fleet.ui.theme.fleetColorScheme
 import org.halo.fleet.ui.trace.TraceState
@@ -36,9 +41,10 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Partway through two transitions on a phone: an agent coming forward over
- * the list along the shared axis, and the list's rows crossfading in place
- * from Ready to Working.
+ * Partway through three transitions on a phone: an agent coming forward
+ * over the list along the shared axis, the list's rows crossfading in place
+ * from Ready to Working, and a turn's earlier messages fading out as their
+ * fold closes, before its line fades in.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -64,11 +70,35 @@ class TransitionScreenshotTest {
     @Test
     fun switchingSection() = capture("transition_section_phone_light", millis = 48) { section = Section.Working }
 
-    /** Shows the list, makes [change] and captures the screen [millis] after the frame that starts its transition. */
-    private fun capture(screen: String, millis: Long, change: () -> Unit) {
+    @Test
+    fun formingFold() {
+        val early = reply("event:2", "Let me look through the code first.")
+        val note = "Found the renderer."
+        val final = (1..4).joinToString("\n\n") { "Paragraph $it of the answer explains how the pieces fit together." }
+        val chat = ChatState(
+            load = LoadState.Ready,
+            history = listOf(question, early),
+            preview = listOf(reply(ChatItem.PREVIEW, note), ChatItem.AgentReply("preview:1", parseMarkdown(final), copyText = null)),
+        )
+        chat.previewAfter = "2"
+        capture("transition_fold_forms_phone_light", millis = 48, content = { ChatList(chat, SampleConversation.images, onLoadOlder = {}, onLeave = {}) }) {
+            chat.showHistory(listOf(question, ChatItem.Fold("fold:3", listOf(early, reply("event:3", note))), reply("event:3:1", final)))
+            chat.preview = emptyList()
+        }
+    }
+
+    private val question = ChatItem.UserMessage("event:1", "How do folds work?", emptyList())
+
+    private fun reply(key: String, text: String) = ChatItem.AgentReply(key, parseMarkdown(text), copyText = text)
+
+    /**
+     * Shows [content], the list by default, makes [change] and captures the
+     * screen [millis] after the frame that starts its transition.
+     */
+    private fun capture(screen: String, millis: Long, content: @Composable () -> Unit = { Navigation() }, change: () -> Unit) {
         compose.setContent {
             CompositionLocalProvider(LocalClock provides SampleAgents.clock) {
-                FleetTheme(fleetColorScheme(dark = false)) { Navigation() }
+                FleetTheme(fleetColorScheme(dark = false)) { content() }
             }
         }
         compose.waitForIdle()

@@ -331,8 +331,9 @@ internal fun ChatList(
                 verticalArrangement = Arrangement.spacedBy(with(density) { MESSAGE_GAP.toDp() }),
             ) {
                 // Messages swap in for the reply in progress and the steering they were, so
-                // they do not fade in; those that arrive live rise into place instead. They
-                // do not move with a spring, which would trail behind a fold as it closes.
+                // they do not fade in; those that arrive live rise into place instead, folds too. A
+                // fold that forms over messages in view fades its line in itself. Nothing moves
+                // with a spring, which would trail behind a fold as it closes.
                 items(history, key = { it.key }, contentType = { it.contentType }) { item ->
                     if (item is ChatItem.Fold) {
                         val open = item.key in chat.folds
@@ -363,7 +364,7 @@ internal fun ChatList(
                             },
                             onClosed = { closing -= item.key },
                             onShrink = { list.dispatchRawDelta(-it) },
-                            modifier = Modifier.itemMotion(this, move = false, fadeOut = false),
+                            modifier = Modifier.riseIn(item.key in rising),
                         )
                     } else {
                         val last = folded[item.key]
@@ -626,8 +627,9 @@ private fun FoldItem(
     }
     Layout(
         content = {
-            // A line that forms fades in over the messages. One the reader opens or closes stays.
-            FoldRow(fold, open, onToggle, Modifier.graphicsLayer { alpha = if (closing != null) progress.value else 1f })
+            // A line that forms fades in once the messages have faded out, so the two never overlap.
+            // One the reader opens or closes stays.
+            FoldRow(fold, open, onToggle, Modifier.graphicsLayer { alpha = if (closing != null) (progress.value * 2 - 1).coerceIn(0f, 1f) else 1f })
             if (motion != null) {
                 FoldMessages(fold, viewport, motion, images)
             } else if (closing != null) {
@@ -636,7 +638,7 @@ private fun FoldItem(
                     Column(
                         Modifier
                             .wrapContentHeight(Alignment.Bottom, unbounded = true)
-                            .graphicsLayer { alpha = 1f - progress.value },
+                            .graphicsLayer { alpha = (1 - progress.value * 2).coerceIn(0f, 1f) },
                         verticalArrangement = Arrangement.spacedBy(gap),
                     ) {
                         for (item in fold.items) if (item.key in closing.keys) ChatItemView(item, images, onOpenImage = {})
