@@ -33,8 +33,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.maxLength
-import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuGroup
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenuPopup
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
@@ -47,6 +49,7 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -67,8 +70,10 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -78,8 +83,10 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
+import androidx.compose.ui.window.PopupProperties
 import org.halo.fleet.R
 import org.halo.fleet.ui.RoleChip
+import org.halo.fleet.ui.menuItemShapes
 import org.halo.fleet.api.ImageLimits
 import org.halo.fleet.ui.conversation.BlobImages
 import org.halo.fleet.ui.conversation.LocalEnclosingOverlay
@@ -159,7 +166,14 @@ fun ComposerBar(
             }
         }
     }
-    BackHandler(enabled = menu.open && !menu.byKeyboard) { menu.close() }
+    val attachMenu = remember { AttachMenu() }
+    // A menu hidden while attaching is unavailable would still take Back, and show again after.
+    LaunchedEffect(attachEnabled) { if (!attachEnabled) attachMenu.close() }
+    // Menus opened by touch leave the keyboard up and take no focus, so Back closes them here.
+    BackHandler(enabled = (menu.open && !menu.byKeyboard) || (attachMenu.open && !attachMenu.byKeyboard)) {
+        menu.close()
+        attachMenu.close()
+    }
     // Queueing from the keyboard hides the queue button, so the field takes focus back.
     var queueFocused by remember { mutableStateOf(false) }
     LaunchedEffect(choose) {
@@ -218,8 +232,9 @@ fun ComposerBar(
                         .onFocusChanged { focused = it.isFocused }
                         .onPreviewKeyEvent { event ->
                             if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                            if (event.key == Key.Escape && menu.open) {
+                            if (event.key == Key.Escape && (menu.open || attachMenu.open)) {
                                 menu.close()
+                                attachMenu.close()
                                 return@onPreviewKeyEvent true
                             }
                             val command = composerKey(
@@ -259,6 +274,7 @@ fun ComposerBar(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     AttachButton(
+                        menu = attachMenu,
                         enabled = attachEnabled,
                         onPhotos = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                         onCamera = camera,
@@ -319,14 +335,47 @@ private const val MIN_LINES = 2
 /** The text field's padding above and below its text. */
 private val FIELD_PADDING = 32.dp
 
-/** Attaches images: from the photo picker, or with a choice of it or the camera when there is one. */
+/** An icon button's size, and the touch target around it. */
+private val ICON_BUTTON = 40.dp
+private val TOUCH_TARGET = 48.dp
+
+/** Whether the attach menu is open, and whether a keyboard opened it, so that it took focus. */
+@Stable
+private class AttachMenu {
+    var open by mutableStateOf(false)
+        private set
+    var byKeyboard by mutableStateOf(false)
+        private set
+
+    fun open(byKeyboard: Boolean) {
+        this.byKeyboard = byKeyboard
+        open = true
+    }
+
+    fun close() {
+        open = false
+    }
+}
+
+/**
+ * Attaches images: from the photo picker, or with a choice of it or the
+ * camera when there is one, in a menu just above the button as the send
+ * button's is. A menu opened from a keyboard takes focus, and one opened
+ * by touch leaves the keyboard up.
+ */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun AttachButton(enabled: Boolean, onPhotos: () -> Unit, onCamera: (() -> Unit)?) {
-    var choosing by remember { mutableStateOf(false) }
+private fun AttachButton(menu: AttachMenu, enabled: Boolean, onPhotos: () -> Unit, onCamera: (() -> Unit)?) {
+    val inputMode = LocalInputModeManager.current
+    val density = LocalDensity.current
+    val position = remember(density) {
+        with(density) { AboveButton(MENU_GAP.roundToPx(), alignStart = true, inset = ((TOUCH_TARGET - ICON_BUTTON) / 2).roundToPx()) }
+    }
     Box {
         IconButton(
-            onClick = { if (onCamera == null) onPhotos() else choosing = true },
+            onClick = {
+                if (onCamera == null) onPhotos() else menu.open(byKeyboard = inputMode.inputMode == InputMode.Keyboard)
+            },
             enabled = enabled,
             shapes = IconButtonDefaults.shapes(),
             colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
@@ -334,23 +383,32 @@ private fun AttachButton(enabled: Boolean, onPhotos: () -> Unit, onCamera: (() -
             Icon(painterResource(R.drawable.ic_add_photo), contentDescription = stringResource(R.string.attach_images))
         }
         if (onCamera != null) {
-            DropdownMenu(expanded = choosing && enabled, onDismissRequest = { choosing = false }) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.attach_photos)) },
-                    leadingIcon = { Icon(painterResource(R.drawable.ic_photo_library), contentDescription = null) },
-                    onClick = {
-                        choosing = false
-                        onPhotos()
-                    },
-                )
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.attach_camera)) },
-                    leadingIcon = { Icon(painterResource(R.drawable.ic_photo_camera), contentDescription = null) },
-                    onClick = {
-                        choosing = false
-                        onCamera()
-                    },
-                )
+            DropdownMenuPopup(
+                expanded = menu.open && enabled,
+                onDismissRequest = menu::close,
+                popupPositionProvider = position,
+                properties = PopupProperties(focusable = menu.byKeyboard),
+            ) {
+                DropdownMenuGroup(shapes = MenuDefaults.groupShape(0, 1)) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.attach_photos)) },
+                        shape = menuItemShapes(0, 2).shape,
+                        leadingIcon = { Icon(painterResource(R.drawable.ic_photo_library), contentDescription = null) },
+                        onClick = {
+                            menu.close()
+                            onPhotos()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.attach_camera)) },
+                        shape = menuItemShapes(1, 2).shape,
+                        leadingIcon = { Icon(painterResource(R.drawable.ic_photo_camera), contentDescription = null) },
+                        onClick = {
+                            menu.close()
+                            onCamera()
+                        },
+                    )
+                }
             }
         }
     }

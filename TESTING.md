@@ -128,6 +128,7 @@ These need a Fleet with halo-org/fleet#84, which counts the agents each call cre
 ## Images and attachments
 
 - [ ] Attach with the button and choose **Photos**. → The system photo picker opens, with no storage permission asked; picked images become tiles that upload.
+- [ ] With the keyboard up, tap the attach button. → Photos and Camera open just above it, the keyboard stays up, and Back closes the menu without leaving the agent.
 - [ ] Attach with the button and choose **Camera**. → The camera app opens to take one photo, with no camera permission asked. Keep it. → It becomes a tile that uploads, and it is not in the gallery. Cancel instead. → Nothing is attached.
 - [ ] Choose **Camera**, then force Fleet to close while the camera is open (`adb shell am kill org.halo.fleet` from another device, or Developer options → Don't keep activities), take the photo and keep it. → Fleet returns to the same draft with the photo attached.
 - [ ] Paste a copied image into the composer, and insert a GIF from the keyboard. → Each becomes a tile that uploads.

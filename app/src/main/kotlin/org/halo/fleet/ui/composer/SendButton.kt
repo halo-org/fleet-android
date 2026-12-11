@@ -288,29 +288,37 @@ private fun DeliveryOptions(menu: DeliveryMenu, onChoose: (Delivery) -> Unit) {
 }
 
 /**
- * Places the menu just above the button it belongs to, its end edge on the
- * button's, so that a finger holding the button slides straight onto an
- * option. It moves only as far as it must to stay in the window. Material's
- * own placement keeps a wide margin from a window that leaves out the
- * status bar and keyboard, which lifted the menu well clear of the button.
+ * Places the menu [gap] above the button it belongs to, its end edge on the
+ * button's, or its start edge with [alignStart], so that a finger holding
+ * the button slides straight onto an option. [inset] is the room around a
+ * button smaller than its touch target, measured from the button itself.
+ * It moves only as far as it must to stay in the window. Material's own
+ * placement keeps a wide margin from a window that leaves out the status
+ * bar and keyboard, which lifted the menu well clear of the button.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
-internal class AboveButton(private val gap: Int) : DropdownMenuPopupPositionProvider {
+internal class AboveButton(
+    private val gap: Int,
+    private val alignStart: Boolean = false,
+    private val inset: Int = 0,
+) : DropdownMenuPopupPositionProvider {
     override var transformOrigin by mutableStateOf(TransformOrigin(1f, 1f))
         private set
 
     override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
         val width = popupContentSize.width
-        val end = if (layoutDirection == LayoutDirection.Ltr) anchorBounds.right - width else anchorBounds.left
-        val x = end.coerceIn(0, maxOf(0, windowSize.width - width))
-        val y = maxOf(0, anchorBounds.top - gap - popupContentSize.height)
+        val fromLeft = alignStart == (layoutDirection == LayoutDirection.Ltr)
+        val edge = if (fromLeft) anchorBounds.left + inset else anchorBounds.right - inset - width
+        val x = edge.coerceIn(0, maxOf(0, windowSize.width - width))
+        val y = maxOf(0, anchorBounds.top + inset - gap - popupContentSize.height)
         // It grows out of the button.
         transformOrigin = TransformOrigin(if (width > 0) ((anchorBounds.center.x - x).toFloat() / width).coerceIn(0f, 1f) else 1f, 1f)
         return IntOffset(x, y)
     }
 }
 
-private val MENU_GAP = 4.dp
+/** The room between a menu and the button that opens it. */
+internal val MENU_GAP = 8.dp
 
 /** The menu's options, apart from its popup so that it can be drawn on its own. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
