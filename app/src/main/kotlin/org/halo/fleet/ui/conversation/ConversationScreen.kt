@@ -6,6 +6,8 @@ import android.content.Intent
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
@@ -73,9 +75,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -614,7 +620,9 @@ private fun FoldItem(
     modifier: Modifier,
 ) {
     val progress = remember(closing) { Animatable(if (closing == null) 1f else 0f) }
-    val spec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    // Slower and more even than opening or closing one, since more goes at once and the reader did not ask for it.
+    val spec = remember { tween<Float>(FORM_MILLIS, easing = FastOutSlowInEasing) }
+    val background = MaterialTheme.colorScheme.background
     val gap = with(LocalDensity.current) { MESSAGE_GAP.toDp() }
     val line = remember { IntArray(1) }
     val height = { value: Float -> lerp(maxOf(closing?.height ?: 0, line[0]), line[0], value.coerceIn(0f, 1f)) }
@@ -637,16 +645,23 @@ private fun FoldItem(
         content = {
             // A line that forms fades in once the messages have faded out, so the two never overlap,
             // and opens once it has formed. One the reader opens or closes stays.
-            FoldRow(fold, open, onToggle, enabled = closing == null, Modifier.graphicsLayer { alpha = if (closing != null) (progress.value * 2 - 1).coerceIn(0f, 1f) else 1f })
+            FoldRow(
+                fold,
+                open,
+                onToggle,
+                enabled = closing == null,
+                Modifier.graphicsLayer { alpha = if (closing != null) ((progress.value - FADE_THROUGH) / (1 - FADE_THROUGH)).coerceIn(0f, 1f) else 1f },
+            )
             if (motion != null) {
                 FoldMessages(fold, viewport, motion, images)
             } else if (closing != null) {
                 // The messages are cut off, for touch too, while the line keeps its highlight beside them.
-                Box(Modifier.clipToBounds()) {
+                // They fade into the edge as it reaches them, as the list does under the composer.
+                Box(Modifier.clipToBounds().cutFade(background) { height(0f) - height(progress.value) }) {
                     Column(
                         Modifier
                             .wrapContentHeight(Alignment.Bottom, unbounded = true)
-                            .graphicsLayer { alpha = (1 - progress.value * 2).coerceIn(0f, 1f) },
+                            .graphicsLayer { alpha = (1 - progress.value / FADE_THROUGH).coerceIn(0f, 1f) },
                         verticalArrangement = Arrangement.spacedBy(gap),
                     ) {
                         for (item in fold.items) if (item.key in closing.keys) ChatItemView(item, images, onOpenImage = {})
@@ -743,6 +758,21 @@ private fun FoldRow(fold: ChatItem.Fold, open: Boolean, onToggle: () -> Unit, en
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
+}
+
+/**
+ * Fades the top of what a closing fold cuts off into [color], strengthening
+ * over its height as [cut] pixels go, so nothing fades before the edge
+ * reaches it.
+ */
+private fun Modifier.cutFade(color: Color, cut: () -> Int): Modifier = drawWithCache {
+    val span = CUT_FADE.toPx()
+    val brush = Brush.verticalGradient(*fadeStops(color, rising = false), startY = 0f, endY = span)
+    onDrawWithContent {
+        drawContent()
+        val strength = (cut() / span).coerceIn(0f, 1f)
+        if (strength > 0f) drawRect(brush, size = Size(size.width, span), alpha = strength)
     }
 }
 
@@ -894,6 +924,13 @@ private val STATUS_MARK = 28.dp
 private val FOLD_INSET = 8.dp
 private val FOLD_INDENT = 18.dp
 private val FOLD_RULE = 1.dp
+private val CUT_FADE = 40.dp
+
+/** How far a forming fold has closed when its messages have faded out and its line starts to fade in. */
+private const val FADE_THROUGH = 0.7f
+
+/** How long a fold takes to form over messages in view. */
+private const val FORM_MILLIS = 420
 private val UserBubble = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomEnd = 8.dp, bottomStart = 24.dp)
 
 /** How wide the chat and Trace read at most, centered in a wider pane. */

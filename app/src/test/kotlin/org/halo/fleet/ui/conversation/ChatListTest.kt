@@ -35,10 +35,12 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import kotlinx.coroutines.Dispatchers
 import org.halo.fleet.ui.WithComposer
 import org.halo.fleet.ui.theme.FleetTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -467,6 +469,34 @@ class ChatListTest {
         val before = messages(1..1) + steps.take(2) + messages(33..33) + steps.drop(3) + final
         val folded = messages(1..1) + ChatItem.Fold("fold:33", steps.take(2)) + messages(33..33) + ChatItem.Fold("fold:36", steps.drop(3)) + final
         assertMovesTogether(before, folded)
+    }
+
+    @Test
+    fun `a reply that arrives with its fold while following rises into view, and nothing turns back`() {
+        val steps = steps.take(3)
+        val earlier = (2..5).map { reply("event:$it", "Earlier answer $it\n\nwith a second paragraph") }
+        val chat = ChatState(load = LoadState.Ready, history = earlier + messages(1..1) + steps)
+        show(chat)
+        // A reply not yet composed lies below the view.
+        val top = { text: String ->
+            if (compose.onAllNodesWithText(text).fetchSemanticsNodes().isEmpty()) Float.MAX_VALUE
+            else compose.onNodeWithText(text).getUnclippedBoundsInRoot().top.value
+        }
+        var before = top("Message 1") to top("Final line 1")
+
+        compose.mainClock.autoAdvance = false
+        chat.showHistory(earlier + messages(1..1) + ChatItem.Fold("fold:36", steps) + reply("event:36", (1..6).joinToString("\n\n") { "Final line $it" }))
+        var latest = false
+        repeat(40) {
+            compose.mainClock.advanceTimeByFrame()
+            latest = latest || compose.onAllNodesWithContentDescription("Scroll to latest").fetchSemanticsNodes().isNotEmpty()
+            val after = top("Message 1") to top("Final line 1")
+            assertTrue("$before then $after", after.first <= before.first && after.second <= before.second)
+            before = after
+        }
+
+        compose.onNodeWithText("Final line 1").assertIsDisplayed()
+        assertFalse("the latest button showed", latest)
     }
 
     /** Shows [before] at its end, then [after], and checks that its first message and final reply move in step as folds close. */

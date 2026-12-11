@@ -81,7 +81,7 @@ class TransitionScreenshotTest {
             preview = listOf(reply(ChatItem.PREVIEW, note), ChatItem.AgentReply("preview:1", parseMarkdown(final), copyText = null)),
         )
         chat.previewAfter = "2"
-        capture("transition_fold_forms_phone_light", millis = 48, content = { ChatList(chat, SampleConversation.images, onLoadOlder = {}, onLeave = {}) }) {
+        capture("transition_fold_forms_phone_light", millis = 144, content = { ChatList(chat, SampleConversation.images, onLoadOlder = {}, onLeave = {}) }) {
             chat.showHistory(listOf(question, ChatItem.Fold("fold:3", listOf(early, reply("event:3", note))), reply("event:3:1", final)))
             chat.preview = emptyList()
         }

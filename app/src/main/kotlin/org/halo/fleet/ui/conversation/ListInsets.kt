@@ -115,7 +115,7 @@ internal fun Modifier.edgeFades(insets: ListInsets, list: LazyListState, color: 
 }
 
 /** Stops between clear and [color], [rising] toward it or not, eased so the fade has no visible start or end. */
-private fun fadeStops(color: Color, rising: Boolean): Array<Pair<Float, Color>> =
+internal fun fadeStops(color: Color, rising: Boolean): Array<Pair<Float, Color>> =
     Array(FADE_STEPS + 1) { step ->
         val at = step.toFloat() / FADE_STEPS
         val toward = if (rising) at else 1f - at

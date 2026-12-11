@@ -99,11 +99,11 @@ class ChatScroll(
     private var glide: Job? = null
     private var holding = 0
     private var batch: FoldBatch? = null
-    private var unrounded = 0f
     private var glideTarget: (() -> Float?)? = null
     private var viewport = 0
 
-    val showLatest: Boolean by derivedStateOf { distanceFromEnd() > latestDistance }
+    /** Whether to offer the latest button: once following has stopped, away from the end. */
+    val showLatest: Boolean by derivedStateOf { !following && distanceFromEnd() > latestDistance }
 
     /** Room after the content, in whole pixels, that keeps the list's length while folds close. */
     var space: Int by mutableIntStateOf(0)
@@ -112,7 +112,10 @@ class ChatScroll(
     /** Ends a glide and stops following when the reader scrolls. */
     val readerScrolling = object : NestedScrollConnection {
         override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-            if (available.y != 0f) held = false
+            if (available.y != 0f) {
+                held = false
+                batch?.steered = true
+            }
             if (glide != null) {
                 stopGlide()
                 following = false
@@ -143,7 +146,7 @@ class ChatScroll(
                 seekingEnd = false
                 readerAway = false
             }
-            if (!following || glide != null || list.isScrollInProgress) return@collect
+            if (!following || glide != null || holding > 0 || list.isScrollInProgress) return@collect
             // The keyboard and the composer over the view change how much shows: stay at the end without motion.
             if (resized) {
                 if (remaining >= 1f) list.scrollBy(remaining)
@@ -160,6 +163,7 @@ class ChatScroll(
 
     /** Goes to the end and follows from there, gliding when [smooth]. */
     suspend fun toLatest(smooth: Boolean) {
+        batch?.steered = true
         following = true
         seekingEnd = true
         readerAway = false
@@ -177,6 +181,7 @@ class ChatScroll(
 
     /** Places the item at [index] scrolled [offset] pixels past its top, for the reader to go on from. */
     suspend fun place(index: Int, offset: Int) {
+        batch?.steered = true
         stopGlide()
         following = false
         seekingEnd = false
@@ -186,6 +191,7 @@ class ChatScroll(
 
     /** Stops following and any glide, leaving the view where it is, as when the reader opens a Trace row. */
     fun stopFollowing() {
+        batch?.steered = true
         stopGlide()
         following = false
         seekingEnd = false
@@ -194,37 +200,39 @@ class ChatScroll(
     }
 
     /**
-     * Keeps what follows a fold in place as it closes by [by] pixels, as far
-     * as the view can scroll back, and gives what to call with each step it
-     * closes. Folds that start closing together share the view's room. Where
-     * it cannot scroll back all the way, it scrolls back the same share of
-     * each step, and what follows rises the rest of the way as they close,
-     * rather than all at once after the view stops. [space] meanwhile keeps
-     * the list from pulling its end back down. Call [releaseFold] when the
+     * Moves the view with a fold that closes by [by] pixels, and gives what
+     * to call with each step it closes. Folds that close at the same time
+     * move it as one. While following, or gliding to a response, the view
+     * heads where following would settle once they have closed: the end, or
+     * the newest response's top. Otherwise what follows them keeps its
+     * place. Either way the view moves the same share of each step, so it
+     * never turns back, and only as far back as it can scroll; what follows
+     * rises the rest of the way. [space] meanwhile keeps the list from
+     * pulling its end back down, and following waits. Once the reader moves
+     * the view, it moves no further with them. Call [releaseFold] when the
      * fold stops.
      */
     fun holdFold(by: Float): (Float) -> Unit {
         holding++
-        val closing = batch?.takeIf { it.share.isNaN() } ?: FoldBatch().also { batch = it }
+        val closing = batch ?: FoldBatch(heading = following || glide != null).also { batch = it }
+        stopGlide()
         closing.by += by
         return { step ->
-            if (closing.share.isNaN()) {
-                val room = if (closing.by > 0f) -list.dispatchRawDelta(-closing.by) else 0f
-                if (room > 0f) list.dispatchRawDelta(room)
-                closing.share = if (closing.by > 0f) room / closing.by else 1f
-            }
-            list.dispatchRawDelta(-step * closing.share)
-            unrounded += step * (1 - closing.share)
-            space = unrounded.roundToInt()
+            if (closing.rate.isNaN()) plan(closing)
+            val move = if (closing.steered) 0f else step * closing.rate
+            list.dispatchRawDelta(move)
+            closing.shrunk += step
+            closing.moved += move
+            space = max(0f, closing.shrunk + closing.moved - closing.below).roundToInt()
         }
     }
 
-    /** Ends what [holdFold] began, giving up [space] once no fold is closing. */
+    /** Ends what [holdFold] began. Once no fold is closing, gives up [space], and following settles as planned. */
     fun releaseFold() {
         holding--
         if (holding > 0) return
+        batch?.let { closing -> if (!closing.steered) closing.follow?.let { following = it } }
         batch = null
-        unrounded = 0f
         space = 0
     }
 
@@ -301,12 +309,12 @@ class ChatScroll(
     /** The height in which items show, above the padding that keeps them clear of what covers the list's bottom. */
     private val LazyListLayoutInfo.visibleHeight: Int get() = viewportSize.height - afterContentPadding + space
 
-    /** How far the end of the content is below the viewport, estimated from item sizes when it is not laid out. */
+    /** How far the end of the content, short of [space], is below the viewport, estimated from item sizes when it is not laid out. */
     fun distanceFromEnd(): Float {
         val info = list.layoutInfo
         val last = info.visibleItemsInfo.lastOrNull() ?: return 0f
         val unseen = info.totalItemsCount - 1 - last.index
-        return (last.offset + last.size + info.afterContentPadding - info.viewportEndOffset).toFloat() + unseen * averageSize()
+        return (last.offset + last.size + info.afterContentPadding - space - info.viewportEndOffset).toFloat() + unseen * averageSize()
     }
 
     /** How far the newest response's top, less [margin], is below the viewport's top, or null without one. */
@@ -329,8 +337,46 @@ class ChatScroll(
         return if (visible.isEmpty()) 0f else visible.sumOf { it.size }.toFloat() / visible.size + list.layoutInfo.mainAxisItemSpacing
     }
 
-    /** Folds that started closing together, by how far, and the share of each step the view scrolls back once known. */
-    private class FoldBatch(var by: Float = 0f, var share: Float = Float.NaN)
+    /**
+     * Folds closing at the same time, and where they take the view: whether
+     * it was [heading] for the end or a response as they began, the share of
+     * each step it moves, forward when positive, once known, how far the end
+     * lay [below] the view then, how far they have [shrunk] and the view has
+     * [moved] since, whether following is to [follow] once they have closed,
+     * and whether the reader [steered] the view meanwhile.
+     */
+    private class FoldBatch(val heading: Boolean) {
+        var by = 0f
+        var rate = Float.NaN
+        var below = 0f
+        var shrunk = 0f
+        var moved = 0f
+        var follow: Boolean? = null
+        var steered = false
+    }
+
+    /** Settles where [closing] takes the view, from where it is as the folds start to close. */
+    private fun plan(closing: FoldBatch) {
+        val by = closing.by
+        if (by <= 0f) {
+            closing.rate = 0f
+            return
+        }
+        val room = -list.dispatchRawDelta(-by)
+        if (room > 0f) list.dispatchRawDelta(room)
+        closing.below = max(0f, distanceFromEnd())
+        val end = closing.below - by
+        val info = list.layoutInfo
+        // Past what is laid out, the end is a guess, which is no reason to move back.
+        val guessed = info.visibleItemsInfo.lastOrNull()?.index != info.totalItemsCount - 1
+        val target = when {
+            !closing.heading -> -by
+            end < 0f && guessed -> 0f
+            end < 0f || seekingEnd -> end
+            else -> followStep(end, responseTop()?.minus(by), viewportHeight()).also { closing.follow = it.follow }.by
+        }
+        closing.rate = max(target, -room) / by
+    }
 
     private companion object {
         const val END_SLACK = 2f
