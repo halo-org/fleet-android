@@ -11,6 +11,7 @@ import org.halo.fleet.sync.AgentUpdate
 import org.halo.fleet.sync.Conversation
 import org.halo.fleet.sync.ConversationState
 import org.halo.fleet.sync.Event
+import org.halo.fleet.sync.EventPayload
 import org.halo.fleet.sync.MessageRecord
 import org.halo.fleet.sync.Preview
 import org.halo.fleet.sync.PreviewBlock
@@ -190,6 +191,28 @@ class ChatRendererTest {
         val events = listOf(reply("2", text("Earlier.")), reply("201", text("Reading."), call), reply("202", text("Done.")), turnEnd("203"))
         val history = ChatRenderer().render(ConversationState(null, Activity(), events, emptyList(), emptyList(), loadedFrom = "201"), null).history
         assertEquals(listOf("event:2", "fold:202" to listOf("event:201"), "event:202"), keys(history))
+    }
+
+    @Test
+    fun `an interrupted turn folds up to its marker once another turn begins`() {
+        val interrupted = listOf(
+            input("1", text("Fix the build")),
+            reply("2", text("Reading the file."), call),
+            event("3", "tool_result"),
+            reply("4", text("Checking the tests."), call),
+            turnEnd("5", "interrupted"),
+        )
+        // A call that outlived the turn does not begin another.
+        val waiting = ChatRenderer().render(state(interrupted + event("6", "tool_result")), null).history
+        assertTrue(waiting.none { it is ChatItem.Fold })
+
+        val history = ChatRenderer().render(state(interrupted + event("6", "tool_result") + input("7", text("Try again"))), null).history
+        assertEquals(listOf("event:1", "fold:5" to listOf("event:2", "event:4"), "event:5", "event:7"), keys(history))
+
+        // A response or compaction begins one too, whether or not it shows anything.
+        for (next in listOf(event("7", EventPayload.MODEL_RESPONSE), event("7", EventPayload.COMPACTION))) {
+            assertEquals("fold:5", ChatRenderer().render(state(interrupted + next), null).history[1].key)
+        }
     }
 
     @Test

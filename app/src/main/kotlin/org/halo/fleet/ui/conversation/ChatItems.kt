@@ -252,18 +252,20 @@ private fun <T> textRuns(blocks: List<T>, text: (T) -> String?): List<List<Strin
 /**
  * The chat items of [entries], events with their items, oldest first. A
  * completed turn folds the agent's messages before its final reply, the
- * last run of text of its last response, as Fleet Web's `chatItems` does.
- * The user's messages and compaction markers stay outside folds and split
- * them. Events before [from], where the history loaded in pages starts,
- * belong to no known turn.
+ * last run of text of its last response, and an interrupted turn those
+ * before its marker once another turn has begun, as Fleet Web's
+ * `chatItems` does. The user's messages and compaction markers stay
+ * outside folds and split them. Events before [from], where the history
+ * loaded in pages starts, belong to no known turn.
  */
 fun foldTurns(entries: List<Pair<Event, List<ChatItem>>>, from: String = "0"): List<ChatItem> {
     val items = ArrayList<ChatItem>(entries.size)
     var start = entries.indexOfFirst { compareDecimal(it.first.cursor, from) >= 0 }.takeIf { it >= 0 } ?: entries.size
     entries.subList(0, start).flatMapTo(items) { it.second }
+    val last = entries.indexOfLast { (event, _) -> event.payload.begins }
     entries.forEachIndexed { index, (event, _) ->
         if (index >= start && event.payload is EventPayload.TurnEnd) {
-            foldTurn(entries.subList(start, index + 1), items)
+            foldTurn(entries.subList(start, index + 1), items, superseded = last > index)
             start = index + 1
         }
     }
@@ -271,12 +273,21 @@ fun foldTurns(entries: List<Pair<Event, List<ChatItem>>>, from: String = "0"): L
     return items
 }
 
-private fun foldTurn(turn: List<Pair<Event, List<ChatItem>>>, items: MutableList<ChatItem>) {
-    val final = turn.indexOfLast { it.first.payload is EventPayload.ModelResponse }
+/** Whether this begins a turn, unlike the result of a call that outlived the turn before. */
+private val EventPayload?.begins: Boolean
+    get() = this is EventPayload.Input || this is EventPayload.ModelResponse || this is EventPayload.Compaction
+
+private fun foldTurn(turn: List<Pair<Event, List<ChatItem>>>, items: MutableList<ChatItem>, superseded: Boolean) {
+    val response = turn.indexOfLast { it.first.payload is EventPayload.ModelResponse }
     val end = turn.last().first.payload as EventPayload.TurnEnd
-    if (end.reason != COMPLETED || final < 0 || turn[final].second.isEmpty()) {
-        turn.flatMapTo(items) { it.second }
-        return
+    // The fold ends at the final reply, or at an interrupted turn's marker once another turn has begun, which stay.
+    val final = when {
+        end.reason == INTERRUPTED && superseded -> turn.lastIndex
+        end.reason == COMPLETED && response >= 0 && turn[response].second.isNotEmpty() -> response
+        else -> {
+            turn.flatMapTo(items) { it.second }
+            return
+        }
     }
     var run = ArrayList<ChatItem>()
     turn.forEachIndexed { index, (event, eventItems) ->
