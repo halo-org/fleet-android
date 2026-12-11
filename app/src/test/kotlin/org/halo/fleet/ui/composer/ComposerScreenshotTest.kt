@@ -123,7 +123,8 @@ class ComposerScreenshotTest(private val appearance: Appearance) {
             quiet(),
             draft(""),
             ComposerAction.Interrupt(pending = false, enabled = true),
-            queued = queued + QueuedMessage("3", "", images = 2, others = 0),
+            queued = queued + QueuedMessage("3", "", images = 2, others = 0) +
+                QueuedMessage("4", "The nightly build failed on lintDebug", images = 0, others = 0, call = "call_1"),
         )
     }
 

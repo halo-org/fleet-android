@@ -56,6 +56,16 @@ class ChatRendererTest {
         putJsonArray("content") { content.forEach { add(it) } }
     }
 
+    private fun task(cursor: String, call: String, vararg content: JsonObject) = payload(cursor) {
+        put("type", "input")
+        put("message_id", cursor)
+        putJsonArray("content") { content.forEach { add(it) } }
+        putJsonObject("origin") {
+            put("type", "tool_call")
+            put("call_id", call)
+        }
+    }
+
     private fun reply(cursor: String, vararg output: JsonObject) = payload(cursor) {
         put("type", "model_response")
         putJsonArray("output") { output.forEach { add(it) } }
@@ -91,6 +101,47 @@ class ChatRendererTest {
         val document = buildJsonObject { put("type", "document") }
         val items = chatItems(input("1", text("Look"), image("42"), document, image("not-a-blob")))
         assertEquals(listOf(ChatItem.UserMessage("event:1", "Look\n\n[document]", listOf("42"))), items)
+    }
+
+    @Test
+    fun `a message from a background task is its note, and a client's or an older Fleet's is the user's`() {
+        assertEquals(listOf(ChatItem.TaskMessage("event:1", "Build failed", listOf("42"))), chatItems(task("1", "watch", text("Build failed"), image("42"))))
+        val client = payload("2") {
+            put("type", "input")
+            putJsonArray("content") { add(text("Mine")) }
+            putJsonObject("origin") { put("type", "client") }
+        }
+        assertEquals(listOf(ChatItem.UserMessage("event:2", "Mine", emptyList())), chatItems(client))
+        assertEquals(listOf(ChatItem.UserMessage("event:3", "Old", emptyList())), chatItems(input("3", text("Old"))))
+    }
+
+    @Test
+    fun `a message from a background task starts its own place and stays out of folds`() {
+        val events = listOf(
+            task("1", "watch", text("Build failed")),
+            reply("2", text("Looking."), call),
+            event("3", "tool_result"),
+            reply("4", text("Fixed.")),
+            turnEnd("5"),
+            task("6", "watch", text("Build passed")),
+        )
+        val history = ChatRenderer().render(state(events), null).history
+        assertEquals(listOf("event:1", "fold:4" to listOf("event:2"), "event:4", "event:6"), keys(history))
+        assertTrue(history.first() is ChatItem.TaskMessage)
+    }
+
+    @Test
+    fun `a steering message from a background task waits in chat as its note`() {
+        val steer = MessageRecord(
+            RecordStatus.PENDING,
+            "m1",
+            position = "1",
+            mode = "steer",
+            content = listOf(org.halo.fleet.sync.ContentBlock.Text("Deploy finished")),
+            origin = org.halo.fleet.sync.MessageOrigin(org.halo.fleet.sync.MessageOrigin.TOOL_CALL, "watch"),
+        )
+        val chat = ChatRenderer().render(state(messages = listOf(steer)), null)
+        assertEquals(listOf(ChatItem.TaskMessage("message:m1", "Deploy finished", emptyList())), chat.pending)
     }
 
     @Test

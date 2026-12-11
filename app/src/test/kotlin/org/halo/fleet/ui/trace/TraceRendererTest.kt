@@ -8,6 +8,7 @@ import org.halo.fleet.sync.Activity
 import org.halo.fleet.sync.ContentBlock
 import org.halo.fleet.sync.ConversationState
 import org.halo.fleet.sync.Event
+import org.halo.fleet.sync.MessageOrigin
 import org.halo.fleet.sync.MessageRecord
 import org.halo.fleet.sync.Preview
 import org.halo.fleet.sync.PreviewBlock
@@ -67,6 +68,16 @@ class TraceRendererTest {
         assertEquals(listOf("message:1", "message:2"), pending.map { it.key })
         assertEquals("Check the build", pending[0].text)
         assertEquals(400, pending[1].text.length)
+    }
+
+    @Test
+    fun `a pending message from a background task says so`() {
+        val messages = listOf(
+            MessageRecord("pending", "1", "1", "steer", listOf(ContentBlock.Text("Deploy done")), MessageOrigin(MessageOrigin.TOOL_CALL, "watch")),
+            MessageRecord("pending", "2", "2", "steer", listOf(ContentBlock.Text("Mine"))),
+        )
+        val pending = TraceRenderer().render(state(messages = messages), null).pending
+        assertEquals(listOf(true, false), pending.map { it.fromTask })
     }
 
     @Test

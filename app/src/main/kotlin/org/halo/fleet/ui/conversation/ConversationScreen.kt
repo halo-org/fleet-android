@@ -105,6 +105,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -512,6 +513,7 @@ private fun LazyListState.keepPlace(after: List<ChatItem>, streamed: Map<String,
 internal fun ChatItemView(item: ChatItem, images: BlobImages, onOpenImage: (OpenedImages) -> Unit, modifier: Modifier = Modifier) {
     when (item) {
         is ChatItem.UserMessage -> UserMessage(item, images, onOpenImage, modifier)
+        is ChatItem.TaskMessage -> TaskMessage(item, images, onOpenImage, modifier)
         is ChatItem.AgentReply -> AgentReply(item, modifier)
         is ChatItem.ToolImages -> ToolImages(item, images, onOpenImage, modifier)
         is ChatItem.Marker -> Marker(item.kind, modifier)
@@ -548,6 +550,41 @@ private fun UserMessage(message: ChatItem.UserMessage, images: BlobImages, onOpe
                 }
             }
         }
+    }
+}
+
+/**
+ * A message from a background task, such as a monitor reporting a failed
+ * build: a quiet note beside a rule, marked as the task's rather than the
+ * user's own, with no call ID. Trace leads to the call that sent it.
+ */
+@Composable
+private fun TaskMessage(message: ChatItem.TaskMessage, images: BlobImages, onOpenImage: (OpenedImages) -> Unit, modifier: Modifier) {
+    val label = stringResource(R.string.task_message)
+    val rule = MaterialTheme.colorScheme.outlineVariant
+    val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(
+        modifier
+            .fillMaxWidth()
+            .semantics { contentDescription = label }
+            .drawBehind {
+                val width = TASK_RULE.toPx()
+                val start = if (layoutDirection == LayoutDirection.Rtl) size.width - width else 0f
+                drawRect(rule, Offset(start, 0f), Size(width, size.height))
+            }
+            .padding(start = TASK_INDENT),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(Modifier.clearAndSetSemantics {}, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(painterResource(R.drawable.ic_dot), contentDescription = null, modifier = Modifier.size(12.dp), tint = MaterialTheme.colorScheme.outline)
+            Text(stringResource(R.string.background_task), style = MaterialTheme.typography.labelMedium, color = quiet)
+        }
+        if (message.text.isNotEmpty()) {
+            SelectionContainer {
+                Text(message.text, style = MaterialTheme.typography.bodyMedium, color = quiet)
+            }
+        }
+        ImageGroup(message.images, images, MaterialTheme.shapes.large, onOpenImage)
     }
 }
 
@@ -900,6 +937,7 @@ private class ExternalLinks(private val context: Context) : UriHandler {
 private val ChatItem.contentType: String
     get() = when (this) {
         is ChatItem.UserMessage -> USER
+        is ChatItem.TaskMessage -> TASK
         is ChatItem.AgentReply -> REPLY
         is ChatItem.ToolImages -> TOOL_IMAGES
         is ChatItem.Marker -> MARKER
@@ -908,6 +946,7 @@ private val ChatItem.contentType: String
 
 private const val EVENT_PREFIX = "event:"
 private const val USER = "user"
+private const val TASK = "task"
 private const val REPLY = "reply"
 private const val TOOL_IMAGES = "tool-images"
 private const val MARKER = "marker"
@@ -921,6 +960,8 @@ private val STATUS_HEIGHT = 32.dp
 private val ACTIONS_HEIGHT = 48.dp
 private val MESSAGE_GAP = 24.sp
 private val STATUS_MARK = 28.dp
+private val TASK_RULE = 2.dp
+private val TASK_INDENT = 14.dp
 private val FOLD_INSET = 8.dp
 private val FOLD_INDENT = 18.dp
 private val FOLD_RULE = 1.dp

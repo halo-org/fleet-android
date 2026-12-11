@@ -155,6 +155,22 @@ object SampleTrace {
     /** A call's arguments and text output open. */
     fun details() = state(history, selected = "tool:call_build", restore = ReadingPosition(end = false, key = "tool:call_build"))
 
+    /** A message from a background task, with the way to the call that sent it. */
+    fun task() = state(
+        history + listOf(
+            response("16", callJson("call_watch", json("""{"url": "https://ci.example.com/nightly"}"""), async = true, tool = "monitor")),
+            event(
+                "17",
+                json(
+                    """{"type": "input", "message_id": "17", "origin": {"type": "tool_call", "call_id": "call_watch"},
+                    "content": [{"type": "text", "text": "The nightly build failed: :app:lintDebug found 2 unused strings."}]}""",
+                ),
+            ),
+        ),
+        selected = "event:17",
+        restore = ReadingPosition(end = false, key = "event:12"),
+    )
+
     /** The details of a call that created an agent, with **Subagents**. */
     fun subagents() = state(history, selected = "tool:call_auth", restore = ReadingPosition(end = false, key = "tool:call_auth"))
 

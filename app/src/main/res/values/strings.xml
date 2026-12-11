@@ -182,6 +182,9 @@
     <string name="uploading_percent">Uploading %1$d%%</string>
     <string name="queued_messages">Queued messages</string>
     <string name="queued_message">Queued: %1$s</string>
+    <string name="queued_task_message">Queued from a background task: %1$s</string>
+    <string name="background_task">Background task</string>
+    <string name="task_message">Message from a background task</string>
     <string name="dismiss_notification">Dismiss notification</string>
     <string name="role_of_agent">Role: %1$s</string>
     <plurals name="images_count">
@@ -274,6 +277,9 @@
     <string name="trace_events">Events %1$s</string>
     <string name="trace_raw_events">Raw events</string>
     <string name="trace_pending">Pending</string>
+    <string name="trace_pending_task">Pending from a background task</string>
+    <string name="trace_from_call">From call %1$s</string>
+    <string name="trace_show_sending_call">Show the call that sent this message</string>
     <string name="trace_running_tool">Running %1$s…</string>
     <plurals name="trace_running_tools">
         <item quantity="one">Running %1$d tool…</item>

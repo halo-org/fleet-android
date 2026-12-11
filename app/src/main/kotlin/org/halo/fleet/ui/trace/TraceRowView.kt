@@ -68,7 +68,7 @@ fun TraceRowView(
 
 @Composable
 private fun RowLine(row: TraceRow, selected: Boolean, onSelect: (String) -> Unit) {
-    val label = kindLabel(row.kind)
+    val label = kindLabel(row)
     val status = statusLabel(row)
     val summary = rowSummary(row)
     val agents = subagentCount(row.subagents)
@@ -132,7 +132,7 @@ private fun MarkerLine(row: TraceRow, selected: Boolean, onSelect: (String) -> U
             .fillMaxWidth()
             .heightIn(min = 40.dp)
             .clip(MaterialTheme.shapes.large)
-            .selectRow(row.key, selected, listOf(kindLabel(row.kind), label).distinct().joinToString(" · "), onSelect)
+            .selectRow(row.key, selected, listOf(kindLabel(row), label).distinct().joinToString(" · "), onSelect)
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -190,9 +190,10 @@ internal fun SubagentCount(text: String, selected: Boolean = false) {
 private val COUNT_OUTSET = 1.dp
 private val COUNT_CORNER = 6.dp
 
+/** What the row is, as its label and screen readers name it. */
 @Composable
-internal fun kindLabel(kind: TraceKind): String = stringResource(
-    when (kind) {
+internal fun kindLabel(row: TraceRow): String = stringResource(
+    if (row.sentBy != null) R.string.task_message else when (row.kind) {
         TraceKind.Input -> R.string.your_message
         TraceKind.Text -> R.string.agent_response
         TraceKind.Reasoning -> R.string.trace_reasoning
@@ -300,6 +301,7 @@ internal fun rowIcon(row: TraceRow): Int = when {
     row.status == TraceStatus.Stopping -> R.drawable.ic_stop
     row.status == TraceStatus.Complete || row.status == TraceStatus.Provider -> R.drawable.ic_check
     row.status == TraceStatus.Error -> R.drawable.ic_close
+    row.sentBy != null -> R.drawable.ic_dot
     else -> when (row.kind) {
         TraceKind.Input -> R.drawable.ic_arrow_upward
         TraceKind.Text -> R.drawable.ic_spark

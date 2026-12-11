@@ -102,6 +102,37 @@ class DecodingTest {
     }
 
     @Test
+    fun `reads where messages came from, which an older Fleet leaves out`() {
+        val events = FleetJson.decodeFromString(
+            ListSerializer(Event.serializer()),
+            """
+            [
+              {"cursor": "1", "status": "settled", "payload": {"type": "input", "message_id": "1",
+                "origin": {"type": "tool_call", "call_id": "call_1"}, "content": [{"type": "text", "text": "Build failed"}]}},
+              {"cursor": "2", "status": "settled", "payload": {"type": "input", "message_id": "2", "origin": {"type": "client"}, "content": []}},
+              {"cursor": "3", "status": "settled", "payload": {"type": "input", "message_id": "3", "content": []}}
+            ]
+            """,
+        )
+        assertEquals(listOf("call_1", null, null), events.map { (it.payload as EventPayload.Input).origin.call })
+
+        val messages = FleetJson.decodeFromString(
+            ListSerializer(MessageRecord.serializer()),
+            """
+            [
+              {"status": "pending", "position": "4", "id": "12", "mode": "queue",
+                "content": [{"type": "text", "text": "Also check the docs"}], "origin": {"type": "client"}},
+              {"status": "pending", "position": "9", "id": "14", "mode": "queue", "content": [],
+                "origin": {"type": "tool_call", "call_id": "call_2"}},
+              {"status": "deleted", "id": "13"}
+            ]
+            """,
+        )
+        assertEquals(listOf(null, "call_2", null), messages.map { it.origin.call })
+        assertEquals(listOf("4", "9", null), messages.map { it.position })
+    }
+
+    @Test
     fun `replays an agent subscription`() {
         val updates: List<Revised<AgentUpdate>> = read("agent-updates.json")
         val log = Conversation()

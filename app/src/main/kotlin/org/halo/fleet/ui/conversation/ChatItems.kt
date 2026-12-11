@@ -5,10 +5,12 @@ import org.halo.fleet.sync.ContentBlock
 import org.halo.fleet.sync.ConversationState
 import org.halo.fleet.sync.Event
 import org.halo.fleet.sync.EventPayload
+import org.halo.fleet.sync.MessageOrigin
 import org.halo.fleet.sync.MessageRecord
 import org.halo.fleet.sync.OutputBlock
 import org.halo.fleet.sync.Preview
 import org.halo.fleet.sync.Turn
+import org.halo.fleet.sync.call
 import org.halo.fleet.sync.compareDecimal
 import org.halo.fleet.sync.isStalled
 
@@ -27,6 +29,12 @@ sealed interface ChatItem {
 
     /** The user's message, with its images' blob IDs. */
     data class UserMessage(override val key: String, val text: String, val images: List<String>) : ChatItem
+
+    /**
+     * A message one of the agent's tool calls sent, such as a monitor
+     * reporting a failed build: a quiet note rather than the user's own.
+     */
+    data class TaskMessage(override val key: String, val text: String, val images: List<String>) : ChatItem
 
     /**
      * A run of the agent's text as Markdown, with [copyText] once it is
@@ -79,10 +87,13 @@ data class TurnState(
 /**
  * A message queued for the next turn, as one line by the composer: up to
  * 400 characters of its text, and how many images and other attachments
- * it has.
+ * it has. [call] is the tool call that sent it, or null for the user's own.
  */
 @Immutable
-data class QueuedMessage(val id: String, val text: String, val images: Int, val others: Int)
+data class QueuedMessage(val id: String, val text: String, val images: Int, val others: Int, val call: String? = null) {
+    /** Sent by one of the agent's own tool calls, a background task. */
+    val fromTask: Boolean get() = call != null
+}
 
 /** The chat for one conversation snapshot and preview. */
 class RenderedChat(
@@ -136,9 +147,9 @@ class ChatRenderer {
         if (state.pendingMessages !== lastPending) {
             lastPending = state.pendingMessages
             pending = state.pendingMessages.filter { it.mode != QUEUE }.map { message ->
-                userMessage("message:${message.id}", message.content)
+                inputMessage("message:${message.id}", message.content, message.origin)
             }
-            queued = state.pendingMessages.filter { it.mode == QUEUE }.map { queuedMessage(it.id, it.content) }
+            queued = state.pendingMessages.filter { it.mode == QUEUE }.map { queuedMessage(it.id, it.content, it.origin.call) }
         }
         // The two streams arrive apart, so a preview may already be answered by an event here.
         val current = preview?.takeUnless { it.isCommittedBy(state.events) }
@@ -197,7 +208,7 @@ class ChatRenderer {
 }
 
 /** A queued message as its one line by the composer, as Fleet Web's `queuedSummary` writes it. */
-fun queuedMessage(id: String, content: List<ContentBlock>): QueuedMessage {
+fun queuedMessage(id: String, content: List<ContentBlock>, call: String? = null): QueuedMessage {
     val text = content.filterIsInstance<ContentBlock.Text>().joinToString(" ") { it.text }
         .replace(whitespace, " ")
         .trim()
@@ -206,6 +217,7 @@ fun queuedMessage(id: String, content: List<ContentBlock>): QueuedMessage {
         text = text.take(QUEUED_TEXT_LENGTH),
         images = content.count { it is ContentBlock.Image },
         others = content.count { it !is ContentBlock.Text && it !is ContentBlock.Image },
+        call = call,
     )
 }
 
@@ -220,7 +232,7 @@ private const val QUEUED_TEXT_LENGTH = 400
 fun chatItems(event: Event): List<ChatItem> {
     val key = "event:${event.cursor}"
     val item = when (val payload = event.payload) {
-        is EventPayload.Input -> userMessage(key, payload.content)
+        is EventPayload.Input -> inputMessage(key, payload.content, payload.origin)
         is EventPayload.ModelResponse -> {
             return textRuns(payload.output) { (it as? OutputBlock.Text)?.text }.mapIndexedNotNull { run, texts ->
                 agentReply(if (run == 0) key else "$key:$run", texts, copyText = texts.joinToString("\n\n"))
@@ -254,9 +266,10 @@ private fun <T> textRuns(blocks: List<T>, text: (T) -> String?): List<List<Strin
  * completed turn folds the agent's messages before its final reply, the
  * last run of text of its last response, and an interrupted turn those
  * before its marker once another turn has begun, as Fleet Web's
- * `chatItems` does. The user's messages and compaction markers stay
- * outside folds and split them. Events before [from], where the history
- * loaded in pages starts, belong to no known turn.
+ * `chatItems` does. Messages the agent received, the user's or a
+ * background task's, and compaction markers stay outside folds and split
+ * them. Events before [from], where the history loaded in pages starts,
+ * belong to no known turn.
  */
 fun foldTurns(entries: List<Pair<Event, List<ChatItem>>>, from: String = "0"): List<ChatItem> {
     val items = ArrayList<ChatItem>(entries.size)
@@ -345,12 +358,13 @@ private fun agentReply(key: String, texts: List<String>, copyText: String?): Cha
     return if (blocks.isEmpty()) null else ChatItem.AgentReply(key, blocks, copyText)
 }
 
-private fun userMessage(key: String, content: List<ContentBlock>): ChatItem.UserMessage {
+/** A message the agent received: the user's own, or one from a background task. */
+private fun inputMessage(key: String, content: List<ContentBlock>, origin: MessageOrigin?): ChatItem {
     // Blocks the chat cannot show are named, as in “[document]”.
     val text = content.filter { it !is ContentBlock.Image }.joinToString("\n\n") { block ->
         if (block is ContentBlock.Text) block.text else "[${block.type}]"
     }
-    return ChatItem.UserMessage(key, text, imageIds(content))
+    return if (origin.call != null) ChatItem.TaskMessage(key, text, imageIds(content)) else ChatItem.UserMessage(key, text, imageIds(content))
 }
 
 /** Blob IDs of the images in [content]. Anything but 1 to 39 digits is skipped, as Fleet Web does. */

@@ -218,6 +218,7 @@ fun AgentScreen(
         onTop = chrome.onTop,
         listMakesRoom = chrome.listMakesRoom,
         onBeside = { chrome.onDetailsBeside(beside, it) },
+        onShowCall = model::showCall,
     ) {
         AgentScreenContent(
             chat = chat,

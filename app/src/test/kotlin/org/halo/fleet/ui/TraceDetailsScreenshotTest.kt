@@ -75,6 +75,16 @@ class TraceDetailsScreenshotTest(private val appearance: Appearance) {
         Appearance.PhoneLargeFont,
     ) { Agent(SampleTrace.subagents()) }
 
+    /** A message from a background task, marked as such, which leads to the call that sent it. */
+    @Test
+    fun task() = capture(
+        "trace_details_task",
+        Appearance.PhoneLight,
+        Appearance.PhoneDark,
+        Appearance.PhoneLargeFont,
+        Appearance.TabletLight,
+    ) { Agent(SampleTrace.task()) }
+
     /** The list, Trace and a toolkit call's details side by side. */
     @Test
     fun pane() = capture("trace_details_pane", Appearance.TabletLight, Appearance.TabletDark) { Agent(SampleTrace.issue()) }

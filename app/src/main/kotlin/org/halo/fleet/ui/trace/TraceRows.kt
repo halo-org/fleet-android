@@ -19,6 +19,7 @@ import org.halo.fleet.sync.Preview
 import org.halo.fleet.sync.PreviewBlock
 import org.halo.fleet.sync.RecordStatus
 import org.halo.fleet.sync.ToolCallRecord
+import org.halo.fleet.sync.call
 import org.halo.fleet.sync.compareDecimal
 
 /** What a Trace row shows. */
@@ -101,6 +102,8 @@ data class TraceRow(
     val subagents: Long = 0,
     /** The compaction's numbers, for its line. */
     val compaction: Compacted? = null,
+    /** For a message from a background task, the tool call that sent it. */
+    val sentBy: SendingCall? = null,
 ) {
     /** The cursor of the event this row stands at, for keeping a place across views. */
     val cursor: String? get() = event?.cursor ?: detach?.cursor ?: result?.cursor
@@ -113,6 +116,14 @@ data class TraceRow(
 
 @Immutable
 data class Compacted(val lastEvent: String, val retainedInputs: Int)
+
+/**
+ * The tool call that sent a message, named as Trace names calls: its tool
+ * and its arguments on one line once the call is loaded, or its tool alone
+ * while it runs outside the loaded history. Otherwise only its ID is known.
+ */
+@Immutable
+data class SendingCall(val id: String, val name: String? = null, val summary: String = "")
 
 /** A tool row's outcome: its result's summary, or a fixed wording. */
 @Immutable
@@ -272,7 +283,7 @@ class TraceProjection(
 ) {
     private val ordered = events.filter { !it.isDeleted && it.payload != null }.sortedWith { a, b -> compareDecimal(a.cursor, b.cursor) }
     private val pending = tools.filter { it.status == RecordStatus.PENDING }.associateBy { it.id }
-    private val calls = HashSet<String>()
+    private val calls = HashMap<String, OutputBlock.ToolCall>()
     private val detaches = HashMap<String, Event>()
     private val results = HashMap<String, Event>()
     private val orphans = HashSet<String>()
@@ -283,7 +294,7 @@ class TraceProjection(
     init {
         for (event in ordered) {
             when (val payload = event.payload) {
-                is EventPayload.ModelResponse -> payload.output.forEach { if (it is OutputBlock.ToolCall) calls += it.id }
+                is EventPayload.ModelResponse -> payload.output.forEach { if (it is OutputBlock.ToolCall) calls.putIfAbsent(it.id, it) }
                 is EventPayload.ToolCallDetached -> detaches.putIfAbsent(payload.callId, event)
                 is EventPayload.ToolResult -> results[payload.callId] = event
                 else -> Unit
@@ -323,7 +334,17 @@ class TraceProjection(
                 is EventPayload.ToolResult -> if (payload.callId !in calls && orphans.add(payload.callId)) rows += orphanRow(payload.callId)
                 is EventPayload.Input -> {
                     val text = contentText(payload.content)
-                    rows += TraceRow(key, TraceKind.Input, compactText(text), note = RowNote.EmptyMessage.takeIf { text.isBlankSummary() }, text = text, event = event)
+                    val sentBy = payload.origin.call?.let(::sendingCall)
+                    rows += TraceRow(
+                        key,
+                        TraceKind.Input,
+                        compactText(text),
+                        note = RowNote.EmptyMessage.takeIf { text.isBlankSummary() },
+                        name = sentBy?.name,
+                        text = text,
+                        event = event,
+                        sentBy = sentBy,
+                    )
                 }
                 is EventPayload.TurnEnd -> rows += TraceRow(
                     key,
@@ -437,6 +458,11 @@ class TraceProjection(
             call = call,
             subagents = subagents[call.id] ?: 0,
         )
+    }
+
+    private fun sendingCall(id: String): SendingCall {
+        calls[id]?.let { return SendingCall(id, toolLabel(it.toolkit, it.tool), inputSummary(it.input)) }
+        return pending[id]?.let { SendingCall(id, toolLabel(it.toolkit, it.tool)) } ?: SendingCall(id)
     }
 
     private fun ToolCallRecord.isStopping(): Boolean =

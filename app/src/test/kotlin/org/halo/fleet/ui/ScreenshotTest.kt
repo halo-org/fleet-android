@@ -208,6 +208,10 @@ class ScreenshotTest(private val appearance: Appearance) {
         )
     }
 
+    /** A background task's message, a quiet note rather than the user's own, in every appearance. */
+    @Test
+    fun conversationTask() = captureAgents("conversation_task", open = Destination.Agent(SampleAgents.READY), chat = SampleConversation.task())
+
     @Test
     fun conversationStreaming() = captureConversation("conversation_streaming", SampleConversation.streaming())
 

@@ -221,6 +221,8 @@ data class MessageRecord(
     /** `steer` or `queue`. */
     val mode: String? = null,
     val content: List<ContentBlock> = emptyList(),
+    /** Where the message came from. An older Fleet sends none, for a message from a client. */
+    val origin: MessageOrigin? = null,
 )
 
 /**

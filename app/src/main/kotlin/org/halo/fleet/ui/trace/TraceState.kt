@@ -5,6 +5,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import org.halo.fleet.sync.call
 import org.halo.fleet.sync.ConversationState
 import org.halo.fleet.sync.Preview
 import org.halo.fleet.sync.Turn
@@ -29,7 +30,7 @@ sealed interface TraceIndicator {
 
 /** A steering message not taken in yet, as a line of Trace. */
 @Immutable
-data class PendingLine(val key: String, val text: String)
+data class PendingLine(val key: String, val text: String, val fromTask: Boolean = false)
 
 /**
  * Trace as the screen draws it. Like the chat, each part is its own snapshot
@@ -172,7 +173,11 @@ class TraceRenderer {
             projection = TraceProjection(state.events, state.pendingToolCalls, state.subagents, state.activity)
             if (this.state?.pendingMessages !== state.pendingMessages) {
                 pending = state.pendingMessages.filter { it.mode != QUEUE }.map { message ->
-                    PendingLine("message:${message.id}", contentText(message.content).replace(WHITESPACE, " ").take(PENDING_LENGTH))
+                    PendingLine(
+                        "message:${message.id}",
+                        contentText(message.content).replace(WHITESPACE, " ").take(PENDING_LENGTH),
+                        fromTask = message.origin.call != null,
+                    )
                 }
             }
             this.state = state
