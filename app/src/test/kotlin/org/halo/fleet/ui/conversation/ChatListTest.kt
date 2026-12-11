@@ -520,6 +520,64 @@ class ChatListTest {
     }
 
     @Test
+    fun `a new line of streamed text glides into view`() {
+        val chat = ChatState(load = LoadState.Ready, history = messages(1..12))
+        chat.previewAfter = "12"
+        chat.preview = listOf(streaming(ChatItem.PREVIEW, "A first line"))
+        show(chat)
+        val top = { compose.onNodeWithText("Message 12").getUnclippedBoundsInRoot().top.value }
+        val start = top()
+
+        compose.mainClock.autoAdvance = false
+        chat.preview = listOf(streaming(ChatItem.PREVIEW, "A first line  \nand a second"))
+        val tops = (1..30).map {
+            compose.mainClock.advanceTimeByFrame()
+            top()
+        }
+
+        val moves = (listOf(start) + tops).zipWithNext { before, after -> before - after }
+        assertTrue(moves.sum() > 0f)
+        assertTrue("$moves", moves.max() < moves.sum() / 2)
+        compose.onNode(hasScrollAction()).assert(hasScrollToEnd())
+    }
+
+    @Test
+    fun `the composer growing as a new line glides in keeps the end in view at once`() {
+        val chat = ChatState(load = LoadState.Ready, history = messages(1..30))
+        chat.previewAfter = "30"
+        chat.preview = listOf(streaming(ChatItem.PREVIEW, "A first line"))
+        val queued = mutableIntStateOf(0)
+        compose.setContent {
+            FleetTheme(lightColorScheme()) {
+                WithComposer(
+                    showComposer = true,
+                    composer = {
+                        Column(Modifier.testTag("floating")) {
+                            repeat(queued.intValue) { Spacer(Modifier.fillMaxWidth().height(40.dp)) }
+                            Spacer(Modifier.fillMaxWidth().height(96.dp))
+                        }
+                    },
+                ) {
+                    ChatList(chat, images, onLoadOlder = {}, onLeave = {}, itemContent = countingItem)
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        compose.mainClock.autoAdvance = false
+        chat.preview = listOf(streaming(ChatItem.PREVIEW, "A first line  \nand a second"))
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+        queued.intValue = 2
+        repeat(2) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+        }
+
+        compose.onNode(hasScrollAction()).assert(hasScrollToEnd())
+    }
+
+    @Test
     fun `a reply that grows past the view as it glides in stops at its top`() {
         val chat = ChatState(load = LoadState.Ready, history = messages(1..12))
         show(chat)

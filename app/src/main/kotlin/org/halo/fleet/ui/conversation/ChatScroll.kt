@@ -83,8 +83,6 @@ class ChatScroll(
     private val margin: Float,
     /** How far from the end the latest button shows, in pixels. */
     private val latestDistance: Float,
-    /** How far following moves the view at once, in pixels. It glides further, so that a large chunk of text does not jump. */
-    private val stepLimit: Float = Float.POSITIVE_INFINITY,
     private val response: () -> Int?,
 ) {
     var following: Boolean by mutableStateOf(true)
@@ -148,8 +146,11 @@ class ChatScroll(
                 seekingEnd = false
                 readerAway = false
             }
-            if (!following || glide != null || holding > 0 || list.isScrollInProgress) return@collect
-            // The keyboard and the composer over the view change how much shows: stay at the end without motion.
+            // The keyboard and the composer over the view change how much shows: stay at the end without motion,
+            // even while new text glides in.
+            val takeOver = resized && following && glide != null && holding == 0
+            if (takeOver) stopGlide()
+            if (!following || glide != null || holding > 0 || list.isScrollInProgress && !takeOver) return@collect
             if (resized) {
                 if (remaining >= 1f) list.scrollBy(remaining)
                 return@collect
@@ -157,7 +158,8 @@ class ChatScroll(
             val step = followStep(remaining, if (seekingEnd) null else responseTop(), viewportHeight())
             following = step.follow
             when {
-                step.smooth || step.by > stepLimit -> glideTo(if (step.follow) ::followDistance else ::responseTop)
+                // Even a new line of text glides in, rather than jumping.
+                step.smooth || step.by > PIXEL -> glideTo(if (step.follow) ::followDistance else ::responseTop)
                 step.by >= 1f -> list.scrollBy(step.by)
             }
         }
@@ -295,7 +297,7 @@ class ChatScroll(
                         frame = withFrameMillis { it }
                         val remaining = glideTarget?.invoke() ?: break
                         // Content that arrives as it glides starts a glide of its own, rather than a dash to finish in time.
-                        if (remaining - left > stepLimit) {
+                        if (remaining - left > PIXEL) {
                             start = previous
                             before = 0f
                         }
@@ -404,6 +406,9 @@ class ChatScroll(
 
     private companion object {
         const val END_SLACK = 2f
+
+        /** How far the view's position rounds as it moves, which is no step to glide. */
+        const val PIXEL = 1f
     }
 }
 

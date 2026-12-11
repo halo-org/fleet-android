@@ -216,7 +216,7 @@ internal fun ChatList(
     val listed = remember { arrayOf(emptyList<ChatItem>()) }
     val scroll = remember(list) {
         with(density) {
-            ChatScroll(list, scope, margin = 16.dp.toPx(), latestDistance = 80.dp.toPx(), stepLimit = FOLLOW_STEP.toPx()) {
+            ChatScroll(list, scope, margin = 16.dp.toPx(), latestDistance = 80.dp.toPx()) {
                 val shown = listed[0]
                 if (chat.preview.isNotEmpty()) shown.size else shown.lastIndex.takeIf { it >= 0 && shown[it] is ChatItem.AgentReply }
             }
@@ -925,9 +925,6 @@ private val FOLD_INSET = 8.dp
 private val FOLD_INDENT = 18.dp
 private val FOLD_RULE = 1.dp
 private val CUT_FADE = 40.dp
-
-/** How far following moves the view at once, about two lines of text. */
-internal val FOLLOW_STEP = 48.dp
 
 /** How far a forming fold has closed when its messages have faded out and its line starts to fade in. */
 private const val FADE_THROUGH = 0.7f

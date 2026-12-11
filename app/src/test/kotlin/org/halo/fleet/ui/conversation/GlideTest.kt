@@ -96,7 +96,7 @@ class GlideTest {
         compose.setContent {
             val list = rememberLazyListState()
             scope = rememberCoroutineScope { Scale(1f) }
-            scroll = remember { ChatScroll(list, scope, margin = 0f, latestDistance = 0f, stepLimit = 10f, response = { null }) }
+            scroll = remember { ChatScroll(list, scope, margin = 0f, latestDistance = 0f, response = { null }) }
             LazyColumn(state = list, modifier = Modifier.height(400.dp)) {
                 items(rows.intValue) { Text("Row $it", Modifier.height(50.dp)) }
             }
