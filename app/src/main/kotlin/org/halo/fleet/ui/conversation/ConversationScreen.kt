@@ -627,9 +627,9 @@ private fun FoldItem(
     }
     Layout(
         content = {
-            // A line that forms fades in once the messages have faded out, so the two never overlap.
-            // One the reader opens or closes stays.
-            FoldRow(fold, open, onToggle, Modifier.graphicsLayer { alpha = if (closing != null) (progress.value * 2 - 1).coerceIn(0f, 1f) else 1f })
+            // A line that forms fades in once the messages have faded out, so the two never overlap,
+            // and opens once it has formed. One the reader opens or closes stays.
+            FoldRow(fold, open, onToggle, enabled = closing == null, Modifier.graphicsLayer { alpha = if (closing != null) (progress.value * 2 - 1).coerceIn(0f, 1f) else 1f })
             if (motion != null) {
                 FoldMessages(fold, viewport, motion, images)
             } else if (closing != null) {
@@ -710,14 +710,14 @@ private fun FoldMessages(fold: ChatItem.Fold, viewport: () -> Int, openness: () 
 }
 
 @Composable
-private fun FoldRow(fold: ChatItem.Fold, open: Boolean, onToggle: () -> Unit, modifier: Modifier) {
+private fun FoldRow(fold: ChatItem.Fold, open: Boolean, onToggle: () -> Unit, enabled: Boolean, modifier: Modifier) {
     val turn by animateFloatAsState(if (open) 90f else 0f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "fold chevron")
     val state = stringResource(if (open) R.string.row_expanded else R.string.row_collapsed)
     Row(
         modifier
             .offset(x = -FOLD_INSET)
             .clip(CircleShape)
-            .clickable(role = Role.Button, onClick = onToggle)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onToggle)
             .semantics { stateDescription = state }
             .heightIn(min = 48.dp)
             .padding(start = FOLD_INSET, end = 16.dp),
