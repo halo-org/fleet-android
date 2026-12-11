@@ -187,6 +187,16 @@ class ChatRendererTest {
     }
 
     @Test
+    fun `only the text still streaming has its Markdown completed for display`() {
+        val source = "**bold"
+        val preview = streaming("1", source, source)
+        assertEquals(parseMarkdown(source) + parseMarkdown("**bold**"), previewReplies(preview).single().blocks)
+        val ended = preview.copy(output = preview.output + PreviewBlock(2, "provider_tool_call"))
+        assertEquals(parseMarkdown(source) + parseMarkdown(source), previewReplies(ended).single().blocks)
+        assertEquals("$source\n\n$source", previewReplies(ended).single().copyText)
+    }
+
+    @Test
     fun `events before the loaded history belong to no turn`() {
         val events = listOf(reply("2", text("Earlier.")), reply("201", text("Reading."), call), reply("202", text("Done.")), turnEnd("203"))
         val history = ChatRenderer().render(ConversationState(null, Activity(), events, emptyList(), emptyList(), loadedFrom = "201"), null).history

@@ -327,7 +327,8 @@ internal fun eventCursor(key: String): String? = key.takeIf { it.startsWith(EVEN
 /**
  * The response in progress, as a reply for each run of its text that has
  * some. A run that another block follows has ended, and can be copied
- * while the rest streams.
+ * while the rest streams. The text still streaming reads as it will once
+ * complete, as [streamingMarkdown] makes it.
  */
 fun previewReplies(preview: Preview): List<ChatItem.AgentReply> {
     if (preview.status != Preview.STREAMING) return emptyList()
@@ -335,8 +336,12 @@ fun previewReplies(preview: Preview): List<ChatItem.AgentReply> {
     val runs = textRuns(blocks) { block -> block.text.takeIf { block.type == TEXT } }
     val ended = blocks.lastOrNull()?.type != TEXT
     return runs.mapIndexedNotNull { run, texts ->
-        val copyText = if (run < runs.lastIndex || ended) texts.joinToString("\n\n") else null
-        agentReply(if (run == 0) ChatItem.PREVIEW else "${ChatItem.PREVIEW}:$run", texts, copyText)
+        val key = if (run == 0) ChatItem.PREVIEW else "${ChatItem.PREVIEW}:$run"
+        if (run < runs.lastIndex || ended) {
+            agentReply(key, texts, texts.joinToString("\n\n"))
+        } else {
+            agentReply(key, texts.dropLast(1) + streamingMarkdown(texts.last()), copyText = null)
+        }
     }
 }
 

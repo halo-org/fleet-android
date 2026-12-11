@@ -555,7 +555,7 @@ private fun UserMessage(message: ChatItem.UserMessage, images: BlobImages, onOpe
 private fun AgentReply(reply: ChatItem.AgentReply, modifier: Modifier) {
     val label = stringResource(if (reply.streaming) R.string.agent_response_in_progress else R.string.agent_response)
     Column(modifier.fillMaxWidth().semantics { contentDescription = label }) {
-        ReplyActions(reply) { MarkdownBlocks(reply.blocks) }
+        ReplyActions(reply) { MarkdownBlocks(reply.blocks, streaming = reply.streaming) }
         // Every reply has a quiet row of actions under it, its first glyph in line with the text, so nothing
         // moves when a newer reply arrives. A reply in progress keeps that room for the finished reply.
         val text = reply.copyText

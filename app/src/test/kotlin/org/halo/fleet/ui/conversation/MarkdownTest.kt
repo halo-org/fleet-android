@@ -103,6 +103,75 @@ class MarkdownTest {
     }
 
     @Test
+    fun `streaming text closes the marks it leaves open and drops those with nothing after them`() {
+        assertEquals("Some **bold and *both***", streamingMarkdown("Some **bold and *both"))
+        assertEquals("Use `val x`", streamingMarkdown("Use `val x"))
+        assertEquals("2*3 is ~~six~~", streamingMarkdown("2*3 is ~~six"))
+        assertEquals("Then", streamingMarkdown("Then **"))
+        assertEquals("Step ~~x~~", streamingMarkdown("Step ~~x~"))
+        assertEquals("这是**重要**", streamingMarkdown("这是**重要**"))
+        assertEquals("soft **line\nwrap**", streamingMarkdown("soft **line\nwrap"))
+        assertEquals("soft **line\nwrap**", streamingMarkdown("soft **line\nwrap**"))
+    }
+
+    @Test
+    fun `a streaming link shows as its text until its address is complete`() {
+        assertEquals("See Fleet", streamingMarkdown("See [Fleet](https://git"))
+        assertEquals("See Fleet", streamingMarkdown("See [Fleet"))
+        assertEquals("See", streamingMarkdown("See ![diagram](https://"))
+        assertEquals("call items[0]", streamingMarkdown("call items[0]"))
+        assertEquals("See [1] and `[a](b`", streamingMarkdown("See [1] and `[a](b`"))
+    }
+
+    @Test
+    fun `a streaming line of marks alone waits for the words after them`() {
+        assertEquals("Title", streamingMarkdown("Title\n-"))
+        assertEquals("The answer is:\n\n42", streamingMarkdown("The answer is:\n\n42"))
+        val log = "=".repeat(100) + " 3 passed"
+        assertEquals(log, streamingMarkdown(log))
+        assertEquals("Intro\n", streamingMarkdown("Intro\n\n- "))
+        assertEquals("Intro\n", streamingMarkdown("Intro\n\n```kot"))
+    }
+
+    @Test
+    fun `streaming code stays as written until its fence closes`() {
+        assertEquals("```kotlin\nval a = **b", streamingMarkdown("```kotlin\nval a = **b"))
+        assertEquals("```\ncode", streamingMarkdown("```\ncode\n``"))
+        for (source in listOf("> ```kotlin\n> val x = **y", "- ```kotlin\n  items[0]", "    **kwargs")) {
+            assertEquals(source, streamingMarkdown(source))
+        }
+    }
+
+    @Test
+    fun `a streaming table shows from its header row`() {
+        val cells = { markdown: String -> (only(streamingMarkdown(markdown)) as MarkdownBlock.Table).rows.map { row -> row.map { it.text.text } } }
+        assertEquals(listOf(listOf("Name")), cells("| Name"))
+        assertEquals(listOf(listOf("Name", "Ty")), cells("| Name | Ty"))
+        assertEquals(listOf(listOf("a", "b")), cells("| a | b |\n|--"))
+        assertEquals(listOf(listOf("a", "b")), cells("| a | b |\n|---|---|\n|"))
+        assertEquals(listOf(listOf("a", "b"), listOf("1", "two")), cells("| a | b |\n|---|---|\n| 1 | **two"))
+    }
+
+    @Test
+    fun `a table stays a table through each character of its delimiter and first row`() {
+        val header = "| Name | Count |"
+        val rest = "\n| :-- | --: |\n| Tea | 2 |"
+        for (end in 0..rest.length) {
+            val source = header + rest.take(end)
+            val table = only(streamingMarkdown(source)) as MarkdownBlock.Table
+            assertEquals(source, listOf("Name", "Count"), table.rows.first().map { it.text.text })
+        }
+    }
+
+    @Test
+    fun `a table streaming in a list stays inside the item`() {
+        for (source in listOf("- Step:\n\n  | a | b", "1. Step:\n\n   | a | b |\n   |--")) {
+            val list = only(streamingMarkdown(source)) as MarkdownBlock.Items
+            assertTrue(list.items.single().blocks.last() is MarkdownBlock.Table)
+        }
+    }
+
+    @Test
     fun `raw HTML stays literal text and images are dropped`() {
         assertEquals("<b>bold</b> and ", paragraph("<b>bold</b> and ![alt](https://example.com/x.png)").text)
         assertEquals("<div onclick=\"x()\">\nblock\n</div>", paragraph("<div onclick=\"x()\">\nblock\n</div>").text)

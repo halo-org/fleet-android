@@ -1,6 +1,8 @@
 package org.halo.fleet.ui.conversation
 
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,19 +23,34 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.CacheDrawScope
+import androidx.compose.ui.draw.DrawResult
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.withSaveLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
@@ -48,9 +65,9 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -62,15 +79,32 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.halo.fleet.R
 
-/** Draws parsed Markdown. Links open through the screen's [androidx.compose.ui.platform.LocalUriHandler]. */
+/**
+ * Draws parsed Markdown. Links open through the screen's
+ * [androidx.compose.ui.platform.LocalUriHandler]. Markdown first shown
+ * [streaming] fades in the text and blocks it gains while it shows.
+ */
 @Composable
-fun MarkdownBlocks(blocks: List<MarkdownBlock>, modifier: Modifier = Modifier) {
-    BlockColumn(blocks, inItem = false, depth = 0, modifier)
+fun MarkdownBlocks(blocks: List<MarkdownBlock>, modifier: Modifier = Modifier, streaming: Boolean = false) {
+    val stream = remember { if (streaming) Stream() else null }
+    CompositionLocalProvider(LocalStream provides stream) {
+        BlockColumn(blocks, inItem = false, depth = 0, modifier)
+    }
+    if (stream != null) SideEffect { stream.shown = true }
 }
+
+/** Markdown that streams in, and whether it has shown yet, after which what it gains fades in. */
+private class Stream {
+    var shown = false
+}
+
+private val LocalStream = staticCompositionLocalOf<Stream?> { null }
 
 /** [blocks] spaced by [MarkdownRhythm], with nothing above the first or below the last. */
 @Composable
@@ -121,7 +155,7 @@ private fun MarkdownBlockView(block: MarkdownBlock, depth: Int, modifier: Modifi
     when (block) {
         is MarkdownBlock.Paragraph -> MarkdownText(block.text, bodyStyle(), modifier)
         is MarkdownBlock.Heading -> MarkdownText(block.text, headingStyle(block.level), modifier.semantics { heading() })
-        is MarkdownBlock.Code -> CodeBlock(block.code, block.language, modifier)
+        is MarkdownBlock.Code -> CodeBlock(block.code, block.language, modifier.appearing())
         is MarkdownBlock.Quote -> {
             val bar = MaterialTheme.colorScheme.outlineVariant
             CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant) {
@@ -130,6 +164,7 @@ private fun MarkdownBlockView(block: MarkdownBlock, depth: Int, modifier: Modifi
                     inItem = false,
                     depth = depth,
                     modifier = modifier
+                        .appearing()
                         .drawBehind {
                             val width = QUOTE_BAR.toPx()
                             drawRoundRect(bar, size = Size(width, size.height), cornerRadius = CornerRadius(width / 2))
@@ -139,8 +174,8 @@ private fun MarkdownBlockView(block: MarkdownBlock, depth: Int, modifier: Modifi
             }
         }
         is MarkdownBlock.Items -> ItemList(block, depth, modifier)
-        is MarkdownBlock.Table -> TableView(block, modifier)
-        MarkdownBlock.Rule -> HorizontalDivider(modifier, color = MaterialTheme.colorScheme.outlineVariant)
+        is MarkdownBlock.Table -> TableView(block, modifier.appearing())
+        MarkdownBlock.Rule -> HorizontalDivider(modifier.appearing(), color = MaterialTheme.colorScheme.outlineVariant)
         // A tag that marks a part of a prompt is set apart from the prose it marks.
         is MarkdownBlock.Tag -> Text(
             block.text,
@@ -190,7 +225,7 @@ private fun ItemList(list: MarkdownBlock.Items, depth: Int, modifier: Modifier) 
                 marker = markers[index] ?: bullet,
                 column = column,
                 depth = depth,
-                modifier = if (index > 0) Modifier.padding(top = with(density) { MarkdownRhythm.Item.toDp() }) else Modifier,
+                modifier = (if (index > 0) Modifier.padding(top = with(density) { MarkdownRhythm.Item.toDp() }) else Modifier).appearing(),
             )
         }
     }
@@ -220,7 +255,8 @@ private fun ListItemView(item: MarkdownBlock.Item, marker: String, column: Dp, d
 private fun MarkdownText(text: AnnotatedString, style: TextStyle, modifier: Modifier = Modifier) {
     val styled = styled(text)
     val codes = remember(text) { text.getStringAnnotations(MarkdownTags.CODE, 0, text.length).map { it.start until it.end } }
-    if (codes.isEmpty()) {
+    val reveal = rememberReveal(text.text)
+    if (codes.isEmpty() && reveal == null) {
         Text(styled, modifier, style = style)
         return
     }
@@ -228,11 +264,124 @@ private fun MarkdownText(text: AnnotatedString, style: TextStyle, modifier: Modi
     val chip = MaterialTheme.colorScheme.surfaceContainerHighest
     Text(
         styled,
-        modifier.drawBehind { layout?.let { drawCodeChips(it, codes, chip) } },
+        modifier
+            .reveal(reveal) { layout }
+            .drawBehind { layout?.let { drawCodeChips(it, codes, chip) } },
         style = style,
         onTextLayout = { layout = it },
     )
 }
+
+/**
+ * Fades in a block that shows after the streaming Markdown it is part of
+ * first showed, as [Reveal] fades in text.
+ */
+@Composable
+private fun Modifier.appearing(): Modifier {
+    val stream = LocalStream.current
+    val alpha = remember { if (stream?.shown == true) Animatable(0f) else null } ?: return this
+    val spec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    LaunchedEffect(alpha) { alpha.animateTo(1f, spec) }
+    return graphicsLayer { this.alpha = alpha.value }
+}
+
+/** The [Reveal] of [text] in streaming Markdown, or null when it does not stream. */
+@Composable
+private fun rememberReveal(text: String): Reveal? {
+    val stream = LocalStream.current ?: return null
+    val scope = rememberCoroutineScope()
+    val reveal = remember { Reveal(scope, appearing = stream.shown) }
+    SideEffect { reveal.show(text) }
+    return reveal
+}
+
+/**
+ * Fades in what a streaming text gains, each part from the first frame it
+ * shows. A paragraph already there when the reply first shows needs no
+ * fade of its own. One [appearing] later starts from empty.
+ */
+private class Reveal(private val scope: CoroutineScope, appearing: Boolean) {
+    private var shown: String? = if (appearing) "" else null
+    private var parts by mutableStateOf(emptyList<Part>())
+    private var frame by mutableLongStateOf(0L)
+    private var duration = REVEAL_NANOS
+    private var animation: Job? = null
+
+    /** A range of text fading in since the frame it was [born], or not yet shown when that is negative. */
+    private data class Part(val start: Int, val end: Int, val born: Long = -1)
+
+    /** Shows [text], fading in whatever follows what it has in common with the text before it. */
+    fun show(text: String) {
+        val previous = shown
+        shown = text
+        if (previous == null || previous == text) return
+        val scale = scope.coroutineContext[MotionDurationScale]
+        if (scale?.scaleFactor == 0f) {
+            parts = emptyList()
+            return
+        }
+        val kept = text.commonPrefixWith(previous).length
+        val fading = parts.mapNotNull { if (it.start >= kept) null else it.copy(end = min(it.end, kept)) }
+        parts = if (text.length > kept) fading + Part(kept, text.length) else fading
+        if (parts.isEmpty() || animation?.isActive == true) return
+        animation = scope.launch {
+            while (parts.isNotEmpty()) withFrameNanos { now ->
+                duration = (REVEAL_NANOS * (scale?.scaleFactor ?: 1f)).toLong()
+                if (duration == 0L) parts = emptyList() else step(now)
+            }
+        }
+    }
+
+    private fun step(now: Long) {
+        frame = now
+        val current = parts
+        if (current.any { it.born < 0 || now - it.born >= duration }) {
+            parts = current.mapNotNull { part ->
+                when {
+                    part.born < 0 -> part.copy(born = now)
+                    now - part.born >= duration -> null
+                    else -> part
+                }
+            }
+        }
+    }
+
+    private fun alpha(part: Part): Float =
+        if (part.born < 0) 0f else FastOutSlowInEasing.transform(((frame - part.born).toFloat() / duration).coerceIn(0f, 1f))
+
+    /**
+     * Keep the paths until the layout or the ranges change. Draw all the
+     * fading words in one layer, masking each at its own pace, so a burst
+     * of tokens doesn't redraw a long paragraph once per token per frame.
+     */
+    fun CacheDrawScope.draw(layout: TextLayoutResult?): DrawResult {
+        val parts = parts
+        if (layout == null || parts.isEmpty()) return onDrawWithContent { drawContent() }
+        val length = layout.layoutInput.text.length
+        val fading = parts.mapNotNull { part ->
+            val end = min(part.end, length)
+            if (part.start < end) layout.getPathForRange(part.start, end) to part else null
+        }
+        val area = Path().apply { for ((path, _) in fading) addPath(path) }
+        val bounds = area.getBounds()
+        val paint = Paint()
+        return onDrawWithContent {
+            clipPath(area, ClipOp.Difference) { this@onDrawWithContent.drawContent() }
+            clipPath(area) {
+                drawContext.canvas.withSaveLayer(bounds, paint) {
+                    this@onDrawWithContent.drawContent()
+                    for ((path, part) in fading) drawPath(path, Color.Black, alpha = 1f - alpha(part), blendMode = BlendMode.DstOut)
+                }
+            }
+        }
+    }
+}
+
+/** Draws text with [reveal] fading in what it gains, given its [layout]. */
+private fun Modifier.reveal(reveal: Reveal?, layout: () -> TextLayoutResult?): Modifier =
+    if (reveal == null) this else drawWithCache { with(reveal) { draw(layout()) } }
+
+private const val REVEAL_NANOS = 200_000_000L
 
 /** A rounded chip behind each line of each range, a little wider than its glyphs. */
 private fun DrawScope.drawCodeChips(layout: TextLayoutResult, ranges: List<IntRange>, color: Color) {
@@ -345,14 +494,18 @@ private fun UnlabeledCode(code: String) {
 
 @Composable
 private fun CodeText(code: String) {
+    val reveal = rememberReveal(code)
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     Text(
         code,
         modifier = Modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState())
-            .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+            .padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
+            .reveal(reveal) { layout },
         style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace, lineHeight = CODE_LINE_HEIGHT),
         softWrap = false,
+        onTextLayout = { layout = it },
     )
 }
 

@@ -28,6 +28,7 @@ import org.halo.fleet.ui.conversation.ChatState
 import org.halo.fleet.ui.conversation.ConversationBody
 import org.halo.fleet.ui.conversation.LoadState
 import org.halo.fleet.ui.conversation.parseMarkdown
+import org.halo.fleet.ui.conversation.streamingMarkdown
 import org.halo.fleet.ui.theme.FleetTheme
 import org.halo.fleet.ui.theme.fleetColorScheme
 import org.halo.fleet.ui.trace.TraceState
@@ -41,11 +42,11 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Partway through four transitions on a phone: an agent coming forward over
+ * Partway through five transitions on a phone: an agent coming forward over
  * the list along the shared axis, the list's rows crossfading in place from
  * Ready to Working, a turn's earlier messages fading out as their fold
- * closes, before its line fades in, and a message that arrived live rising
- * into place.
+ * closes, before its line fades in, a message that arrived live rising
+ * into place, and the words and code a streaming reply gained fading in.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -106,9 +107,33 @@ class TransitionScreenshotTest {
         compose.onRoot().captureRoboImage("src/test/screenshots/transition_message_rises_phone_light.png")
     }
 
+    @Test
+    fun fadingInStreamedText() {
+        val start = "A reply in progress, with its newest words"
+        val chat = ChatState(load = LoadState.Ready, history = listOf(question), preview = listOf(streaming(start)))
+        chat.previewAfter = "1"
+        compose.setContent { FleetTheme(fleetColorScheme(dark = false)) { ChatList(chat, SampleConversation.images, onLoadOlder = {}, onLeave = {}) } }
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        val code = "$start fading in as they arrive.\n\n```kotlin\nval folds = chat."
+        compose.runOnIdle { chat.preview = listOf(streaming(code)) }
+        repeat(5) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+        }
+        compose.runOnIdle { chat.preview = listOf(streaming("${code}folds\n```\n\n| State | Count |\n| --")) }
+        repeat(7) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+        }
+        compose.onRoot().captureRoboImage("src/test/screenshots/transition_text_fades_in_phone_light.png")
+    }
+
     private val question = ChatItem.UserMessage("event:1", "How do folds work?", emptyList())
 
     private fun reply(key: String, text: String) = ChatItem.AgentReply(key, parseMarkdown(text), copyText = text)
+
+    private fun streaming(text: String) = ChatItem.AgentReply(ChatItem.PREVIEW, parseMarkdown(streamingMarkdown(text)), copyText = null)
 
     /**
      * Shows [content], the list by default, makes [change] and captures the
