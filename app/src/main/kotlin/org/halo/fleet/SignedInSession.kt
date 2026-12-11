@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -43,7 +44,7 @@ import org.halo.fleet.skills.SkillStore
 import org.halo.fleet.ui.usage.UsageChoices
 import org.halo.fleet.usage.UsageReader
 import org.halo.fleet.shortcuts.AgentShortcuts
-import org.halo.fleet.shortcuts.waitingAgents
+import org.halo.fleet.shortcuts.readyAgents
 import org.halo.fleet.sync.AgentCollection
 import org.halo.fleet.sync.Inbox
 import org.halo.fleet.sync.RootSummary
@@ -205,11 +206,12 @@ class SignedInSession(
             }
         }
         scope.launch {
-            // Shortcuts follow the agents waiting for the user, once every one of them has loaded.
-            combine(agents.state, roles.titles) { state, roleTitles -> if (state.complete) waitingAgents(state, roleTitles) else null }
+            // Shortcuts follow the agents in Ready, once every one of them has loaded.
+            combine(agents.state, roles.titles) { state, roleTitles -> if (state.complete) readyAgents(state, roleTitles) else null }
                 .filterNotNull()
+                .flowOn(Dispatchers.Default)
                 .conflate()
-                .collect { waiting -> withContext(Dispatchers.IO) { shortcuts.show(waiting) } }
+                .collect { ready -> withContext(Dispatchers.IO) { shortcuts.show(ready) } }
         }
         scope.launch {
             // Addresses can be shared to the app only while a sign-in waits for one.

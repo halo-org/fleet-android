@@ -138,7 +138,7 @@ These need a Fleet with halo-org/fleet#84, which counts the agents each call cre
 - [ ] Let two agents finish, then share a link and then an image. → The share sheet offers both agents by title, with Fleet's chat icon. Choosing one opens it with the link in its draft or the image attached, unsent.
 - [ ] With Fleet open on another agent, go home, share a link from the browser to a waiting agent in the share sheet. → Fleet opens on that agent with the link in its draft, in front of the browser. Go back twice. → The agent list, then the browser.
 - [ ] With Fleet open on an agent, go home, long-press Fleet's icon and tap **New agent**, then an agent. → Each opens that page, not the agent list.
-- [ ] Long-press Fleet's launcher icon. → **New agent** and the agents waiting for you, most recent first. Settle one, here or in Fleet Web, and open Fleet. → It leaves the menu and the share sheet.
+- [ ] Long-press Fleet's launcher icon. → **New agent**, then up to three agents in Ready's order, pinned agents first. Settle one, here or in Fleet Web, and open Fleet. → It leaves the menu and the share sheet.
 - [ ] Drag a waiting agent from the launcher's menu to the home screen, then delete the agent. → The home screen shortcut greys out and says the agent was deleted.
 - [ ] Sign out. → No agent shows in the launcher's menu or the share sheet.
 - [ ] Send an animated GIF. → It plays in chat, in Trace and full size.
