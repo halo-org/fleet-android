@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import org.halo.fleet.ui.queue.QueuedMessage
 import org.halo.fleet.sync.Activity
 import org.halo.fleet.sync.AgentDetails
 import org.halo.fleet.sync.StallStatus
@@ -153,7 +154,7 @@ class ChatState(
     var hasSubagents: Boolean by mutableStateOf(false)
         internal set
 
-    /** Messages waiting for the next turn, shown by the composer. */
+    /** Messages waiting for the next turn, in Fleet's order, shown by the composer. */
     var queued: List<QueuedMessage> by mutableStateOf(emptyList())
         internal set
 

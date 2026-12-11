@@ -125,6 +125,23 @@ These need a Fleet with halo-org/fleet#84, which counts the agents each call cre
 - [ ] On a phone, open the role chooser. → The keyboard stays down until the search field is tapped.
 - [ ] In a role with `date` and `time` parameters, open each option and tap its calendar or clock button. → The Material date and time pickers open over the dialog and fill the field.
 
+## Queued messages
+
+These need a Fleet with halo-org/fleet#95.
+
+- [ ] While an agent works, queue three messages, then tap the middle line above the composer. → The queue opens as a sheet with that message whole, **Edit**, **Remove** and up and down arrows. Tap another message. → It opens in its place.
+- [ ] In the queue, drag a message by its handle (⠿) above another, slowly, then quickly past several. → A tick as it lifts, a light tick for each message it passes, and the others slide aside; dropped, it stays, and the lines above the composer and Fleet Web show the new order without jumping back.
+- [ ] Queue more messages than fit, and hold one near the queue's top and bottom edges. → The queue scrolls under it.
+- [ ] Tap **Edit**, change the text with the on-screen keyboard up, and save. → The dialog stays above the keyboard, the line shows the new text at once, and a message with images keeps them.
+- [ ] Remove a message. → It dims and then leaves.
+- [ ] Turn on airplane mode and move a message. → It moves at once; after a while it goes back with “Could not confirm the move.” and **Retry**. Turn airplane mode off and tap **Retry**. → It moves once.
+- [ ] Open a queued message's edit and let the agent's turn end, so the message is sent. → The edit closes and the message shows in the conversation.
+- [ ] With TalkBack, explore the lines above the composer and the queue. → Lines read “Queued: …”; in the queue, the actions **Move up** and **Move down** move a message, and the handle is skipped.
+- [ ] With a keyboard, focus a line above the composer and press Alt+Down, then Alt+Up past the top of the stack. → It moves one place each time and stays in view.
+- [ ] Open a subagent that has queued messages, and tap one. → The queue opens with no actions or handles, saying a subagent's queued messages can't be changed.
+- [ ] Against a Fleet without halo-org/fleet#95, move a queued message. → “This version of Fleet can’t reorder queued messages.” and the queue stays as it was.
+- [ ] On a tablet, tap a line. → The queue opens as a dialog.
+
 ## Messages from background tasks
 
 These need a Fleet tool that sends messages to its agent, which none does yet.

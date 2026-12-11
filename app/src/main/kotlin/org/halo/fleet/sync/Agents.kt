@@ -216,7 +216,7 @@ object RecordStatus {
 data class MessageRecord(
     val status: String,
     val id: String,
-    /** The message's stable place in the queue. */
+    /** The message's place in the queue, which changes when the queue is reordered. */
     val position: String? = null,
     /** `steer` or `queue`. */
     val mode: String? = null,

@@ -96,6 +96,20 @@ class Conversation {
         publishView()
     }
 
+    /**
+     * Merges a later read of `GET /agents/{id}/messages`, as after changing
+     * queued messages. Messages it leaves out are no longer pending, unless
+     * an update since says otherwise.
+     */
+    fun readMessages(records: List<MessageRecord>, revision: String) {
+        if (messages.page(records, revision) { it.id }) {
+            pendingMessagesCache = null
+            changed = true
+        }
+        publish()
+        publishView()
+    }
+
     /** Sets the pending tool calls from `GET /agents/{id}/tool-calls`. */
     fun loadToolCalls(records: List<ToolCallRecord>, revision: String) {
         tools.snapshot(records, revision) { it.id }

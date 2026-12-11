@@ -38,7 +38,13 @@ import org.halo.fleet.ui.conversation.ChatState
 import org.halo.fleet.ui.conversation.LoadState
 import org.halo.fleet.ui.conversation.parseMarkdown
 import org.halo.fleet.ui.conversation.ConversationBody
-import org.halo.fleet.ui.conversation.QueuedMessage
+import org.halo.fleet.ui.queue.QueuedMessage
+import org.halo.fleet.ui.queue.QueueEdit
+import org.halo.fleet.ui.queue.QueueEditDialog
+import org.halo.fleet.ui.queue.QueueSheet
+import org.halo.fleet.ui.queue.messageText
+import org.halo.fleet.ui.queue.queued
+import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import org.halo.fleet.ui.newagent.NewAgentContent
 import org.halo.fleet.ui.newagent.SampleRoles
 import org.halo.fleet.ui.theme.FleetTheme
@@ -123,8 +129,7 @@ class ComposerScreenshotTest(private val appearance: Appearance) {
             quiet(),
             draft(""),
             ComposerAction.Interrupt(pending = false, enabled = true),
-            queued = queued + QueuedMessage("3", "", images = 2, others = 0) +
-                QueuedMessage("4", "The nightly build failed on lintDebug", images = 0, others = 0, call = "call_1"),
+            queued = queued + queued("3", "", images = 2, others = 0) + queued("4", "The nightly build failed on lintDebug", call = "call_1"),
         )
     }
 
@@ -135,7 +140,7 @@ class ComposerScreenshotTest(private val appearance: Appearance) {
             quiet(),
             draft(""),
             ComposerAction.Interrupt(pending = false, enabled = true),
-            queued = (1..9).map { QueuedMessage("$it", "Queued message $it", images = 0, others = 0) },
+            queued = (1..9).map { queued("$it", "Queued message $it", images = 0, others = 0) },
         )
     }
 
@@ -168,7 +173,7 @@ class ComposerScreenshotTest(private val appearance: Appearance) {
                 quiet(),
                 Draft("7", TextFieldState(text), images),
                 steerOrQueue,
-                queued = queued + (3..4).map { QueuedMessage("$it", "Queued message $it", images = 0, others = 0) },
+                queued = queued + (3..4).map { queued("$it", "Queued message $it", images = 0, others = 0) },
             )
         }
     }
@@ -183,6 +188,31 @@ class ComposerScreenshotTest(private val appearance: Appearance) {
     @Test
     fun trace() = capture("composer_trace") {
         AgentWithComposer(ChatState(load = LoadState.Ready), draft("Also run the flaky tests twice"), steerOrQueue, queued = queued, trace = SampleTrace.end())
+    }
+
+    /**
+     * The queue open on a message, with its actions, its handles and a
+     * background task's message, as a sheet on phones and a dialog on
+     * tablets. The last message is being removed.
+     */
+    @Test
+    fun queueSheet() = capture("queue_sheet") {
+        AgentWithComposer(quiet(), draft(""), ComposerAction.Interrupt(pending = false, enabled = true), queued = sheetQueue)
+        QueueSheet(sheetQueue, editable = true, expanded = "2", wide = wide, messages = remember { ShortMessages() }, {}, {}, {}, { _, _ -> }, {})
+    }
+
+    /** A subagent's queue, which opens but can't be changed. */
+    @Test
+    fun queueSheetSubagent() = capture("queue_sheet_subagent", only = Appearance.PhoneLight) {
+        QueueSheet(sheetQueue.dropLast(1), editable = false, expanded = null, wide = false, messages = remember { ShortMessages() }, {}, {}, {}, { _, _ -> }, {})
+    }
+
+    /** Editing a queued message's text, which keeps its images. */
+    @Test
+    fun queueEdit() = capture("queue_edit", only = Appearance.PhoneLight) {
+        AgentWithComposer(quiet(), draft(""), ComposerAction.Interrupt(pending = false, enabled = true), queued = sheetQueue)
+        val edit = remember { QueueEdit("7", "2", messageText(sheetQueue[1].content)) }
+        QueueEditDialog(edit, sheetQueue[1], onSave = {}, onCancel = {})
     }
 
     @Test
@@ -236,9 +266,18 @@ class ComposerScreenshotTest(private val appearance: Appearance) {
     )
 
     private val queued = listOf(
-        QueuedMessage("1", "Then update the changelog with everything that shipped this week", images = 0, others = 0),
-        QueuedMessage("2", "Compare these", images = 2, others = 1),
+        queued("1", "Then update the changelog with everything that shipped this week", images = 0, others = 0),
+        queued("2", "Compare these", images = 2, others = 1),
     )
+
+    private val sheetQueue = listOf(
+        queued("1", "Then update the changelog with everything that shipped this week"),
+        queued("2", "Compare these two screenshots of the settings page.\n\nThe second one is from the tablet, where the list overlaps the header.", images = 2),
+        queued("3", "The nightly build failed: :app:lintDebug found 2 unused strings.", call = "call_1"),
+        queued("4", "Then tag the release").copy(removing = true),
+    )
+
+    private val wide: Boolean get() = appearance.qualifiers == RobolectricDeviceQualifiers.MediumTablet
 
     private fun draft(text: String) = Draft("7", TextFieldState(text), mutableStateListOf())
 
