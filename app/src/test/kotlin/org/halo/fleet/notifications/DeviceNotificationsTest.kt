@@ -3,6 +3,7 @@ package org.halo.fleet.notifications
 import android.Manifest
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -229,11 +230,15 @@ class DeviceNotificationsTest {
     @Test
     fun theSwitchIsBusyUntilChangesHaveRun() = runTest {
         val notifications = notifications()
+        // Turning off waits here, so that it is still running once turning on has finished.
+        val held = CompletableDeferred<Unit>()
+        transport.unregistering = held
         val on = notifications.turnOn(session)
         val off = notifications.turnOff(session)
         assertTrue(notifications.state.value.busy)
         on.join()
         assertTrue(notifications.state.value.busy)
+        held.complete(Unit)
         off.join()
         assertEquals(NotificationState(NotificationStatus.Off), notifications.state.value)
     }
@@ -258,7 +263,11 @@ class DeviceNotificationsTest {
             return answer
         }
 
+        /** Holds [unregister] until completed. */
+        var unregistering: CompletableDeferred<Unit>? = null
+
         override suspend fun unregister() {
+            unregistering?.await()
             if (subscribed) unregistered++
             subscribed = false
         }
