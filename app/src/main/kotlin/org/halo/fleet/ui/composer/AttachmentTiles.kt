@@ -3,6 +3,7 @@ package org.halo.fleet.ui.composer
 import android.util.Size
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -158,14 +159,21 @@ private fun AttachmentTile(
                 .semantics { contentDescription = removeLabel },
             contentAlignment = Alignment.TopEnd,
         ) {
+            // A ring of the composer's own color sets it apart from the thumbnail under it.
             Box(
                 Modifier
                     .padding(4.dp)
                     .size(22.dp)
-                    .background(if (enabled) colors.inverseSurface else colors.onSurface.copy(alpha = 0.38f), CircleShape),
+                    .background(colors.surfaceContainerHighest, CircleShape)
+                    .border(2.dp, colors.surfaceContainerHigh, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(painterResource(R.drawable.ic_close), contentDescription = null, tint = colors.inverseOnSurface, modifier = Modifier.size(14.dp))
+                Icon(
+                    painterResource(R.drawable.ic_close),
+                    contentDescription = null,
+                    tint = if (enabled) colors.onSurface else colors.onSurface.copy(alpha = 0.38f),
+                    modifier = Modifier.size(14.dp),
+                )
             }
         }
     }

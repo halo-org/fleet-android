@@ -140,7 +140,7 @@ class ComposerScreenshotTest(private val appearance: Appearance) {
 
     /** Uploading, failed and ready images, which keep send disabled until all are ready. */
     @Test
-    fun attachments() = capture("composer_attachments", only = Appearance.PhoneLight) {
+    fun attachments() = capture("composer_attachments") {
         val images = remember {
             mutableStateListOf(
                 attachment("screenshot.png", AttachmentStatus.Failed("Could not reach Fleet.")),
@@ -208,7 +208,7 @@ class ComposerScreenshotTest(private val appearance: Appearance) {
     }
 
     @Test
-    fun shortMessage() = capture("composer_short_message", only = Appearance.PhoneLight) {
+    fun shortMessage() = capture("composer_short_message") {
         val messages = remember {
             // It stays for the capture, however long the test has run.
             ShortMessages().apply {
