@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.channels.ReceiveChannel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import org.halo.fleet.AppContainer
 import org.halo.fleet.session.LOCAL_NETWORK_PERMISSION
@@ -22,7 +23,7 @@ import org.halo.fleet.ui.signin.SignInViewModel
 
 /** The whole app: sign-in while signed out, the signed-in app otherwise, crossfading between them. */
 @Composable
-fun FleetApp(container: AppContainer) {
+fun FleetApp(container: AppContainer, requests: ReceiveChannel<Request>) {
     val state by container.sessions.state.collectAsStateWithLifecycle()
     val motion = MaterialTheme.motionScheme
     AnimatedContent(
@@ -43,7 +44,7 @@ fun FleetApp(container: AppContainer) {
             is SessionState.SignedOut -> SignInRoute(container)
             is SessionState.SignedIn -> {
                 val signedIn = remember(session.session) { container.signedIn(session.session) }
-                SignedInApp(signedIn, container)
+                SignedInApp(signedIn, container, requests)
             }
         }
     }

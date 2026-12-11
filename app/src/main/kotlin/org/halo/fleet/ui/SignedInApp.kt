@@ -28,6 +28,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -66,9 +67,7 @@ import org.halo.fleet.ui.newagent.NewAgentViewModel
 import org.halo.fleet.ui.providers.ProviderDestination
 import org.halo.fleet.ui.roles.RoleDestination
 import org.halo.fleet.ui.composer.ComposerEvent
-import org.halo.fleet.ui.composer.NEW_AGENT
 import org.halo.fleet.ui.composer.NewAgentComposer
-import org.halo.fleet.ui.composer.imageFiles
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
@@ -78,10 +77,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.zIndex
 import androidx.core.content.edit
-import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.getAndUpdate
 import org.halo.fleet.AppContainer
 import org.halo.fleet.session.LOCAL_NETWORK_PERMISSION
 import org.halo.fleet.session.needsLocalNetworkAccess
@@ -123,7 +121,7 @@ private fun AskForLocalNetwork(signedIn: SignedInSession) {
 /** The signed-in app. It follows Fleet while it is in the foreground. */
 @OptIn(ExperimentalMaterial3AdaptiveApi::class)
 @Composable
-fun SignedInApp(signedIn: SignedInSession, container: AppContainer) {
+fun SignedInApp(signedIn: SignedInSession, container: AppContainer, requests: ReceiveChannel<Request>) {
     LifecycleStartEffect(signedIn) {
         signedIn.start()
         onStopOrDispose { signedIn.stop() }
@@ -142,21 +140,23 @@ fun SignedInApp(signedIn: SignedInSession, container: AppContainer) {
             if (backStack.closeRemoved(removed, signedIn.actions::requestedDeletion)) signedIn.composer.messages.show(AGENT_DELETED)
         }
     }
-    LaunchedEffect(signedIn) {
-        // A tapped notification opens its agent.
-        container.openAgent.filterNotNull().collect { agent ->
-            container.openAgent.value = null
-            backStack.show(Destination.Agent(agent))
-        }
-    }
     val twoPane = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo()).maxHorizontalPartitions > 1
     val currentTwoPane by rememberUpdatedState(twoPane)
     val newAgentFocus = remember { FocusRequester() }
-    LaunchedEffect(signedIn) {
-        // The launcher's New agent shortcut.
-        container.openNewAgent.filter { it }.collect {
-            container.openNewAgent.value = false
-            backStack.showNewAgent(currentTwoPane)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val resolver = LocalContext.current.contentResolver
+    LaunchedEffect(signedIn, lifecycle) {
+        // A tapped notification, a launcher shortcut or a share opens its page. A share's content
+        // goes to the session at once, which adds it to the draft whatever this screen does next.
+        lifecycle.handleWhileStarted(requests) { request ->
+            when (request) {
+                is Request.OpenAgent -> backStack.show(Destination.Agent(request.agent))
+                Request.NewAgent -> backStack.showNewAgent(currentTwoPane)
+                is Request.Share -> {
+                    if (request.agent != null) backStack.show(Destination.Agent(request.agent)) else backStack.showNewAgent(currentTwoPane)
+                    signedIn.share(request, resolver)
+                }
+            }
         }
     }
     // No notification shows for the agent on screen, and opening it closes its notification.
@@ -222,18 +222,6 @@ fun SignedInApp(signedIn: SignedInSession, container: AppContainer) {
                         backStack.showNewAgent(currentTwoPane)
                     }
                 }
-            }
-        }
-    }
-    LaunchedEffect(signedIn) {
-        // Content shared to the app goes into the draft of the agent it was shared to, or of a new agent.
-        container.shared.filter { it.isNotEmpty() }.collect {
-            for (shared in container.shared.getAndUpdate { emptyList() }) {
-                val agent = shared.agent
-                if (agent != null) backStack.show(Destination.Agent(agent)) else backStack.showNewAgent(currentTwoPane)
-                val draft = agent ?: NEW_AGENT
-                shared.text?.let { signedIn.composer.share(draft, it) }
-                if (shared.images.isNotEmpty()) signedIn.composer.attach(draft, imageFiles(context.contentResolver, shared.images))
             }
         }
     }

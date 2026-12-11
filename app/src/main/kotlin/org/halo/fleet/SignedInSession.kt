@@ -1,5 +1,6 @@
 package org.halo.fleet
 
+import android.content.ContentResolver
 import android.os.SystemClock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -18,6 +19,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.halo.fleet.api.ConnectionStatus
 import org.halo.fleet.api.Connectivity
@@ -50,7 +53,10 @@ import org.halo.fleet.ui.actions.AgentActions
 import org.halo.fleet.ui.conversation.BlobImages
 import org.halo.fleet.ui.conversation.ConversationCache
 import org.halo.fleet.ui.conversation.ReadingPositions
+import org.halo.fleet.ui.Request
 import org.halo.fleet.ui.composer.Composer
+import org.halo.fleet.ui.composer.NEW_AGENT
+import org.halo.fleet.ui.composer.imageFiles
 import org.halo.fleet.ui.composer.DraftStore
 import java.io.File
 
@@ -265,6 +271,23 @@ class SignedInSession(
         if (root == null && stallOwner !== owner) return
         stallOwner = owner.takeIf { root != null }
         mutableHeldStall.value = root
+    }
+
+    private val sharing = Mutex()
+
+    /**
+     * Adds [shared] content to the draft of the agent it was shared to, or
+     * of a new agent, after any shared before it. It runs in the session,
+     * so the screen that took the share may stop without losing it.
+     */
+    fun share(shared: Request.Share, resolver: ContentResolver) {
+        scope.launch {
+            sharing.withLock {
+                val draft = shared.agent ?: NEW_AGENT
+                shared.text?.let { composer.share(draft, it) }
+                if (shared.images.isNotEmpty()) composer.attach(draft, imageFiles(resolver, shared.images))
+            }
+        }
     }
 
     /** Forgets what this session holds about deleted agents, and closes their notifications. */

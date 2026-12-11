@@ -3,7 +3,6 @@ package org.halo.fleet
 import android.app.Application
 import android.content.ComponentName
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -37,9 +36,6 @@ import org.halo.fleet.session.KeystoreTokenCipher
 import org.halo.fleet.shortcuts.AgentShortcuts
 import java.io.File
 import kotlin.time.Duration.Companion.seconds
-
-/** Content shared to the app: to the [agent] whose shortcut it was shared to, or else for a new agent. */
-data class Shared(val agent: String?, val text: String?, val images: List<Uri>)
 
 /** The app's long-lived objects, created once per process. */
 class AppContainer(private val application: Application) {
@@ -94,12 +90,6 @@ class AppContainer(private val application: Application) {
         label = deviceLabel(Build.MODEL),
     )
 
-    /** An agent to open, such as one whose notification was tapped. */
-    val openAgent = MutableStateFlow<String?>(null)
-
-    /** Whether to open the new-agent page, as the launcher's **New agent** shortcut asks. */
-    val openNewAgent = MutableStateFlow(false)
-
     /** Keyboard shortcuts pressed, for the signed-in app to act on. */
     val shortcuts = MutableSharedFlow<Shortcut>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
@@ -109,9 +99,6 @@ class AppContainer(private val application: Application) {
     val signingOut: StateFlow<Boolean> = mutableSigningOut.asStateFlow()
 
     private var signedIn: SignedInSession? = null
-
-    /** Content shared to the app, in order, waiting for drafts to take it. */
-    val shared = MutableStateFlow<List<Shared>>(emptyList())
 
     /** Text shared to the app, such as the address a sign-in page finished on, waiting for its sign-in. */
     val sharedText = MutableStateFlow<String?>(null)

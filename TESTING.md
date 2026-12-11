@@ -136,6 +136,8 @@ These need a Fleet with halo-org/fleet#84, which counts the agents each call cre
 - [ ] Share an image from Photos or Files to Fleet. → The new-agent page opens with the image attached.
 - [ ] Share a link from the browser to Fleet. → The new-agent page opens with the link in the draft, after anything already typed there.
 - [ ] Let two agents finish, then share a link and then an image. → The share sheet offers both agents by title, with Fleet's chat icon. Choosing one opens it with the link in its draft or the image attached, unsent.
+- [ ] With Fleet open on another agent, go home, share a link from the browser to a waiting agent in the share sheet. → Fleet opens on that agent with the link in its draft, in front of the browser. Go back twice. → The agent list, then the browser.
+- [ ] With Fleet open on an agent, go home, long-press Fleet's icon and tap **New agent**, then an agent. → Each opens that page, not the agent list.
 - [ ] Long-press Fleet's launcher icon. → **New agent** and the agents waiting for you, most recent first. Settle one, here or in Fleet Web, and open Fleet. → It leaves the menu and the share sheet.
 - [ ] Drag a waiting agent from the launcher's menu to the home screen, then delete the agent. → The home screen shortcut greys out and says the agent was deleted.
 - [ ] Sign out. → No agent shows in the launcher's menu or the share sheet.
@@ -254,6 +256,7 @@ These need a Fleet with halo-org/fleet#84, which counts the agents each call cre
 - [ ] With two distributors installed (ntfy and Sunup), turn notifications on. → The system asks which to use, and the switch stays on after choosing.
 - [ ] With a distributor, turn notifications on, send a message and put Fleet in the background until the agent finishes. → A notification arrives with the agent's title and reply.
 - [ ] Tap a notification with Fleet closed, and again with it open on another screen. → Each opens the agent, and back returns to the list.
+- [ ] Share a link from the browser to Fleet, go home, then tap an agent's notification. → Fleet opens on that agent.
 - [ ] Turn notifications off and let an agent finish in the background. → No notification arrives.
 - [ ] On the lock screen, tap **Reply** on an agent's notification. → The phone asks to unlock first. Write a reply and send. → The notification closes, and opening the agent shows the reply, after the turn if the agent was working.
 - [ ] Turn on airplane mode and reply from a notification. → Within ten seconds it says it couldn't confirm the reply, with the text kept and **Retry**. Turn airplane mode off and tap **Retry**. → The reply arrives once.

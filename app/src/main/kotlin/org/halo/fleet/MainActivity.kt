@@ -16,17 +16,21 @@ import android.view.Menu
 import android.widget.FrameLayout
 import androidx.compose.ui.platform.ComposeView
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import org.halo.fleet.notifications.AgentNotifications
-import kotlinx.coroutines.flow.update
 import org.halo.fleet.session.SessionState
 import org.halo.fleet.shortcuts.AgentShortcuts
 import org.halo.fleet.ui.ACTION_NEW_AGENT
 import org.halo.fleet.ui.shortcutFor
 import org.halo.fleet.ui.shortcutList
 import org.halo.fleet.ui.FleetApp
+import org.halo.fleet.ui.Request
+import org.halo.fleet.ui.ScreenRequests
 import org.halo.fleet.ui.theme.FleetTheme
 
 class MainActivity : ComponentActivity() {
+    private val screen: ScreenRequests by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -35,7 +39,7 @@ class MainActivity : ComponentActivity() {
         val content = ComposeView(this).apply {
             setContent {
                 FleetTheme {
-                    FleetApp(container)
+                    FleetApp(container, screen.requests)
                 }
             }
         }
@@ -63,10 +67,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun receive(intent: Intent?) {
-        val container = (application as FleetApplication).container
         receiveShared(intent)
-        AgentNotifications.agentOf(intent)?.let { container.openAgent.value = it }
-        if (intent?.action == ACTION_NEW_AGENT) container.openNewAgent.value = true
+        AgentNotifications.agentOf(intent)?.let { screen.add(Request.OpenAgent(it)) }
+        if (intent?.action == ACTION_NEW_AGENT) screen.add(Request.NewAgent)
     }
 
     /**
@@ -90,8 +93,7 @@ class MainActivity : ComponentActivity() {
             intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
         }
         if (text == null && images.isEmpty()) return
-        val shared = Shared(AgentShortcuts.agentOf(intent.getStringExtra(Intent.EXTRA_SHORTCUT_ID)), text, images)
-        container.shared.update { it + shared }
+        screen.add(Request.Share(AgentShortcuts.agentOf(intent.getStringExtra(Intent.EXTRA_SHORTCUT_ID)), text, images))
     }
 
     /** Holds the first frame, and so the system splash screen, until the session is read. */
