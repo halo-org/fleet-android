@@ -89,6 +89,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
@@ -397,7 +399,15 @@ internal fun ChatList(
                     }
                 }
                 items(pending, key = { it.key }, contentType = { it.contentType }) { item ->
-                    val modifier = Modifier.offset { IntOffset(0, -scroll.growthStep()) }
+                    val modifier = Modifier.layout { measurable, constraints ->
+                        val child = measurable.measure(constraints)
+                        layout(child.width, child.height) {
+                            // Read the position so Compose places the child again when the list moves
+                            // this item. Otherwise it can reuse the last offset for a frame.
+                            coordinates?.positionInParent()
+                            child.placeWithLayer(0, -scroll.growthStep())
+                        }
+                    }
                     itemContent(item, images, rises(item.key), modifier) { viewing = it }
                 }
                 status.indicator?.let { indicator ->

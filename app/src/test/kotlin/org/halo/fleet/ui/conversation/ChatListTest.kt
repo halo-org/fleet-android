@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.SemanticsMatcher
@@ -50,6 +50,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** How the chat list places, keeps and recomposes its items. */
 @RunWith(RobolectricTestRunner::class)
@@ -74,14 +75,15 @@ class ChatListTest {
     /** How many times each item has composed. */
     private val counts = mutableMapOf<String, Int>()
 
-    // Include placements before following reacts to the layout, which waiting for idle alone would miss.
+    // Observe after each layout, before waiting for idle can hide a dip. Reading the position in
+    // onPlaced would itself make Compose place the bubble again whenever its parent moves.
     private val steeringTops = mutableListOf<Float>()
 
     // Made once, outside composition, so that it is the same lambda however often the chat recomposes.
     private val countingItem: @Composable LazyItemScope.(ChatItem, BlobImages, Boolean, Modifier, (OpenedImages) -> Unit) -> Unit =
         { item, images, _, modifier, onOpenImage ->
             counts.merge(item.key, 1, Int::plus)
-            val tracked = if (item.key == steer.key) modifier.onPlaced { steeringTops += it.positionInRoot().y } else modifier
+            val tracked = if (item.key == steer.key) modifier.onGloballyPositioned { steeringTops += it.positionInRoot().y } else modifier
             ChatItemView(item, images, onOpenImage, tracked)
         }
 
@@ -585,6 +587,24 @@ class ChatListTest {
         // Another chunk arrives before the first has finished moving.
         chat.preview = listOf(streaming(ChatItem.PREVIEW, "A first line  \nand a second\n\nAnother paragraph."))
         frames(30)
+
+        assertTrue(above() < start)
+        assertEquals("$steeringTops", 1, steeringTops.distinct().size)
+        compose.onNode(hasScrollAction()).assert(hasScrollToEnd())
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `a steering message stays at the bottom as tokens wrap onto new lines`() {
+        val chat = steerWhileStreaming(1..60)
+        val above = { compose.onNodeWithText("Message 60").getUnclippedBoundsInRoot().top }
+        val start = above()
+
+        repeat(60) { index ->
+            chat.preview = listOf(streaming(ChatItem.PREVIEW, "A first line" + " token".repeat(index + 1)))
+            frames(1)
+        }
+        frames(24)
 
         assertTrue(above() < start)
         assertEquals("$steeringTops", 1, steeringTops.distinct().size)
