@@ -6,8 +6,10 @@ harness. It signs in to a Fleet server with its admin token and does what
 inbox, starts agents from the server's roles and their parameters, shows each
 conversation as chat with Markdown and images and the tool calls, models and
 subagents in Trace, and sends, steers, queues and interrupts. Queued messages
-can be edited, removed and reordered until their turn, and messages from an
-agent's background tasks show as theirs rather than yours. It also renames,
+can be reordered, removed or edited until their turn. **Edit** opens the
+message in the composer, where you can change its text and images. Saving or
+cancelling brings your unsent draft back. Messages from an agent's background
+tasks show as theirs rather than yours. It also renames,
 pins, snoozes, settles and deletes agents, edits roles and skills, manages
 providers, plugins and their sign-ins, charts the tokens Fleet has used,
 and notifies you when an agent finishes.

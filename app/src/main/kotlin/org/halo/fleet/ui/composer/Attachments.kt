@@ -100,7 +100,12 @@ class Attachments(
      * limits are left out, and [notify] says why, as Fleet Web does.
      */
     fun add(key: String, files: List<ImageFile>) {
-        val images = list(key)
+        add(list(key), files)
+        changed()
+    }
+
+    /** A queue edit shares the upload slots and limits but never enters the saved drafts. */
+    internal fun add(images: MutableList<Attachment>, files: List<ImageFile>) {
         for (file in files) {
             if (images.size >= ImageLimits.MAX_COUNT) {
                 notify("You can attach up to ${ImageLimits.MAX_COUNT} images.")
@@ -118,7 +123,6 @@ class Attachments(
             images += attachment
             start(attachment)
         }
-        changed()
     }
 
     /** Uploads a failed image again. Fleet keeps what it already has under the same upload ID. */
@@ -182,7 +186,7 @@ class Attachments(
         }
     }
 
-    private fun release(attachment: Attachment) {
+    internal fun release(attachment: Attachment) {
         attachment.job?.cancel()
         val upload = attachment.upload ?: return
         scope.launch {

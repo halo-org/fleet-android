@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
@@ -44,9 +45,8 @@ import org.halo.fleet.ui.conversation.parseMarkdown
 import org.halo.fleet.ui.conversation.ConversationBody
 import org.halo.fleet.ui.queue.QueuedMessage
 import org.halo.fleet.ui.queue.QueueEdit
-import org.halo.fleet.ui.queue.QueueEditDialog
+import org.halo.fleet.ui.queue.QueueEditBar
 import org.halo.fleet.ui.queue.QueueSheet
-import org.halo.fleet.ui.queue.messageText
 import org.halo.fleet.ui.queue.queued
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import org.halo.fleet.ui.newagent.NewAgentContent
@@ -235,10 +235,8 @@ class ComposerScreenshotTest(private val appearance: Appearance) {
 
     /** Editing a queued message's text, which keeps its images. */
     @Test
-    fun queueEdit() = capture("queue_edit", only = Appearance.PhoneLight) {
-        AgentWithComposer(quiet(), draft(""), ComposerAction.Interrupt(pending = false, enabled = true), queued = sheetQueue)
-        val edit = remember { QueueEdit("7", "2", messageText(sheetQueue[1].content)) }
-        QueueEditDialog(edit, sheetQueue[1], onSave = {}, onCancel = {})
+    fun queueEdit() = capture("queue_edit") {
+        AgentWithComposer(quiet(), draft(""), steerOrQueue, editing = sheetQueue[1])
     }
 
     @Test
@@ -324,6 +322,7 @@ class ComposerScreenshotTest(private val appearance: Appearance) {
         menu: DeliveryMenu = remember { DeliveryMenu() },
         messages: ShortMessages = remember { ShortMessages() },
         trace: TraceState? = null,
+        editing: QueuedMessage? = null,
     ) {
         val list = AgentListState(AgentList().apply { page(SampleAgents.all) }.snapshot, complete = true, status = SubscriptionStatus.Live)
         val backStack = remember { NavBackStack<Destination>(Destination.AgentList, Destination.Agent(SampleAgents.READY)) }
@@ -341,23 +340,31 @@ class ComposerScreenshotTest(private val appearance: Appearance) {
                     WithComposer(
                         showComposer = true,
                         composer = {
-                            ComposerBar(
-                                draft = draft,
-                                placeholder = "Send a message…",
-                                action = action,
-                                enabled = true,
-                                sending = false,
-                                role = "Assistant",
-                                queued = queued,
-                                messages = messages,
-                                images = SampleConversation.images,
-                                onSend = { _, _ -> },
-                                onInterrupt = {},
-                                onAttach = {},
-                                onRetry = {},
-                                onRemove = {},
-                                menu = menu,
-                            )
+                            if (editing != null) {
+                                val scope = rememberCoroutineScope()
+                                val edit = remember {
+                                    QueueEdit("7", editing, Attachments(scope, { _, _ -> error("No uploads") }, {}, {}, {}))
+                                }
+                                QueueEditBar(edit, editing, messages, SampleConversation.images, onSave = {}, onCancel = {})
+                            } else {
+                                ComposerBar(
+                                    draft = draft,
+                                    placeholder = "Send a message…",
+                                    action = action,
+                                    enabled = true,
+                                    sending = false,
+                                    role = "Assistant",
+                                    queued = queued,
+                                    messages = messages,
+                                    images = SampleConversation.images,
+                                    onSend = { _, _ -> },
+                                    onInterrupt = {},
+                                    onAttach = {},
+                                    onRetry = {},
+                                    onRemove = {},
+                                    menu = menu,
+                                )
+                            }
                         },
                     ) {
                         ConversationBody(

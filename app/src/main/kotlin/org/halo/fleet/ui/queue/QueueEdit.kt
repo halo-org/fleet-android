@@ -1,62 +1,83 @@
 package org.halo.fleet.ui.queue
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.input.InputTransformation
-import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.maxLength
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isAltPressed
-import androidx.compose.ui.input.key.isCtrlPressed
-import androidx.compose.ui.input.key.isMetaPressed
-import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import org.halo.fleet.R
-import org.halo.fleet.ui.FocusWithKeyboard
+import org.halo.fleet.api.ImageFile
+import org.halo.fleet.sync.ContentBlock
+import org.halo.fleet.ui.back.ViewBackHandler
+import org.halo.fleet.ui.back.rememberViewBackState
+import org.halo.fleet.ui.back.viewBack
+import org.halo.fleet.ui.composer.Attachment
+import org.halo.fleet.ui.composer.AttachmentStatus
+import org.halo.fleet.ui.composer.Attachments
+import org.halo.fleet.ui.composer.ComposerInput
 import org.halo.fleet.ui.composer.ComposerKey
-import org.halo.fleet.ui.composer.MAX_DRAFT_LENGTH
-import org.halo.fleet.ui.composer.composerKey
+import org.halo.fleet.ui.composer.Draft
+import org.halo.fleet.ui.composer.ShortMessages
+import org.halo.fleet.ui.composer.imageFiles
+import org.halo.fleet.ui.conversation.BlobImages
 
-/** The text of one queued message as it is edited, and how saving it went. */
+/** An unsaved draft just for this edit. Existing images are already on Fleet. */
 @Stable
-class QueueEdit(val agent: String, val id: String, val initial: String) {
-    val field = TextFieldState(initial, TextRange(initial.length))
+class QueueEdit(val agent: String, original: QueuedMessage, private val uploads: Attachments) {
+    val id = original.id
+    private val initial = messageText(original.content)
+    private val originalImages = original.content.filterIsInstance<ContentBlock.Image>()
+    private val images = mutableStateListOf<Attachment>().apply {
+        // Pending messages have blob IDs but no filenames or sizes. Fleet checks the combined size at save.
+        originalImages.forEachIndexed { index, image ->
+            add(Attachment("Image ${index + 1}", 0L, source = null, upload = null, AttachmentStatus.Ready(image.blobId)))
+        }
+    }
+    val draft = Draft(id, TextFieldState(initial, TextRange(initial.length)), images)
+    private var reading by mutableIntStateOf(0)
+    private var closed = false
 
     var saving: Boolean by mutableStateOf(false)
         internal set
@@ -65,27 +86,78 @@ class QueueEdit(val agent: String, val id: String, val initial: String) {
     var uncertain: Boolean by mutableStateOf(false)
         internal set
 
-    /** What the dialog says about the last save. */
+    /** What the composer says about the last save. */
     var message: String? by mutableStateOf(null)
         internal set
 
+    fun canSave(message: QueuedMessage?): Boolean = !closed && !saving && message?.id == id && reading == 0 &&
+        images.all { it.blobId != null } && (images.isNotEmpty() || message.others > 0 || draft.text.text.isNotBlank())
+
+    /** Count the time spent reading the picked files as well as uploading them. */
+    suspend fun attach(read: suspend () -> List<ImageFile>) {
+        if (closed || saving) return
+        reading++
+        try {
+            val files = read()
+            if (!closed) {
+                val count = images.size
+                uploads.add(images, files)
+                if (images.size != count) changed()
+            }
+        } finally {
+            reading--
+        }
+    }
+
+    fun remove(image: Attachment) {
+        if (closed || saving || !images.remove(image)) return
+        uploads.release(image)
+        changed()
+    }
+
+    fun retry(image: Attachment) {
+        if (!closed && !saving && image in images) uploads.retry(image)
+    }
+
+    fun close() {
+        closed = true
+        images.forEach(uploads::release)
+    }
+
+    /** Keep Fleet's latest blocks on a text-only edit, including images changed elsewhere. */
+    fun content(message: QueuedMessage): List<ContentBlock>? {
+        val text = draft.text.text.toString()
+        val pictures = images.map { ContentBlock.Image(checkNotNull(it.blobId)) }
+        if (pictures == originalImages && text == initial) return null
+        val blocks = if (text == initial) message.content else editedContent(message.content, text)
+        if (pictures == originalImages) return blocks
+        // Replace images in place so other blocks keep their order. Append any extra images.
+        val remaining = pictures.iterator()
+        return buildList {
+            for (block in blocks) {
+                if (block !is ContentBlock.Image) add(block) else if (remaining.hasNext()) add(remaining.next())
+            }
+            for (picture in remaining) add(picture)
+        }
+    }
+
     /** A changed field is a new edit, which no longer repeats an uncertain one. */
-    internal fun typed() {
+    internal fun changed() {
         uncertain = false
         message = null
     }
 }
 
 /**
- * The edit of a queued message whose dialog shows over an agent, kept with
- * the agent's screen so that it outlasts rotation, as Fleet Web's queue view
- * saves one. A field left as it opened changes nothing, and one left as it
+ * The edit of a queued message in the composer, kept with the agent's
+ * screen so that it outlasts rotation. As in Fleet Web's queue view, an
+ * edit left as it opened changes nothing, and one left as it
  * was when the result was uncertain sends the same request again. Whether
  * Fleet made the edit or the message's turn came first, the edit ends, and
  * the conversation shows the message. An edit of a message that leaves the
  * queue ends with it, unless it is being saved.
  */
-class QueueEditor(private val queues: MessageQueues) : ViewModel() {
+class QueueEditor(private val queues: MessageQueues, private val uploads: Attachments) : ViewModel() {
 
     var edit: QueueEdit? by mutableStateOf(null)
         private set
@@ -95,21 +167,22 @@ class QueueEditor(private val queues: MessageQueues) : ViewModel() {
     private var editable = false
 
     fun start(agent: String, message: QueuedMessage) {
-        if (edit?.saving == true) return
-        edit = QueueEdit(agent, message.id, messageText(message.content))
+        if (edit != null) return
+        edit = QueueEdit(agent, message, uploads)
         queues.editing = agent to message.id
     }
 
     /** Saves the field into [message], the message as the queue shows it. */
     fun save(message: QueuedMessage?) {
         val edit = edit ?: return
-        if (edit.saving || message?.id != edit.id) return
-        val retry = edit.uncertain
-        val text = edit.field.text.toString()
-        if (!retry && text == edit.initial) return end(edit)
-        val content = editedContent(message.content, text)
-        if (content.isEmpty()) return
-        val result = if (retry) queues.retryEdit(edit.agent, edit.id) else queues.edit(edit.agent, edit.id, content)
+        if (message == null || !edit.canSave(message)) return
+        val result = if (edit.uncertain) {
+            queues.retryEdit(edit.agent, edit.id)
+        } else {
+            val content = edit.content(message) ?: return end(edit)
+            if (content.isEmpty()) return
+            queues.edit(edit.agent, edit.id, content)
+        }
         if (result == null) return end(edit)
         edit.saving = true
         edit.message = null
@@ -133,7 +206,6 @@ class QueueEditor(private val queues: MessageQueues) : ViewModel() {
     fun cancel() {
         val edit = edit ?: return
         if (edit.saving) return
-        queues.cancelEdit(edit.agent, edit.id)
         end(edit)
     }
 
@@ -148,6 +220,8 @@ class QueueEditor(private val queues: MessageQueues) : ViewModel() {
     private fun end(edit: QueueEdit) {
         if (this.edit !== edit) return
         this.edit = null
+        edit.close()
+        queues.cancelEdit(edit.agent, edit.id)
         if (queues.editing == edit.agent to edit.id) queues.editing = null
     }
 
@@ -156,74 +230,84 @@ class QueueEditor(private val queues: MessageQueues) : ViewModel() {
     }
 }
 
-/**
- * Edits a queued message's text in a dialog. Its images and other
- * attachments stay. Save, or Enter from a hardware keyboard, saves it, and
- * Cancel, back or Escape leave it, except while it saves.
- */
+/** The composer's edit mode has its own field. Nothing here can send or change the draft. */
 @Composable
-fun QueueEditDialog(edit: QueueEdit, message: QueuedMessage?, onSave: () -> Unit, onCancel: () -> Unit) {
+internal fun QueueEditBar(
+    edit: QueueEdit,
+    message: QueuedMessage?,
+    messages: ShortMessages,
+    images: BlobImages,
+    onSave: () -> Unit,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier,
+    onTop: Boolean = true,
+) {
+    val back = rememberViewBackState()
+    ViewBackHandler(back, enabled = onTop && !edit.saving, onBack = onCancel)
+    BackHandler(enabled = onTop && edit.saving) {}
     val focus = remember { FocusRequester() }
-    LaunchedEffect(edit) { snapshotFlow { edit.field.text.toString() }.drop(1).collect { edit.typed() } }
-    val empty = message == null || editedContent(message.content, edit.field.text.toString()).isEmpty()
-    AlertDialog(
-        onDismissRequest = onCancel,
-        properties = DialogProperties(dismissOnClickOutside = !edit.saving),
-        title = { Text(stringResource(R.string.queued_edit_title)) },
-        text = {
-            FocusWithKeyboard(focus, key = edit)
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                val keeps = message != null && (message.images > 0 || message.others > 0)
-                OutlinedTextField(
-                    state = edit.field,
-                    label = { Text(stringResource(R.string.queued_edit_field)) },
-                    supportingText = if (keeps) ({ Text(stringResource(R.string.queued_edit_keeps)) }) else null,
-                    readOnly = edit.saving,
-                    lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 3, maxHeightInLines = 8),
-                    inputTransformation = InputTransformation.maxLength(MAX_DRAFT_LENGTH),
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .focusRequester(focus)
-                        .onPreviewKeyEvent { event ->
-                            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                            val key = composerKey(
-                                enter = event.key == Key.Enter || event.key == Key.NumPadEnter,
-                                shift = event.isShiftPressed,
-                                ctrl = event.isCtrlPressed,
-                                alt = event.isAltPressed,
-                                meta = event.isMetaPressed,
-                                hardware = event.nativeKeyEvent.device?.isVirtual == false,
-                                composing = edit.field.composition != null,
-                            )
-                            if (key != ComposerKey.Send) return@onPreviewKeyEvent false
-                            if (!empty) onSave()
-                            true
-                        },
-                )
-                edit.message?.let {
-                    Text(
-                        it,
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive },
-                    )
-                }
-            }
+    LaunchedEffect(edit, onTop) { if (onTop) focus.requestFocus() }
+    LaunchedEffect(edit) { snapshotFlow { edit.draft.text.text.toString() }.drop(1).collect { edit.changed() } }
+    val resolver = LocalContext.current.contentResolver
+    val scope = rememberCoroutineScope()
+    val canSave = edit.canSave(message)
+    val title = stringResource(R.string.queued_edit_title)
+    ComposerInput(
+        draft = edit.draft,
+        placeholder = stringResource(R.string.queued_edit_field),
+        enabled = true,
+        busy = edit.saving,
+        readOnly = edit.saving,
+        messages = messages,
+        images = images,
+        onAttach = { uris -> scope.launch { edit.attach { imageFiles(resolver, uris) } } },
+        onRetry = edit::retry,
+        onRemove = edit::remove,
+        modifier = modifier.viewBack(back).onKeyEvent { event ->
+            if (event.type != KeyEventType.KeyDown || event.key != Key.Escape) return@onKeyEvent false
+            onCancel()
+            true
         },
-        confirmButton = {
-            Button(onClick = onSave, enabled = !edit.saving && !empty) {
+        fieldModifier = Modifier.focusRequester(focus).semantics { contentDescription = title },
+        onCommand = { if (it == ComposerKey.Send && canSave) onSave() },
+        header = {
+            Row(
+                Modifier.padding(horizontal = 16.dp).padding(top = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(painterResource(R.drawable.ic_edit), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            }
+            val others = message?.others ?: 0
+            if (others > 0) {
                 Text(
-                    stringResource(
-                        when {
-                            edit.saving -> R.string.queued_saving
-                            edit.uncertain -> R.string.retry
-                            else -> R.string.queued_save
-                        },
-                    ),
+                    pluralStringResource(R.plurals.attachments_count, others, others),
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(horizontal = 16.dp),
                 )
             }
         },
-        dismissButton = { TextButton(onClick = onCancel, enabled = !edit.saving) { Text(stringResource(R.string.cancel)) } },
-    )
+        supporting = {
+            edit.message?.let {
+                Text(
+                    it,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(horizontal = 16.dp).semantics { liveRegion = LiveRegionMode.Assertive },
+                )
+            }
+        },
+    ) {
+        Spacer(Modifier.weight(1f))
+        TextButton(onClick = onCancel, enabled = !edit.saving) { Text(stringResource(R.string.cancel)) }
+        Button(onClick = onSave, enabled = canSave) {
+            val label = when {
+                edit.saving -> R.string.queued_saving
+                edit.uncertain -> R.string.retry
+                else -> R.string.queued_save
+            }
+            Text(stringResource(label))
+        }
+    }
 }

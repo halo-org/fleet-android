@@ -82,9 +82,8 @@ import org.halo.fleet.ui.back.ViewBackState
 import org.halo.fleet.ui.back.rememberViewBackState
 import org.halo.fleet.ui.conversation.StallNoticeBar
 import org.halo.fleet.ui.composer.QueuedStack
-import org.halo.fleet.ui.queue.QueueWindows
+import org.halo.fleet.ui.queue.WithQueue
 import org.halo.fleet.ui.queue.QueuedMessage
-import org.halo.fleet.ui.queue.rememberQueueSheet
 import org.halo.fleet.ui.composer.AgentComposer
 import org.halo.fleet.ui.connection.ConnectionPillState
 import org.halo.fleet.ui.conversation.BottomOverlay
@@ -271,6 +270,7 @@ fun AgentScreen(
                             role = role?.let(roleTitles::roleTitle),
                             images = signedIn.images,
                             queues = signedIn.queues,
+                            onTop = chrome.onTop,
                             onOpenRole = role?.let { { chrome.onOpenRole(it) } },
                         )
                     }
@@ -409,9 +409,9 @@ fun WithComposer(
 /** A subagent's queued messages, which open but can't be changed, above its role. */
 @Composable
 private fun SubagentQueue(agent: String, queued: List<QueuedMessage>, signedIn: SignedInSession) {
-    val sheet = rememberQueueSheet()
-    QueuedStack(queued, Modifier.padding(horizontal = 32.dp).padding(top = 8.dp), onOpen = sheet::show)
-    QueueWindows(agent, queued, editable = false, sheet, signedIn.queues, signedIn.composer.messages)
+    WithQueue(agent, queued, editable = false, signedIn.queues, signedIn.composer, signedIn.images) { sheet ->
+        QueuedStack(queued, Modifier.padding(horizontal = 32.dp).padding(top = 8.dp), onOpen = sheet::show)
+    }
 }
 
 /** A subagent's role title, alone where a root agent's composer would be, which opens the role's page. */

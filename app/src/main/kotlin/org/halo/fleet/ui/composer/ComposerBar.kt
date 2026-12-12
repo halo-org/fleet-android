@@ -25,6 +25,7 @@ import androidx.compose.foundation.content.hasMediaType
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -76,7 +77,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -134,13 +134,94 @@ fun ComposerBar(
     showMessages: Boolean = true,
 ) {
     var focused by remember { mutableStateOf(false) }
-    var dropping by remember { mutableStateOf(false) }
-    val attachEnabled = enabled && !sending
-    val currentAttach by rememberUpdatedState(onAttach)
-    val currentAttachEnabled by rememberUpdatedState(attachEnabled)
     val choose = action is ComposerAction.Send && action.chooseDelivery
     val send: (Delivery?) -> Unit = { onSend(it, focused) }
 
+    // Queueing from the keyboard hides the queue button, so the field takes focus back.
+    var queueFocused by remember { mutableStateOf(false) }
+    LaunchedEffect(choose) {
+        if (choose) return@LaunchedEffect
+        menu.close()
+        if (queueFocused) focusRequester.requestFocus()
+    }
+
+    ComposerInput(
+        draft = draft,
+        placeholder = placeholder,
+        enabled = enabled,
+        busy = sending,
+        messages = messages.takeIf { showMessages },
+        images = images,
+        onAttach = onAttach,
+        onRetry = onRetry,
+        onRemove = onRemove,
+        modifier = modifier,
+        fieldModifier = Modifier.focusRequester(focusRequester).onFocusChanged { focused = it.isFocused },
+        onCommand = { send(if (it == ComposerKey.Queue && choose) Delivery.Queue else null) },
+        menu = menu,
+        above = {
+            // Queued messages sit on the composer's top edge, as tabs on a folder. They take the room the composer leaves.
+            QueuedStack(
+                queued,
+                Modifier.weight(1f, fill = false).padding(horizontal = 20.dp).padding(bottom = 2.dp),
+                onOpen = onOpenQueued,
+                onStep = onStepQueued,
+            )
+        },
+    ) {
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (role != null) RoleChip(role, onOpenRole)
+            chips()
+        }
+        AnimatedVisibility(
+            visible = choose,
+            // It makes its own room beside send, rather than pushing in.
+            enter = expandHorizontally(MaterialTheme.motionScheme.defaultSpatialSpec(), expandFrom = Alignment.End) +
+                fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) +
+                scaleIn(MaterialTheme.motionScheme.fastSpatialSpec()),
+            exit = shrinkHorizontally(MaterialTheme.motionScheme.fastSpatialSpec(), shrinkTowards = Alignment.End) +
+                fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) +
+                scaleOut(MaterialTheme.motionScheme.fastSpatialSpec()),
+        ) {
+            FilledTonalIconButton(
+                onClick = { send(Delivery.Queue) },
+                shapes = IconButtonDefaults.shapes(),
+                modifier = Modifier.onFocusChanged { queueFocused = it.isFocused },
+            ) {
+                Icon(painterResource(R.drawable.ic_schedule), contentDescription = stringResource(R.string.queue_next_turn))
+            }
+        }
+        SendButton(action, menu, onSend = send, onInterrupt = onInterrupt)
+    }
+}
+
+/** The same field, image tiles and attachment controls for a draft and a queued message. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun ComposerInput(
+    draft: Draft,
+    placeholder: String,
+    enabled: Boolean,
+    busy: Boolean,
+    messages: ShortMessages?,
+    images: BlobImages,
+    onAttach: (List<Uri>) -> Unit,
+    onRetry: (Attachment) -> Unit,
+    onRemove: (Attachment) -> Unit,
+    modifier: Modifier,
+    fieldModifier: Modifier,
+    onCommand: (ComposerKey) -> Unit,
+    readOnly: Boolean = false,
+    menu: DeliveryMenu? = null,
+    above: @Composable ColumnScope.() -> Unit = {},
+    header: @Composable () -> Unit = {},
+    supporting: @Composable () -> Unit = {},
+    actions: @Composable RowScope.() -> Unit,
+) {
+    var dropping by remember { mutableStateOf(false) }
+    val attachEnabled = enabled && !busy
+    val currentAttach by rememberUpdatedState(onAttach)
+    val currentAttachEnabled by rememberUpdatedState(attachEnabled)
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(ImageLimits.MAX_COUNT)) { uris ->
         if (uris.isNotEmpty()) onAttach(uris)
     }
@@ -176,28 +257,14 @@ fun ComposerBar(
     // A menu hidden while attaching is unavailable would still take Back, and show again after.
     LaunchedEffect(attachEnabled) { if (!attachEnabled) attachMenu.close() }
     // Menus opened by touch leave the keyboard up and take no focus, so Back closes them here.
-    BackHandler(enabled = (menu.open && !menu.byKeyboard) || (attachMenu.open && !attachMenu.byKeyboard)) {
-        menu.close()
+    BackHandler(enabled = (menu?.open == true && !menu.byKeyboard) || (attachMenu.open && !attachMenu.byKeyboard)) {
+        menu?.close()
         attachMenu.close()
     }
-    // Queueing from the keyboard hides the queue button, so the field takes focus back.
-    var queueFocused by remember { mutableStateOf(false) }
-    LaunchedEffect(choose) {
-        if (choose) return@LaunchedEffect
-        menu.close()
-        if (queueFocused) focusRequester.requestFocus()
-    }
-
     Column(modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 8.dp)) {
         // Short messages float above the composer rather than pushing the conversation up.
-        if (showMessages) ShortMessageHost(messages, Modifier.above())
-        // Queued messages sit on the composer's top edge, as tabs on a folder. They take the room the composer leaves.
-        QueuedStack(
-            queued,
-            Modifier.weight(1f, fill = false).padding(horizontal = 20.dp).padding(bottom = 2.dp),
-            onOpen = onOpenQueued,
-            onStep = onStepQueued,
-        )
+        if (messages != null) ShortMessageHost(messages, Modifier.above())
+        above()
         Surface(
             shape = MaterialTheme.shapes.extraLarge,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -207,6 +274,7 @@ fun ComposerBar(
                 .contentReceiver(receiver),
         ) {
             Column {
+                header()
                 // The row keeps its last tiles while it goes.
                 var tiles by remember { mutableStateOf(draft.images) }
                 if (draft.images.isNotEmpty()) tiles = draft.images
@@ -234,17 +302,15 @@ fun ComposerBar(
                 val step = with(LocalDensity.current) { lineHeight.toPx() } * 1.5f
                 TextField(
                     state = draft.text,
-                    modifier = Modifier
+                    modifier = fieldModifier
                         .weight(1f, fill = false)
                         .yielding(lineHeight)
                         .easedHeight(near = motion.fastSpatialSpec(), far = motion.defaultSpatialSpec(), step = step, overlay = overlay)
                         .fillMaxWidth()
-                        .focusRequester(focusRequester)
-                        .onFocusChanged { focused = it.isFocused }
                         .onPreviewKeyEvent { event ->
                             if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                            if (event.key == Key.Escape && (menu.open || attachMenu.open)) {
-                                menu.close()
+                            if (event.key == Key.Escape && (menu?.open == true || attachMenu.open)) {
+                                menu?.close()
                                 attachMenu.close()
                                 return@onPreviewKeyEvent true
                             }
@@ -256,15 +322,12 @@ fun ComposerBar(
                                 meta = event.isMetaPressed,
                                 hardware = event.nativeKeyEvent.device?.isVirtual == false,
                                 composing = draft.text.composition != null,
-                            )
-                            when (command) {
-                                ComposerKey.Send -> send(null)
-                                ComposerKey.Queue -> send(if (choose) Delivery.Queue else null)
-                                null -> return@onPreviewKeyEvent false
-                            }
+                            ) ?: return@onPreviewKeyEvent false
+                            onCommand(command)
                             true
                         },
                     enabled = enabled,
+                    readOnly = readOnly,
                     placeholder = { Text(placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 1, maxHeightInLines = 8),
                     inputTransformation = InputTransformation.maxLength(MAX_DRAFT_LENGTH),
@@ -279,6 +342,7 @@ fun ComposerBar(
                         disabledIndicatorColor = Color.Transparent,
                     ),
                 )
+                supporting()
                 Row(
                     Modifier.fillMaxWidth().padding(start = 4.dp, end = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -290,29 +354,7 @@ fun ComposerBar(
                         onPhotos = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                         onCamera = camera,
                     )
-                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (role != null) RoleChip(role, onOpenRole)
-                        chips()
-                    }
-                    AnimatedVisibility(
-                        visible = choose,
-                        // It makes its own room beside send, rather than pushing in.
-                        enter = expandHorizontally(MaterialTheme.motionScheme.defaultSpatialSpec(), expandFrom = Alignment.End) +
-                            fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) +
-                            scaleIn(MaterialTheme.motionScheme.fastSpatialSpec()),
-                        exit = shrinkHorizontally(MaterialTheme.motionScheme.fastSpatialSpec(), shrinkTowards = Alignment.End) +
-                            fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) +
-                            scaleOut(MaterialTheme.motionScheme.fastSpatialSpec()),
-                    ) {
-                        FilledTonalIconButton(
-                            onClick = { send(Delivery.Queue) },
-                            shapes = IconButtonDefaults.shapes(),
-                            modifier = Modifier.onFocusChanged { queueFocused = it.isFocused },
-                        ) {
-                            Icon(painterResource(R.drawable.ic_schedule), contentDescription = stringResource(R.string.queue_next_turn))
-                        }
-                    }
-                    SendButton(action, menu, onSend = send, onInterrupt = onInterrupt)
+                    actions()
                 }
             }
         }

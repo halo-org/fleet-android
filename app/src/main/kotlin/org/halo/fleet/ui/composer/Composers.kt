@@ -19,8 +19,7 @@ import org.halo.fleet.ui.conversation.ChatState
 import org.halo.fleet.ui.conversation.LoadState
 import org.halo.fleet.ui.newagent.NewAgentPage
 import org.halo.fleet.ui.queue.MessageQueues
-import org.halo.fleet.ui.queue.QueueWindows
-import org.halo.fleet.ui.queue.rememberQueueSheet
+import org.halo.fleet.ui.queue.WithQueue
 import org.halo.fleet.ui.queue.step
 import org.halo.fleet.ui.newagent.NewAgentViewModel
 
@@ -42,55 +41,56 @@ fun AgentComposer(
     queues: MessageQueues,
     modifier: Modifier = Modifier,
     onOpenRole: (() -> Unit)? = null,
+    onTop: Boolean = true,
 ) {
     val draft = remember(composer, agent) { composer.draft(agent) }
     val queued by remember(queues, agent, chat) { derivedStateOf { queues.shown(agent, chat.queued) } }
-    val sheet = rememberQueueSheet()
-    val focus = remember { FocusRequester() }
-    val action by remember(draft, chat) {
-        derivedStateOf {
-            composerAction(
-                text = draft.text.text,
-                hasAttachments = draft.images.isNotEmpty(),
-                canSend = chat.load == LoadState.Ready && !composer.attachments.pending(agent),
-                canInterrupt = chat.turn.interruptible,
-                interruptPending = chat.turn.interruptPending || agent in composer.interrupting,
-                sending = composer.sending,
-            )
+    WithQueue(agent, queued, editable = known, queues, composer, images, modifier, onTop) { sheet ->
+        val focus = remember { FocusRequester() }
+        val action by remember(draft, chat) {
+            derivedStateOf {
+                composerAction(
+                    text = draft.text.text,
+                    hasAttachments = draft.images.isNotEmpty(),
+                    canSend = chat.load == LoadState.Ready && !composer.attachments.pending(agent),
+                    canInterrupt = chat.turn.interruptible,
+                    interruptPending = chat.turn.interruptPending || agent in composer.interrupting,
+                    sending = composer.sending,
+                )
+            }
         }
-    }
-    LaunchedEffect(agent) {
-        // An agent just created from a focused composer keeps the keyboard where it was.
-        if (composer.focusOnOpen == agent) {
-            composer.focusOnOpen = null
-            focus.requestFocus()
+        LaunchedEffect(agent) {
+            // An agent just created from a focused composer keeps the keyboard where it was.
+            if (composer.focusOnOpen == agent) {
+                composer.focusOnOpen = null
+                focus.requestFocus()
+            }
         }
+        val attach = rememberAttach(composer, agent)
+        ComposerBar(
+            draft = draft,
+            placeholder = stringResource(R.string.composer_agent),
+            action = action,
+            enabled = known,
+            sending = composer.sending,
+            role = role,
+            onOpenRole = onOpenRole,
+            queued = queued,
+            messages = composer.messages,
+            images = images,
+            onSend = { delivery, _ -> if (composer.send(agent, delivery) == SendStart.Started) chat.showLatest() },
+            onInterrupt = { composer.interrupt(agent) },
+            onAttach = attach,
+            onRetry = composer.attachments::retry,
+            onRemove = { composer.attachments.remove(agent, it) },
+            modifier = modifier,
+            focusRequester = focus,
+            onOpenQueued = sheet::show,
+            // Until Fleet says the agent is a root, its queue may be a subagent's, which can't be changed.
+            onStepQueued = if (known) ({ id, by -> queues.step(agent, queued, id, by) }) else null,
+            showMessages = !sheet.open,
+        )
     }
-    val attach = rememberAttach(composer, agent)
-    ComposerBar(
-        draft = draft,
-        placeholder = stringResource(R.string.composer_agent),
-        action = action,
-        enabled = known,
-        sending = composer.sending,
-        role = role,
-        onOpenRole = onOpenRole,
-        queued = queued,
-        messages = composer.messages,
-        images = images,
-        onSend = { delivery, _ -> if (composer.send(agent, delivery) == SendStart.Started) chat.showLatest() },
-        onInterrupt = { composer.interrupt(agent) },
-        onAttach = attach,
-        onRetry = composer.attachments::retry,
-        onRemove = { composer.attachments.remove(agent, it) },
-        modifier = modifier,
-        focusRequester = focus,
-        onOpenQueued = sheet::show,
-        // Until Fleet says the agent is a root, its queue may be a subagent's, which can't be changed.
-        onStepQueued = if (known) ({ id, by -> queues.step(agent, queued, id, by) }) else null,
-        showMessages = !sheet.open,
-    )
-    QueueWindows(agent, queued, editable = known, sheet, queues, composer.messages)
 }
 
 /**

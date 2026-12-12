@@ -1,33 +1,30 @@
 package org.halo.fleet.ui.queue
 
-import androidx.compose.foundation.layout.Column
+import androidx.activity.ComponentActivity
 import androidx.compose.material3.lightColorScheme
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.pressKey
-import androidx.compose.ui.test.requestFocus
-import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.unit.dp
-import org.halo.fleet.sync.ContentBlock
-import org.halo.fleet.sync.FleetJson
+import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -42,19 +39,27 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.halo.fleet.api.ApiResponse
 import org.halo.fleet.api.WriteOperation
-import org.halo.fleet.ui.composer.QueuedStack
-import org.halo.fleet.ui.composer.ShortMessages
+import org.halo.fleet.sync.ContentBlock
+import org.halo.fleet.sync.FleetJson
+import org.halo.fleet.ui.SampleConversation
+import org.halo.fleet.ui.composer.AgentComposer
+import org.halo.fleet.ui.composer.Composer
+import org.halo.fleet.ui.composer.DraftStore
+import org.halo.fleet.ui.composer.ImageRef
+import org.halo.fleet.ui.conversation.ChatState
+import org.halo.fleet.ui.conversation.LoadState
 import org.halo.fleet.ui.theme.FleetTheme
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.io.IOException
 
 /** Opening, reordering, removing and editing queued messages, as Fleet Web's queue view does. */
 @RunWith(RobolectricTestRunner::class)
@@ -62,33 +67,51 @@ import java.io.IOException
 class QueueSheetTest {
 
     @get:Rule
-    val compose = createComposeRule()
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @get:Rule
+    val folder = TemporaryFolder()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val writes = mutableListOf<WriteOperation>()
     private var answer: suspend (WriteOperation) -> ApiResponse = { ApiResponse(null, null) }
-    private val messages = ShortMessages()
-    private val queues = MessageQueues(
-        scope,
-        write = { operation ->
-            writes += operation
-            answer(operation).also { make(operation) }
-        },
-        // The confirming read finds Fleet as the test left it.
-        read = { ApiResponse(JsonArray(emptyList()), "0") },
-        messages = messages,
-        onRead = { _, _ -> },
-        removals = emptyFlow(),
-    )
+    private val composer by lazy {
+        Composer(
+            scope,
+            DraftStore(File(folder.root, "drafts.json"), scope),
+            write = { error("Editing must not send a new message") },
+            upload = { _, _ -> "42" },
+            discardUpload = {},
+            isDeleted = { false },
+            removals = emptyFlow(),
+        )
+    }
+    private val queues by lazy {
+        MessageQueues(
+            scope,
+            write = { operation ->
+                writes += operation
+                answer(operation).also { make(operation) }
+            },
+            // The confirming read finds Fleet as the test left it.
+            read = { ApiResponse(JsonArray(emptyList()), "0") },
+            messages = composer.messages,
+            onRead = { _, _ -> },
+            removals = emptyFlow(),
+        )
+    }
 
     /** The queue as Fleet reports it. */
-    private var fleet by mutableStateOf(
-        listOf(
+    private val chat = ChatState(load = LoadState.Ready).apply {
+        queued = listOf(
             queued("1", "Then update the changelog"),
             queued("2", "Compare these", images = 2),
             queued("3", "The nightly build failed", call = "watch"),
-        ),
-    )
+        )
+    }
+    private var fleet: List<QueuedMessage>
+        get() = chat.queued
+        set(value) { chat.queued = value }
 
     @After
     fun stop() = scope.cancel()
@@ -115,16 +138,7 @@ class QueueSheetTest {
     private fun show(editable: Boolean = true) {
         compose.setContent {
             FleetTheme(lightColorScheme()) {
-                val queued by remember { derivedStateOf { queues.shown("7", fleet) } }
-                val sheet = rememberQueueSheet()
-                Column {
-                    QueuedStack(
-                        queued,
-                        onOpen = sheet::show,
-                        onStep = if (editable) ({ id, by -> queues.step("7", queued, id, by) }) else null,
-                    )
-                    QueueWindows("7", queued, editable, sheet, queues, messages)
-                }
+                AgentComposer(composer, "7", chat, known = editable, role = null, SampleConversation.images, queues)
             }
         }
         compose.waitForIdle()
@@ -285,8 +299,8 @@ class QueueSheetTest {
         compose.onNodeWithText("Edit").performClick()
         compose.waitForIdle()
         compose.onNodeWithText("Edit queued message").assertExists()
-        compose.onNodeWithText("Its images and attachments stay with it.").assertExists()
-        compose.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextReplacement("Compare these two")
+        compose.onNodeWithContentDescription("Remove Image 2").assertExists()
+        compose.onNode(hasSetTextAction()).performTextReplacement("Compare these two")
         compose.onNodeWithText("Save").performClick()
         compose.waitForIdle()
 
@@ -299,6 +313,54 @@ class QueueSheetTest {
     }
 
     @Test
+    fun `Edit replaces the composer until Escape and never changes the draft`() {
+        show()
+        val field = compose.onNode(hasSetTextAction())
+        field.performTextReplacement("My draft")
+        compose.runOnIdle { composer.attachments.restore("7", listOf(ImageRef("3", "draft.png", 123))) }
+        open("Queued: Compare these")
+        compose.onNodeWithText("Edit").performClick()
+        compose.onNodeWithText("Queued messages").assertDoesNotExist()
+        compose.onNodeWithText("My draft").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Remove draft.png").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Send message").assertDoesNotExist()
+        field.assertIsFocused().performTextReplacement("Different text")
+        compose.onNodeWithContentDescription("Remove Image 1").performClick()
+        field.performKeyInput { pressKey(Key.Escape) }
+        compose.onNodeWithText("My draft").assertExists()
+        compose.onNodeWithContentDescription("Remove draft.png").assertExists()
+        stackLine("Queued: Compare these, 2 images").assertExists()
+        assertTrue(writes.isEmpty())
+    }
+
+    @Test
+    fun `removing one image is a change even without typing and Ctrl Enter saves it`() {
+        show()
+        open("Queued: Compare these")
+        compose.onNodeWithText("Edit").performClick()
+        compose.onNodeWithContentDescription("Remove Image 1").performClick()
+        compose.onNode(hasSetTextAction()).performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.Enter) } }
+        stackLine("Queued: Compare these, 1 image").assertExists()
+        assertEquals(listOf(ContentBlock.Text("Compare these"), ContentBlock.Image("2")), fleet[1].content)
+        assertEquals("/agents/7/messages/2/content", writes.single().path)
+    }
+
+    @Test
+    fun `an empty edit cannot save and back returns to the composer`() {
+        show()
+        open("Queued: Compare these")
+        compose.onNodeWithText("Edit").performClick()
+        compose.onNode(hasSetTextAction()).performTextReplacement(" ")
+        compose.onNodeWithText("Save").assertIsEnabled()
+        compose.onNodeWithContentDescription("Remove Image 1").performClick()
+        compose.onNodeWithContentDescription("Remove Image 2").performClick()
+        compose.onNodeWithText("Save").assertIsNotEnabled()
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        stackLine("Queued: Compare these, 2 images").assertExists()
+        assertTrue(writes.isEmpty())
+    }
+
+    @Test
     fun `an edit whose result is uncertain says so, and Retry repeats it exactly`() {
         var fail = true
         answer = { if (fail) throw IOException("Connection lost") else ApiResponse(null, null) }
@@ -306,12 +368,12 @@ class QueueSheetTest {
         open("Queued: Then update")
         compose.onNodeWithText("Edit").performClick()
         compose.waitForIdle()
-        compose.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextReplacement("Then update the docs")
+        compose.onNode(hasSetTextAction()).performTextReplacement("Then update the docs")
         compose.onNodeWithText("Save").performClick()
         compose.waitForIdle()
         compose.onNodeWithText("Could not confirm the edit. Retry to confirm it.").assertExists()
-        // The dialog says it, not a short message too.
-        assertNull(messages.current)
+        // The composer says it, not a short message too.
+        assertNull(composer.messages.current)
 
         fail = false
         compose.onNodeWithText("Retry").performClick()
@@ -319,6 +381,23 @@ class QueueSheetTest {
         assertEquals(2, writes.size)
         assertEquals(writes[0], writes[1])
         compose.onNodeWithText("Edit queued message").assertDoesNotExist()
+    }
+
+    @Test
+    fun `changing the images after an uncertain save sends a new request`() {
+        answer = { throw IOException("Connection lost") }
+        show()
+        open("Queued: Compare these")
+        compose.onNodeWithText("Edit").performClick()
+        compose.onNode(hasSetTextAction()).performTextReplacement("Compare these two")
+        compose.onNodeWithText("Save").performClick()
+        compose.onNodeWithText("Retry").assertExists()
+        compose.onNodeWithContentDescription("Remove Image 1").performClick()
+        answer = { ApiResponse(null, null) }
+        compose.onNodeWithText("Save").performClick()
+        stackLine("Queued: Compare these two, 1 image").assertExists()
+        assertEquals(2, writes.size)
+        assertNotEquals(writes[0].key, writes[1].key)
     }
 
     @Test
@@ -384,7 +463,7 @@ class QueueSheetTest {
         open("Queued: Then update")
         compose.onNodeWithText("Edit").performClick()
         compose.waitForIdle()
-        val field = compose.onNode(androidx.compose.ui.test.hasSetTextAction())
+        val field = compose.onNode(hasSetTextAction())
         field.performTextReplacement("Then update the docs")
         compose.onNodeWithText("Save").performClick()
         compose.waitForIdle()
@@ -402,7 +481,7 @@ class QueueSheetTest {
         open("Queued: Then update")
         compose.onNodeWithText("Edit").performClick()
         compose.waitForIdle()
-        compose.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextReplacement("Then update the docs")
+        compose.onNode(hasSetTextAction()).performTextReplacement("Then update the docs")
         compose.onNodeWithText("Save").performClick()
         compose.waitForIdle()
         fleet = fleet.drop(1)

@@ -8,11 +8,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import org.halo.fleet.ui.composer.ShortMessages
+import org.halo.fleet.ui.composer.Composer
+import org.halo.fleet.ui.conversation.BlobImages
 
 /** Whether an agent's queue shows, and which of its messages is open in it. */
 @Stable
@@ -41,27 +43,39 @@ class QueueSheetState(open: Boolean = false, expanded: String? = null) {
 }
 
 @Composable
-fun rememberQueueSheet(): QueueSheetState = rememberSaveable(saver = QueueSheetState.Saver) { QueueSheetState() }
+private fun rememberQueueSheet(): QueueSheetState = rememberSaveable(saver = QueueSheetState.Saver) { QueueSheetState() }
 
 /**
- * What opens from [agent]'s queued messages: the queue, which closes once
- * it is empty, and the dialog editing one of them. [queued] is the queue as
+ * Opens [agent]'s queue over [composer]. Edit closes the sheet and takes
+ * the place of the draft until the edit ends. [queued] is the queue as
  * the stack shows it, with the reader's changes, and [editable] is false for
  * a subagent, whose queue can't be changed.
  */
 @Composable
-fun QueueWindows(
+fun WithQueue(
     agent: String,
     queued: List<QueuedMessage>,
     editable: Boolean,
-    sheet: QueueSheetState,
     queues: MessageQueues,
-    messages: ShortMessages,
+    composer: Composer,
+    images: BlobImages,
+    modifier: Modifier = Modifier,
+    onTop: Boolean = true,
+    content: @Composable (QueueSheetState) -> Unit,
 ) {
-    val editor = viewModel(key = "queue-editor") { QueueEditor(queues) }
+    val sheet = rememberQueueSheet()
+    val messages = composer.messages
+    val editor = viewModel(key = "queue-editor:$agent") { QueueEditor(queues, composer.attachments) }
     LaunchedEffect(queued, editable) { editor.follow(queued, editable) }
     val empty = queued.isEmpty()
     LaunchedEffect(empty) { if (empty) sheet.close() }
+    val edit = editor.edit?.takeIf { editable && it.agent == agent }
+    if (edit == null) {
+        content(sheet)
+    } else {
+        val message = queued.find { it.id == edit.id }
+        QueueEditBar(edit, message, messages, images, onSave = { editor.save(message) }, onCancel = editor::cancel, modifier, onTop)
+    }
     if (sheet.open && !empty) {
         val window = LocalWindowInfo.current.containerSize.width
         val wide = with(LocalDensity.current) { window.toDp() } >= WIDE_QUEUE
@@ -72,15 +86,14 @@ fun QueueWindows(
             wide = wide,
             messages = messages,
             onExpand = { sheet.expanded = it },
-            onEdit = { editor.start(agent, it) },
+            onEdit = {
+                sheet.close()
+                editor.start(agent, it)
+            },
             onRemove = { queues.remove(agent, it) },
             onMove = { id, before -> queues.move(agent, id, before) },
             onDismiss = sheet::close,
         )
-    }
-    editor.edit?.takeIf { it.agent == agent }?.let { edit ->
-        val message = queued.find { it.id == edit.id }
-        QueueEditDialog(edit, message, onSave = { editor.save(message) }, onCancel = editor::cancel)
     }
 }
 

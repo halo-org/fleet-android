@@ -21,7 +21,7 @@ import org.halo.fleet.ui.composer.ShortMessages
  * them. They outlive the screen that made them, so that they reach Fleet
  * in order. A failed change says so in [messages], with **Retry** when its
  * result is uncertain, unless it is the edit that [editing] names, whose
- * dialog says it instead. What a read after the changes finds goes to
+ * composer says it instead. What a read after the changes finds goes to
  * [onRead] for the agent's conversation.
  *
  * Use it from the main thread, where [scope] runs.
@@ -38,7 +38,7 @@ class MessageQueues(
     /** Agents with changes not yet replaced by what Fleet reports, or kept for Retry. Read by what the queues show. */
     private val queues = mutableStateMapOf<String, QueueChanges>()
 
-    /** The agent and message whose edit shows in a dialog, which reports how saving it went. */
+    /** The agent and message whose edit shows in the composer, which reports how saving it went. */
     var editing: Pair<String, String>? = null
 
     init {
