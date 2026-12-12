@@ -10,6 +10,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.navigation3.runtime.NavBackStack
 import androidx.test.core.app.ActivityScenario
@@ -201,6 +205,28 @@ class ComposerScreenshotTest(private val appearance: Appearance) {
         QueueSheet(sheetQueue, editable = true, expanded = "2", wide = wide, messages = remember { ShortMessages() }, {}, {}, {}, { _, _ -> }, {})
     }
 
+    /** Hold a closed row by the handle, partway over its neighbour. */
+    @Test
+    fun queueDragging() {
+        assumeTrue(appearance == Appearance.PhoneLight)
+        val queue = listOf("First", "Second", "Third", "Fourth").map { queued(it, it) }
+        captureScreen("queue_dragging", beforeCapture = {
+            val row = compose.onNodeWithText("Second")
+            val start = row.fetchSemanticsNode().boundsInRoot.top
+            row.performTouchInput { down(centerRight + Offset(24.dp.toPx() + 4f, 0f)) }
+            repeat(4) {
+                row.performTouchInput { moveBy(Offset(0f, 12.dp.toPx())) }
+                compose.mainClock.advanceTimeBy(50L)
+            }
+            ShadowLooper.idleMainLooper()
+            compose.mainClock.advanceTimeBy(500L)
+            check(row.fetchSemanticsNode().boundsInRoot.top > start)
+        }) {
+            AgentWithComposer(quiet(), draft(""), steerOrQueue, queued = queue)
+            QueueSheet(queue, editable = true, expanded = "First", wide = false, messages = remember { ShortMessages() }, {}, {}, {}, { _, _ -> }, {})
+        }
+    }
+
     /** A subagent's queue, which opens but can't be changed. */
     @Test
     fun queueSheetSubagent() = capture("queue_sheet_subagent", only = Appearance.PhoneLight) {
@@ -364,7 +390,7 @@ class ComposerScreenshotTest(private val appearance: Appearance) {
 
     private fun capture(screen: String, only: Appearance? = null, content: @Composable () -> Unit) {
         assumeTrue(only == null || appearance == only)
-        captureScreen(screen, content)
+        captureScreen(screen, content = content)
     }
 
     /**
@@ -372,7 +398,7 @@ class ComposerScreenshotTest(private val appearance: Appearance) {
      * test's own clock. Animations then stand at the same frame on every run,
      * whatever ran before in the same process.
      */
-    private fun captureScreen(screen: String, content: @Composable () -> Unit) {
+    private fun captureScreen(screen: String, beforeCapture: () -> Unit = {}, content: @Composable () -> Unit) {
         val application = RuntimeEnvironment.getApplication()
         shadowOf(application.packageManager).addActivityIfNotPresent(ComponentName(application, ComponentActivity::class.java))
         compose.mainClock.autoAdvance = false
@@ -381,6 +407,7 @@ class ComposerScreenshotTest(private val appearance: Appearance) {
             compose.mainClock.advanceTimeBy(SETTLE_MILLIS)
             ShadowLooper.idleMainLooper()
             compose.mainClock.advanceTimeBy(SETTLE_MILLIS)
+            beforeCapture()
             captureScreenRoboImage("src/test/screenshots/${screen}_${appearance.fileSuffix}.png")
         }
     }

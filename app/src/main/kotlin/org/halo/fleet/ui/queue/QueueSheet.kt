@@ -1,16 +1,21 @@
 package org.halo.fleet.ui.queue
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -43,12 +48,11 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -303,19 +307,41 @@ private fun QueueRow(
     )
     val up = stringResource(R.string.queued_move_up)
     val down = stringResource(R.string.queued_move_down)
-    val elevation by animateDpAsState(if (dragging) 6.dp else 0.dp, MaterialTheme.motionScheme.fastSpatialSpec(), label = "lift")
+    // The summary receives taps, but feedback fills the whole row, including the grip and actions.
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val focused by interaction.collectIsFocusedAsState()
+    val hovered by interaction.collectIsHoveredAsState()
+    val colors = MaterialTheme.colorScheme
+    val motion = MaterialTheme.motionScheme
+    val highlight = when {
+        pressed || focused -> 0.10f
+        hovered -> 0.06f
+        else -> 0f
+    }
+    val background by animateColorAsState(
+        if (open) lerp(colors.secondaryContainer, colors.onSecondaryContainer, highlight) else colors.onSurface.copy(alpha = highlight),
+        motion.fastEffectsSpec(),
+        label = "queue row",
+    )
+    // Lift with scale and an opaque fill. An elevation animating out over a transparent row leaves a shadow inside it.
+    val scale by animateFloatAsState(if (dragging) 1.015f else 1f, motion.fastSpatialSpec(), label = "lift")
     Surface(
         modifier = modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .alpha(if (message.removing) REMOVING_ALPHA else 1f)
             .onFocusChanged { if (it.hasFocus) focus.gained(message.id) else focus.lost(message.id) },
         shape = MaterialTheme.shapes.large,
-        color = when {
-            dragging -> MaterialTheme.colorScheme.surfaceContainerHighest
-            open -> MaterialTheme.colorScheme.secondaryContainer
-            else -> Color.Transparent
+        color = if (dragging) colors.primaryContainer else background,
+        contentColor = when {
+            dragging -> colors.onPrimaryContainer
+            open -> colors.onSecondaryContainer
+            else -> colors.onSurface
         },
-        shadowElevation = elevation,
     ) {
         Column(Modifier.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())) {
             Row(verticalAlignment = Alignment.Top) {
@@ -323,10 +349,11 @@ private fun QueueRow(
                     Modifier
                         .weight(1f)
                         .heightIn(min = 56.dp)
-                        .clip(MaterialTheme.shapes.large)
                         .focusRequester(focus.row(message.id))
                         // A message being removed keeps focus while it leaves, but no longer opens.
-                        .clickable(onClickLabel = toggle) { if (!message.removing) onToggle() }
+                        .clickable(interactionSource = interaction, indication = null, onClickLabel = toggle) {
+                            if (!message.removing) onToggle()
+                        }
                         .onPreviewKeyEvent { event ->
                             val by = queueStep(event)?.takeIf { changeable } ?: return@onPreviewKeyEvent false
                             onStep(by)
@@ -341,7 +368,7 @@ private fun QueueRow(
                                 )
                             }
                         }
-                        .padding(start = 16.dp, end = if (changeable) 0.dp else 16.dp, top = 12.dp, bottom = 12.dp),
+                        .padding(start = 16.dp, end = if (changeable) 0.dp else 16.dp, top = 16.dp, bottom = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     QueuedMark(message.fromTask, Modifier.padding(top = 2.dp).size(20.dp))
@@ -369,38 +396,45 @@ private fun QueueRow(
                 if (changeable) {
                     // Moves have their own buttons and actions, so the handle is for touch and pointers alone.
                     Box(
-                        handle.size(48.dp).clearAndSetSemantics {},
+                        handle.size(48.dp, 56.dp).clearAndSetSemantics {},
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             painterResource(R.drawable.ic_drag_indicator),
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = if (dragging) colors.primary else colors.onSurfaceVariant,
                         )
                     }
                 }
             }
             if (open && changeable) {
-                Row(
-                    Modifier.fillMaxWidth().padding(start = 44.dp, end = 4.dp, bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                FlowRow(
+                    Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, bottom = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TextButton(onClick = onEdit) { Text(stringResource(R.string.queued_edit)) }
-                    TextButton(onClick = onRemove) { Text(stringResource(R.string.queued_remove)) }
-                    Spacer(Modifier.weight(1f))
-                    IconButton(
-                        onClick = { onStep(-1) },
-                        enabled = !first,
-                        modifier = Modifier.focusRequester(focus.up(message.id)).onFocusChanged { focus.onMoveButton(-1, it.isFocused) },
-                    ) {
-                        Icon(painterResource(R.drawable.ic_arrow_upward), up)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = onEdit) {
+                            Icon(painterResource(R.drawable.ic_edit), null, Modifier.size(18.dp))
+                            Text(stringResource(R.string.queued_edit), Modifier.padding(start = 8.dp))
+                        }
+                        TextButton(onClick = onRemove) { Text(stringResource(R.string.queued_remove), color = colors.error) }
                     }
-                    IconButton(
-                        onClick = { onStep(1) },
-                        enabled = !last,
-                        modifier = Modifier.focusRequester(focus.down(message.id)).onFocusChanged { focus.onMoveButton(1, it.isFocused) },
-                    ) {
-                        Icon(painterResource(R.drawable.ic_arrow_downward), down)
+                    Row {
+                        IconButton(
+                            onClick = { onStep(-1) },
+                            enabled = !first,
+                            modifier = Modifier.focusRequester(focus.up(message.id)).onFocusChanged { focus.onMoveButton(-1, it.isFocused) },
+                        ) {
+                            Icon(painterResource(R.drawable.ic_arrow_upward), up)
+                        }
+                        IconButton(
+                            onClick = { onStep(1) },
+                            enabled = !last,
+                            modifier = Modifier.focusRequester(focus.down(message.id)).onFocusChanged { focus.onMoveButton(1, it.isFocused) },
+                        ) {
+                            Icon(painterResource(R.drawable.ic_arrow_downward), down)
+                        }
                     }
                 }
             }

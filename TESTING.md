@@ -129,8 +129,8 @@ These need a Fleet with halo-org/fleet#84, which counts the agents each call cre
 
 These need a Fleet with halo-org/fleet#95.
 
-- [ ] While an agent works, queue three messages, then tap the middle line above the composer. → The queue opens as a sheet with that message whole, **Edit**, **Remove** and up and down arrows. Tap another message. → It opens in its place.
-- [ ] In the queue, drag a message by its handle (⠿) above another, slowly, then quickly past several. → A tick as it lifts, a light tick for each message it passes, and the others slide aside; dropped, it stays, and the lines above the composer and Fleet Web show the new order without jumping back.
+- [ ] While an agent works, queue three messages, then tap the middle line above the composer. → The queue opens as a sheet with that message whole, **Edit**, **Remove** and up and down arrows. Press another message, then release. → The whole row highlights, including the handle, and it opens in place of the first.
+- [ ] In the queue, drag a message by its handle (⠿) above another, slowly, then quickly past several. → A tick as it lifts, a light tick for each message it passes, and the others slide aside. The lifted row is solid with no dark frame, even on release. Dropped, it stays, and the lines above the composer and Fleet Web show the new order without jumping back.
 - [ ] Queue more messages than fit, and hold one near the queue's top and bottom edges. → The queue scrolls under it.
 - [ ] Tap **Edit**, change the text with the on-screen keyboard up, and save. → The dialog stays above the keyboard, the line shows the new text at once, and a message with images keeps them.
 - [ ] Remove a message. → It dims and then leaves.
