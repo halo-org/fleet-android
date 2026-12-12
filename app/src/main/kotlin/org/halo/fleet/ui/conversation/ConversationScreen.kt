@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -105,6 +106,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -239,6 +241,7 @@ internal fun ChatList(
     val history = foldsSettled(chat, motions.keys)
     listed[0] = history
     val pending = chat.pending
+    val growingReply by rememberUpdatedState(if (pending.isEmpty()) null else previewKeys.lastOrNull())
     val status = chat.status
     val rising = chat.rising
     // An item that arrived live rises the first time it shows, and only then.
@@ -295,7 +298,7 @@ internal fun ChatList(
         if (restore != null && restoreIndex != null) scroll.place(restoreIndex, restore.offset) else scroll.toLatest(smooth = false)
         positioned = true
         header?.requestIfNowhere()
-        scroll.keepFollowing()
+        scroll.keepFollowing { growingReply }
     }
     LaunchedEffect(scroll) {
         // Earlier history loads as its top comes into view.
@@ -387,11 +390,15 @@ internal fun ChatList(
                 }
                 items(previewKeys, key = { it }, contentType = { REPLY }) { key ->
                     chat.preview.find { it.key == key }?.let {
-                        ChatItemView(it, images, onOpenImage = {}, Modifier.itemMotion(this, move = false, fadeOut = false))
+                        val motion = Modifier.itemMotion(this, move = false, fadeOut = false)
+                        // Make room for new lines gradually so the steering messages below never jump down.
+                        val reply = if (key == growingReply) motion.fillMaxWidth().animateContentSize(ReplyGrowth) else motion
+                        ChatItemView(it, images, onOpenImage = {}, reply)
                     }
                 }
                 items(pending, key = { it.key }, contentType = { it.contentType }) { item ->
-                    itemContent(item, images, rises(item.key), Modifier) { viewing = it }
+                    val modifier = Modifier.offset { IntOffset(0, -scroll.growthStep()) }
+                    itemContent(item, images, rises(item.key), modifier) { viewing = it }
                 }
                 status.indicator?.let { indicator ->
                     item(key = INDICATOR, contentType = INDICATOR) { WorkingIndicator(indicator, Modifier.itemMotion(this, move = false, fadeOut = false)) }
@@ -959,6 +966,7 @@ private const val OLDER_AHEAD = 3
 private val STATUS_HEIGHT = 32.dp
 private val ACTIONS_HEIGHT = 48.dp
 private val MESSAGE_GAP = 24.sp
+private val ReplyGrowth = tween<IntSize>(GLIDE_MILLIS.toInt(), easing = { glideProgress(it, duration = 1f) })
 private val STATUS_MARK = 28.dp
 private val TASK_RULE = 2.dp
 private val TASK_INDENT = 14.dp

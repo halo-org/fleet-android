@@ -303,7 +303,7 @@ Each item is a behavior of Fleet Web (`fleet-web/`) that the Android app must ha
 
 ### Pending messages
 
-- [x] Steering messages that are not consumed yet appear at once at the end of the chat as the user's messages, with images, keyed by message ID so they stay in place (live ones rise in) (tested, screenshot)
+- [x] Steering messages that are not consumed yet appear at once at the end of the chat as the user's messages, with images, keyed by message ID so they stay in place (live ones rise in) (tested, screenshot) — Android: as a run of streamed text gains lines, steering messages below it glide down in a short chat and stay still as the view follows the end (tested; device: see TESTING.md)
 - [x] In Trace, pending steering messages show as “Pending” lines with up to 400 characters of text (tested, screenshot)
 - [x] As of halo-org/fleet-web#62, a pending steering message from a background task waits in chat as its note, and in Trace with a dot in place of the clock, read as “Pending from a background task” (tested)
 

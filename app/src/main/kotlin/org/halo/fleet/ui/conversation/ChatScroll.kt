@@ -2,6 +2,7 @@ package org.halo.fleet.ui.conversation
 
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.lazy.LazyListItemInfo
 import androidx.compose.foundation.lazy.LazyListLayoutInfo
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Stable
@@ -135,9 +136,33 @@ class ChatScroll(
         }
     }
 
-    /** Follows new content until cancelled. Call once the view is placed. */
-    suspend fun keepFollowing() {
+    // The animated item in the last layout that following has caught up with.
+    private var lastAnimated: LazyListItemInfo? = null
+
+    /**
+     * How much of this layout's growth following will scroll by. Place the
+     * messages below the item that much higher until [keepFollowing] runs,
+     * so they don't dip for a frame. Stop at the same point as any follow.
+     */
+    internal fun growthStep(): Int {
+        val before = lastAnimated ?: return 0
+        if (!following || holding > 0 || list.isScrollInProgress && glide == null) return 0
+        val item = list.layoutInfo.visibleItemsInfo.find { it.key == before.key } ?: return 0
+        val growth = item.size - before.size
+        if (growth <= 0) return 0
+        val step = followStep(distanceFromEnd(), if (seekingEnd) null else responseTop(), viewportHeight())
+        return minOf(growth, step.by.toInt())
+    }
+
+    /**
+     * Follows new content until cancelled. Call once the view is placed.
+     * [animatedItem] names an item already gliding to its new height. Follow
+     * its growth in step rather than starting a second glide behind it.
+     */
+    suspend fun keepFollowing(animatedItem: () -> String? = { null }) {
         snapshotFlow { list.layoutInfo }.collect { info ->
+            val growth = growthStep()
+            lastAnimated = animatedItem()?.let { key -> info.visibleItemsInfo.find { it.key == key } }
             val resized = info.visibleHeight != viewport
             viewport = info.visibleHeight
             val remaining = distanceFromEnd()
@@ -150,6 +175,11 @@ class ChatScroll(
             // even while new text glides in.
             val takeOver = resized && following && glide != null && holding == 0
             if (takeOver) stopGlide()
+            if (growth > 0 && !resized) {
+                // Don't cancel a glide already bringing a message into view.
+                list.dispatchRawDelta(growth.toFloat())
+                return@collect
+            }
             if (!following || glide != null || holding > 0 || list.isScrollInProgress && !takeOver) return@collect
             if (resized) {
                 if (remaining >= 1f) list.scrollBy(remaining)

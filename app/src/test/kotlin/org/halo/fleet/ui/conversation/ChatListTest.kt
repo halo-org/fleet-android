@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -72,11 +74,15 @@ class ChatListTest {
     /** How many times each item has composed. */
     private val counts = mutableMapOf<String, Int>()
 
+    // Include placements before following reacts to the layout, which waiting for idle alone would miss.
+    private val steeringTops = mutableListOf<Float>()
+
     // Made once, outside composition, so that it is the same lambda however often the chat recomposes.
     private val countingItem: @Composable LazyItemScope.(ChatItem, BlobImages, Boolean, Modifier, (OpenedImages) -> Unit) -> Unit =
         { item, images, _, modifier, onOpenImage ->
             counts.merge(item.key, 1, Int::plus)
-            ChatItemView(item, images, onOpenImage, modifier)
+            val tracked = if (item.key == steer.key) modifier.onPlaced { steeringTops += it.positionInRoot().y } else modifier
+            ChatItemView(item, images, onOpenImage, tracked)
         }
 
     private fun show(chat: ChatState, positions: MutableList<ReadingPosition>? = null) {
@@ -539,6 +545,73 @@ class ChatListTest {
         assertTrue(moves.sum() > 0f)
         assertTrue("$moves", moves.max() < moves.sum() / 2)
         compose.onNode(hasScrollAction()).assert(hasScrollToEnd())
+    }
+
+    private val steer = ChatItem.UserMessage("message:1", "Keep it short", emptyList())
+
+    private fun steerWhileStreaming(history: IntRange, settle: Boolean = true): ChatState {
+        animate()
+        val chat = ChatState(load = LoadState.Ready, history = messages(history))
+        chat.preview = listOf(streaming(ChatItem.PREVIEW, "A first line"))
+        show(chat)
+        compose.mainClock.autoAdvance = settle
+        chat.showLatest()
+        chat.pending = listOf(steer)
+        if (settle) {
+            compose.waitForIdle()
+            val top = steeringTops.last()
+            steeringTops.clear()
+            steeringTops += top
+        }
+        compose.mainClock.autoAdvance = false
+        return chat
+    }
+
+    private fun frames(count: Int) {
+        repeat(count) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+        }
+    }
+
+    @Test
+    fun `a steering message stays steady as the view follows the reply above it`() {
+        val chat = steerWhileStreaming(1..12)
+        val above = { compose.onNodeWithText("Message 12").getUnclippedBoundsInRoot().top }
+        val start = above()
+
+        chat.preview = listOf(streaming(ChatItem.PREVIEW, "A first line  \nand a second"))
+        frames(6)
+        // Another chunk arrives before the first has finished moving.
+        chat.preview = listOf(streaming(ChatItem.PREVIEW, "A first line  \nand a second\n\nAnother paragraph."))
+        frames(30)
+
+        assertTrue(above() < start)
+        assertEquals("$steeringTops", 1, steeringTops.distinct().size)
+        compose.onNode(hasScrollAction()).assert(hasScrollToEnd())
+    }
+
+    @Test
+    fun `a steering message gliding into view never turns back as the reply grows`() {
+        val chat = steerWhileStreaming(1..12, settle = false)
+        frames(6)
+        chat.preview = listOf(streaming(ChatItem.PREVIEW, "A first line  \nand a second\n\nAnother paragraph."))
+        frames(24)
+
+        assertTrue(steeringTops.first() > steeringTops.last())
+        assertTrue("$steeringTops", steeringTops.zipWithNext().all { (before, after) -> after <= before })
+        compose.onNode(hasScrollAction()).assert(hasScrollToEnd())
+    }
+
+    @Test
+    fun `in a short chat a steering message moves down smoothly as the reply grows`() {
+        val chat = steerWhileStreaming(1..1)
+        chat.preview = listOf(streaming(ChatItem.PREVIEW, "A first line  \nand a second"))
+        frames(30)
+
+        val moves = steeringTops.zipWithNext { before, after -> after - before }
+        assertTrue(moves.sum() > 0f)
+        assertTrue("$moves", moves.min() >= 0f && moves.max() < moves.sum() / 2)
     }
 
     @Test
