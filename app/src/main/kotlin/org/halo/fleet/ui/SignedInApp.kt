@@ -661,13 +661,12 @@ internal fun NavBackStack<Destination>.openCreated(agent: String, twoPane: Boole
 }
 
 /**
- * Moves on from agent [id], settled or snoozed while it shows: to the next
- * ready agent that is not pinned, then to a ready pin once none is left, or
- * with neither, to the list, beside which a wide window shows a new agent.
+ * Moves on from Ready agent [id] to the next unpinned Ready agent, or to
+ * the list, beside which a wide window shows a new agent.
  */
 internal fun NavBackStack<Destination>.leftInbox(id: String, agents: Agents, listShowing: Boolean) {
     if ((lastOrNull() as? Destination.Agent)?.id != id) return
-    val next = (agents.section(Inbox.PENDING) + agents.pinned()).firstOrNull { it.inbox == Inbox.PENDING && it.id != id }
+    val next = agents.section(Inbox.PENDING).firstOrNull { it.id != id }
     when {
         next != null -> show(Destination.Agent(next.id))
         listShowing -> while (size > 1) removeAt(lastIndex)

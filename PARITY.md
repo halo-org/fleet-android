@@ -632,7 +632,7 @@ These items follow Fleet Web's Subagents page, at `#agent/<id>/subagents`, as ha
 - [x] Separators appear only between groups that are shown (screenshot) — Android: gaps between rounded groups, and empty groups left out. **Delete agent…** is a group of its own in the error color
 - [x] Inbox changes send `PUT /agents/{id}/inbox` with `{state}`, plus `until` in Unix milliseconds when snoozing, and `If-Match` the summary's `version` (tested, and against the sandbox)
 - [x] A 412 inbox conflict shows “This agent changed. Review its state and try again.”. Other errors show their message, in the snooze dialog when it is open (tested, and against the sandbox) — Android: a snackbar otherwise
-- [x] Settling or snoozing the open agent opens the next Ready agent that is not pinned, then a ready pin once none is left, or else the new-agent page, as of fleet-web e3ab84f — Android: with no Ready agent a phone returns to the list while a two-pane layout shows the new-agent page (tested)
+- [x] Settling or snoozing an open Ready agent, even a pinned one, opens the next unpinned Ready agent or the new-agent page if none remain. Changing a Snoozed or Settled agent's status leaves it open, as of fleet-web 1dc8d54 — Android: with no unpinned Ready agent left, a phone returns to the list and a two-pane layout shows the new-agent page beside it (tested)
 - [x] Settling unpins the agent (server behavior). The list reflects it (against the sandbox)
 - [x] Pinning sends `PUT /agents/{id}/pinned` with `{pinned: true|false}` and `If-Match` the newest `metadata_version` (tested, and against the sandbox)
 - [x] A 412 pin conflict shows “This agent changed.” with **Retry** (tested) — Android: a snackbar whose Retry uses the summary as it is by then

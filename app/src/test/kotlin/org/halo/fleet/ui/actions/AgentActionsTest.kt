@@ -85,6 +85,27 @@ class AgentActionsTest {
     }
 
     @Test
+    fun `changing a snoozed or settled agent stays put, but snoozing a ready pin moves on`() = runTest {
+        val actions = actions()
+        val left = mutableListOf<LeftInbox>()
+        backgroundScope.launch { actions.left.collect { left += it } }
+        val snoozed = ready.copy(inbox = Inbox.SNOOZED)
+        val settled = ready.copy(inbox = Inbox.SETTLED)
+
+        actions.setInbox(snoozed, Inbox.SNOOZED, until = 5_000)
+        runCurrent()
+        actions.setInbox(snoozed, Inbox.SETTLED)
+        runCurrent()
+        actions.setInbox(settled, Inbox.SNOOZED, until = 5_000)
+        runCurrent()
+        assertTrue(left.isEmpty())
+
+        actions.setInbox(ready.copy(pinned = 1L), Inbox.SNOOZED, until = 5_000)
+        runCurrent()
+        assertEquals(listOf(LeftInbox("7")), left)
+    }
+
+    @Test
     fun `snoozing sends when to wake, and only one inbox or pin write runs at a time`() = runTest {
         val answer = CompletableDeferred<ApiResponse>()
         answers += { answer.await() }

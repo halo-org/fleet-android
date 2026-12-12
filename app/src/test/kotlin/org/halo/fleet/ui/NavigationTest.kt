@@ -122,7 +122,7 @@ class NavigationTest {
     }
 
     @Test
-    fun `settling the open agent opens the next ready one, then a pin, or else the list`() {
+    fun `settling the open agent opens the next unpinned ready one or returns to the list`() {
         val agents = Agents(
             listOf(
                 RootSummary(id = "1", inbox = Inbox.PENDING, position = "pending:1:1"),
@@ -144,16 +144,11 @@ class NavigationTest {
             ),
             emptySet(),
         )
-        val pinLast = stack(Destination.Agent("2"))
-        pinLast.leftInbox("2", pins, listShowing = false)
-        assertEquals(Destination.Agent("4"), pinLast.last())
-
-        val none = Agents(listOf(RootSummary(id = "2", inbox = Inbox.SETTLED)), emptySet())
         val phone = stack(Destination.Agent("2"))
-        phone.leftInbox("2", none, listShowing = false)
+        phone.leftInbox("2", pins, listShowing = false)
         assertEquals(listOf(Destination.AgentList), phone.toList())
         val tablet = stack(Destination.Agent("1"), Destination.Agent("2"))
-        tablet.leftInbox("2", none, listShowing = true)
+        tablet.leftInbox("2", pins, listShowing = true)
         assertEquals(listOf(Destination.AgentList), tablet.toList())
 
         // An agent no longer on screen moves nothing.

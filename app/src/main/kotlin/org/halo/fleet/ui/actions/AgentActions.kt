@@ -91,7 +91,7 @@ class AgentActions(
     private val mutableLeft = MutableSharedFlow<LeftInbox>(extraBufferCapacity = 8)
     private val mutableReads = MutableSharedFlow<AgentRead>(extraBufferCapacity = 8)
 
-    /** Agents settled or snoozed here, so that the screen showing one can move on. */
+    /** Ready agents settled or snoozed here, so that the screen showing one can move on. */
     val left: SharedFlow<LeftInbox> = mutableLeft.asSharedFlow()
 
     /** Agents read after a rename, for their open conversation to merge by revision. */
@@ -105,8 +105,8 @@ class AgentActions(
 
     /**
      * Moves the agent to inbox [state], waking it at [until] when snoozing,
-     * if its summary's version is still current. Settling or snoozing it
-     * reports [left].
+     * if its summary's version is still current. Settling or snoozing a
+     * Ready agent reports [left].
      */
     fun setInbox(summary: RootSummary, state: String, until: Long? = null) {
         if (writing) return
@@ -125,7 +125,9 @@ class AgentActions(
             try {
                 write(operation)
                 if (dialog is ActionDialog.Snooze) dialog = null
-                if (state == Inbox.SETTLED || state == Inbox.SNOOZED) mutableLeft.emit(LeftInbox(summary.id))
+                if (summary.inbox == Inbox.PENDING && (state == Inbox.SETTLED || state == Inbox.SNOOZED)) {
+                    mutableLeft.emit(LeftInbox(summary.id))
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
