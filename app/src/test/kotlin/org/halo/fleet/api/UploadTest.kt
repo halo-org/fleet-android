@@ -1,6 +1,7 @@
 package org.halo.fleet.api
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
@@ -79,6 +80,17 @@ class UploadTest {
 
     @After
     fun close() = server.close()
+
+    @Test
+    fun `Markdown references fetch only the authenticated blob path`() = runBlocking {
+        val id = requireNotNull(blobReference("fleet://blob/123"))
+        val request = async(Dispatchers.IO) { api.blob(session, id) }
+        val exchange = server.take()
+        exchange.respond(200, "bytes", "application/octet-stream")
+        assertEquals("/blobs/123", exchange.path)
+        assertEquals("Bearer ${session.token}", exchange.headers["authorization"])
+        assertEquals("bytes", request.await().decodeToString())
+    }
 
     @Test
     fun `resumes from the committed offset after a lost chunk acknowledgement`() = runBlocking {

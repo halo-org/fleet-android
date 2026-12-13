@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.testTag
@@ -20,6 +21,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollToNode
@@ -100,6 +102,25 @@ class ChatListTest {
             }
         }
         compose.waitForIdle()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `a blob link loads on tap and never opens an external URI`() {
+        val fetched = mutableListOf<String>()
+        val files = BlobImages(fetch = { fetched += it; "Hello".encodeToByteArray() }, decoding = Dispatchers.Unconfined)
+        val source = "[Report](fleet://blob/123)"
+        val item = ChatItem.AgentReply("event:1", parseMarkdown(source), source)
+        val chat = ChatState(load = LoadState.Ready, history = listOf(item))
+        compose.setContent {
+            FleetTheme(lightColorScheme()) { ChatList(chat, files, onLoadOlder = {}, onLeave = {}) }
+        }
+        compose.onNodeWithText("Report").assertIsDisplayed()
+        assertTrue(fetched.isEmpty())
+        compose.onNodeWithText("Report").performTouchInput { click(Offset(12f, centerY)) }
+        compose.waitForIdle()
+        assertEquals(listOf("123"), fetched)
+        compose.onNodeWithText("Save file").assertIsDisplayed()
     }
 
     @Test

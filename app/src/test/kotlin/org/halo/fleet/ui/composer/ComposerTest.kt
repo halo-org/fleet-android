@@ -18,6 +18,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.halo.fleet.api.ApiError
+import org.halo.fleet.api.ImageFile
 import org.halo.fleet.api.ApiResponse
 import org.halo.fleet.api.WriteOperation
 import org.halo.fleet.ui.newagent.NewAgentInput
@@ -43,6 +44,7 @@ class ComposerTest {
     private val writes = mutableListOf<WriteOperation>()
     private val answers = ArrayDeque<suspend () -> ApiResponse>()
     private val deleted = mutableSetOf<String>()
+    private val discarded = mutableListOf<String>()
     private val removals = MutableSharedFlow<List<String>>(extraBufferCapacity = 8)
     private val events = mutableListOf<ComposerEvent>()
 
@@ -54,8 +56,8 @@ class ComposerTest {
                 writes += operation
                 (answers.removeFirstOrNull() ?: { ApiResponse(null, null) })()
             },
-            upload = { _, _ -> error("No uploads here") },
-            discardUpload = {},
+            upload = { _, _ -> "42" },
+            discardUpload = { discarded += it },
             isDeleted = { it in deleted },
             removals = removals,
         )
@@ -188,6 +190,33 @@ class ComposerTest {
         runCurrent()
         assertEquals(writes[0], writes[1])
         assertNull(saved().unconfirmed)
+    }
+
+    @Test
+    fun `a removed image is retained while a send is uncertain`() = runTest {
+        val composer = composer()
+        val file = ImageFile("chart.png", "image/png", 10) { error("not opened") }
+        composer.attachments.add("7", listOf(file))
+        runCurrent()
+        failWith(IOException("reset"))
+        composer.send("7")
+        runCurrent()
+        composer.attachments.remove("7", composer.attachments.of("7").single())
+        runCurrent()
+        assertTrue(discarded.isEmpty())
+    }
+
+    @Test
+    fun `an expired image asks for reattachment instead of a retry`() = runTest {
+        val composer = composer()
+        composer.attachments.restore("7", listOf(ImageRef("42", "chart.png", 10)))
+        failWith(ApiError(404, "not_found", "Blob or upload not found"))
+        composer.send("7")
+        runCurrent()
+        val message = composer.messages.current!!
+        assertTrue(message.text.contains("attach it again"))
+        assertNull(message.action)
+        assertNull(composer.unconfirmed)
     }
 
     @Test

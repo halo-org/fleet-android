@@ -1,5 +1,6 @@
 package org.halo.fleet.ui.conversation
 
+import androidx.compose.ui.text.AnnotatedString
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -153,13 +154,21 @@ class ChatRendererTest {
     }
 
     @Test
+    fun `a reply containing only a remote Markdown image shows its alt text`() {
+        val source = "![Build chart](https://example.com/chart.png)"
+        val item = chatItems(reply("1", text(source))).single() as ChatItem.AgentReply
+        assertEquals(listOf(MarkdownBlock.Paragraph(AnnotatedString("Build chart"))), item.blocks)
+        assertEquals(source, item.copyText)
+    }
+
+    @Test
     fun `tool results show only their images`() {
         fun result(vararg content: JsonObject) = payload("4") {
             put("type", "tool_result")
             put("call_id", "c1")
             putJsonObject("output") { putJsonArray("content") { content.forEach { add(it) } } }
         }
-        assertEquals(listOf(ChatItem.ToolImages("event:4", listOf("7"))), chatItems(result(text("ok"), image("7"))))
+        assertEquals(listOf(ChatItem.ToolImages("event:4", listOf("7"))), chatItems(result(text("ok"), image("7"), image("7"))))
         assertEquals(emptyList<ChatItem>(), chatItems(result(text("ok"))))
     }
 

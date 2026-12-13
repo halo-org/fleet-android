@@ -49,8 +49,16 @@ class UploadProblem(message: String) : Exception(message)
 /** One resumable upload. Keep it to retry: its [id] names the same upload on Fleet. */
 class ImageUpload(val file: ImageFile, val id: String = newId())
 
-/** Whether [id] can name a blob: 1 to 39 digits, as Fleet Web requires. */
-fun isBlobId(id: String?): Boolean = id != null && id.length in 1..39 && id.all { it in '0'..'9' }
+/** A canonical unsigned 128-bit decimal ID, without signs or padding. */
+fun isBlobId(id: String?): Boolean = id != null && id.length in 1..MAX_BLOB_ID.length &&
+    (id.length == 1 || id.first() != '0') && id.all { it in '0'..'9' } &&
+    (id.length < MAX_BLOB_ID.length || id <= MAX_BLOB_ID)
+
+private const val MAX_BLOB_ID = "340282366920938463463374607431768211455"
+
+/** Only explicit Fleet references identify a blob in Markdown. */
+internal fun blobReference(uri: String): String? =
+    if (uri.startsWith("fleet://blob/")) uri.removePrefix("fleet://blob/").takeIf(::isBlobId) else null
 
 /**
  * Uploads [upload] and returns the blob ID of the published image. It makes

@@ -1,6 +1,7 @@
 package org.halo.fleet.ui.conversation
 
 import androidx.compose.runtime.Immutable
+import org.halo.fleet.api.isBlobId
 import org.halo.fleet.sync.ContentBlock
 import org.halo.fleet.sync.ConversationState
 import org.halo.fleet.sync.Event
@@ -341,11 +342,9 @@ private fun inputMessage(key: String, content: List<ContentBlock>, origin: Messa
     return if (origin.call != null) ChatItem.TaskMessage(key, text, imageIds(content)) else ChatItem.UserMessage(key, text, imageIds(content))
 }
 
-/** Blob IDs of the images in [content]. Anything but 1 to 39 digits is skipped, as Fleet Web does. */
+/** Valid attachments in display order, with one preview per blob. */
 fun imageIds(content: List<ContentBlock>): List<String> =
-    content.filterIsInstance<ContentBlock.Image>().map { it.blobId }.filter { it.length in 1..39 && it.all(Char::isAsciiDigit) }
-
-private fun Char.isAsciiDigit(): Boolean = this in '0'..'9'
+    content.filterIsInstance<ContentBlock.Image>().map { it.blobId }.filter(::isBlobId).distinct()
 
 /** Whether a loaded event after the preview's input ends it, as [org.halo.fleet.sync.Conversation] decides. */
 private fun Preview.isCommittedBy(events: List<Event>): Boolean {

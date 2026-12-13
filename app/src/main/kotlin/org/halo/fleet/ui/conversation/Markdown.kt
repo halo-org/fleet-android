@@ -39,12 +39,14 @@ import org.commonmark.node.SoftLineBreak
 import org.commonmark.node.StrongEmphasis
 import org.commonmark.node.Text
 import org.commonmark.node.ThematicBreak
+import org.commonmark.parser.IncludeSourceSpans
 import org.commonmark.parser.Parser
+import org.halo.fleet.api.blobReference
 
 /**
  * Markdown as blocks the chat draws natively. Model output is untrusted: raw
- * HTML stays literal text, images are dropped as Fleet Web's sanitizer drops
- * them, and only `http`, `https` and `mailto` links become links.
+ * HTML stays literal text. Only Fleet blobs can show images. Only web
+ * pages and email addresses can open outside Fleet.
  */
 @Immutable
 sealed interface MarkdownBlock {
@@ -80,6 +82,8 @@ sealed interface MarkdownBlock {
 object MarkdownTags {
     const val CODE = "code"
     const val URL = "url"
+    const val BLOB = "blob"
+    const val IMAGE = "image"
 }
 
 /**
@@ -93,10 +97,13 @@ object MarkdownTags {
  * Markdown, and a checkbox or an image keeps its marks. Headings rank two
  * below their place, under the heading of the section they are shown in.
  */
-fun parseMarkdown(text: String, literal: Boolean = false): List<MarkdownBlock> =
-    Reader(literal).blocks(parser.parse(if (literal) literalSource(text) else text))
+fun parseMarkdown(text: String, literal: Boolean = false): List<MarkdownBlock> {
+    val source = if (literal) literalSource(text) else text
+    return Reader(literal, source).blocks(parser.parse(source))
+}
 
 private val parser: Parser = Parser.builder()
+    .includeSourceSpans(IncludeSourceSpans.BLOCKS_AND_INLINES)
     .extensions(
         listOf(
             TablesExtension.create(),
@@ -107,7 +114,7 @@ private val parser: Parser = Parser.builder()
     )
     .build()
 
-private class Reader(private val literal: Boolean) {
+private class Reader(private val literal: Boolean, private val source: String) {
     fun blocks(parent: Node): List<MarkdownBlock> = parent.children().mapNotNull(::block)
 
     private fun block(node: Node): MarkdownBlock? = when (node) {
@@ -163,7 +170,13 @@ private class Reader(private val literal: Boolean) {
 
     private fun inline(parent: Node): AnnotatedString = AnnotatedString.Builder().apply { appendInline(parent) }.toAnnotatedString()
 
-    private fun AnnotatedString.Builder.appendInline(parent: Node) {
+    private fun AnnotatedString.Builder.appendInline(parent: Node, onBlockedImage: ((Int, Int) -> Unit)? = null) {
+        fun styled(style: SpanStyle, node: Node) {
+            pushStyle(style)
+            appendInline(node, onBlockedImage)
+            pop()
+        }
+
         for (node in parent.children()) {
             when (node) {
                 is Text -> append(node.literal)
@@ -177,32 +190,66 @@ private class Reader(private val literal: Boolean) {
                 is Emphasis -> styled(SpanStyle(fontStyle = FontStyle.Italic), node)
                 is StrongEmphasis -> styled(SpanStyle(fontWeight = FontWeight.Bold), node)
                 is Strikethrough -> styled(SpanStyle(textDecoration = TextDecoration.LineThrough), node)
-                is Link -> if (isOpenable(node.destination)) {
-                    pushStringAnnotation(MarkdownTags.URL, node.destination)
-                    appendInline(node)
-                    pop()
-                } else {
-                    appendInline(node)
-                }
-                // Fleet Web's sanitizer removes images, so model output cannot load anything by itself.
-                // A prompt shows them as written.
+                is Link -> appendLink(node)
                 is Image -> if (literal) {
                     append("![")
                     appendInline(node)
                     append("](${node.destination})")
+                } else {
+                    val id = blobReference(node.destination)
+                    val alt = altText(node)
+                    if (id == null || node.parent is Link) {
+                        val start = length
+                        append(alt)
+                        if (id == null && length > start) onBlockedImage?.invoke(start, length)
+                    } else {
+                        pushStringAnnotation(MarkdownTags.IMAGE, id)
+                        append(alt.ifBlank { "\uFFFC" })
+                        pop()
+                    }
                 }
                 is HtmlInline -> append(node.literal)
                 is SoftLineBreak -> append(' ')
                 is HardLineBreak -> append('\n')
-                else -> appendInline(node)
+                else -> appendInline(node, onBlockedImage)
             }
         }
     }
 
-    private fun AnnotatedString.Builder.styled(style: SpanStyle, node: Node) {
-        pushStyle(style)
-        appendInline(node)
-        pop()
+    private fun AnnotatedString.Builder.appendLink(node: Link) {
+        // The autolink extension also makes Link nodes for bare Fleet URIs.
+        val explicit = node.sourceSpans.firstOrNull()?.let { source.getOrNull(it.inputIndex) == '[' } == true
+        val id = if (!literal && explicit) blobReference(node.destination) else null
+        val tag = when {
+            id != null -> MarkdownTags.BLOB
+            isOpenable(node.destination) -> MarkdownTags.URL
+            else -> return appendInline(node)
+        }
+        // Link the surrounding label, never a blocked image's fallback text.
+        var start = length
+        fun linkTo(end: Int) {
+            if (start < end) addStringAnnotation(tag, id ?: node.destination, start, end)
+        }
+        appendInline(node) { before, after ->
+            linkTo(before)
+            start = after
+        }
+        linkTo(length)
+    }
+
+    private fun altText(image: Image): String = buildString {
+        val pending = ArrayDeque<Node>()
+        pending.add(image)
+        while (pending.isNotEmpty()) {
+            when (val node = pending.removeLast()) {
+                is Text -> append(node.literal)
+                is Code -> append(node.literal)
+                is HtmlInline -> append(node.literal)
+                is SoftLineBreak -> append(' ')
+                is HardLineBreak -> append('\n')
+                else -> pending.addAll(node.children().asReversed())
+            }
+        }
     }
 }
 

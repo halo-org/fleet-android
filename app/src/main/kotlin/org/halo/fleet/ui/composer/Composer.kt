@@ -86,7 +86,10 @@ class Composer(
 ) {
     val messages = ShortMessages()
 
-    val attachments = Attachments(scope, upload, discardUpload, notify = { messages.show(it) }, changed = ::save)
+    val attachments = Attachments(
+        scope, upload, discardUpload, notify = { messages.show(it) }, changed = ::save,
+        retained = { id -> unconfirmed?.fingerprint?.images?.any { it.blobId == id } == true },
+    )
 
     /** A send is running. Only one runs at a time. */
     var sending by mutableStateOf(false)
@@ -319,7 +322,11 @@ class Composer(
             }
             // A deleted agent takes its draft with it.
             if (isDeleted(pending.agentId)) return
-            messages.show("${failureMessage(e)} Your draft is kept.", ShortMessage.Action(RETRY, retry), agent = pending.agentId)
+            if (fingerprint.images.isNotEmpty() && e is ApiError && e.status == 404 && e.code == "not_found") {
+                messages.show("An image expired or was deleted. Remove it and attach it again.", agent = pending.agentId)
+            } else {
+                messages.show("${failureMessage(e)} Your draft is kept.", ShortMessage.Action(RETRY, retry), agent = pending.agentId)
+            }
         } finally {
             sending = false
         }

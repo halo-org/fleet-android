@@ -332,7 +332,12 @@ internal fun ChatList(
     BoxWithConstraints(modifier.fillMaxSize().then(insets.modifier)) {
         val side = readingMargin(maxWidth)
         val selectText = remember { { blocks: List<MarkdownBlock> -> selecting = blocks } }
-        CompositionLocalProvider(LocalBringIntoViewSpec provides focusScrolling, LocalSelectText provides selectText) {
+        val references = remember(images) { MarkdownImages(images) { viewing = it } }
+        CompositionLocalProvider(
+            LocalBringIntoViewSpec provides focusScrolling,
+            LocalSelectText provides selectText,
+            LocalMarkdownImages provides references,
+        ) {
             LazyColumn(
                 state = list,
                 modifier = Modifier
