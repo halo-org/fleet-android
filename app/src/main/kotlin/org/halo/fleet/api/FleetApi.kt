@@ -163,7 +163,10 @@ class FleetApi(
      * @throws ApiError when Fleet answers with an error status.
      * @throws IOException when there is no answer or the blob is too large.
      */
-    suspend fun blob(session: Session, id: String): ByteArray = download(session, "/blobs/$id").bytes
+    suspend fun blob(session: Session, id: String): ByteArray {
+        require(isBlobId(id))
+        return download(session, "/blobs/$id").bytes
+    }
 
     /**
      * Reads the bytes at [path], such as a skill's file, with the `ETag`

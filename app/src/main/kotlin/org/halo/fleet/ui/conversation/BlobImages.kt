@@ -73,6 +73,9 @@ class BlobImages(
         return ShownImage.Still(bitmap.asImageBitmap())
     }
 
+    /** Original bytes for a linked file the viewer could not decode as an image. */
+    internal fun cachedFile(id: String): ByteArray? = files[id]
+
     private suspend fun bytes(id: String): ByteArray = files[id] ?: fetch(id).also { files.put(id, it) }
 
     private fun scale(decoder: ImageDecoder, info: ImageDecoder.ImageInfo, width: Int, height: Int, fit: Fit) {

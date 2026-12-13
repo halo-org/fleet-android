@@ -1,6 +1,8 @@
 package org.halo.fleet.ui.conversation
 
 import android.view.WindowInsetsController
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.Image
@@ -11,10 +13,12 @@ import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -49,6 +53,7 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -56,7 +61,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.window.DialogWindowProvider
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.halo.fleet.R
@@ -132,8 +140,38 @@ private fun ViewerPage(id: String, images: BlobImages, resting: Boolean) {
         when (val image = loadedImage(id, images, width, height, Fit.Within)) {
             is Loaded.Image -> ZoomableImage(rememberShownPainter(image.image), stringResource(R.string.attached_image), zoom)
             Loaded.Waiting -> LoadingIndicator(color = Color.White)
-            Loaded.Failed -> Text(stringResource(R.string.image_unavailable), color = Color.White)
+            Loaded.Failed -> {
+                val file = remember(images, id) { images.cachedFile(id) }
+                if (file == null) Text(stringResource(R.string.image_unavailable), color = Color.White)
+                else SaveBlob(id, file)
+            }
         }
+    }
+}
+
+/** A link can name a non-image. Save only to a destination the reader chooses. */
+@Composable
+private fun SaveBlob(id: String, bytes: ByteArray) {
+    val resolver = LocalContext.current.contentResolver
+    val scope = rememberCoroutineScope()
+    var failed by remember { mutableStateOf(false) }
+    val save = rememberLauncherForActivityResult(CreateDocument("application/octet-stream")) { destination ->
+        if (destination != null) scope.launch {
+            failed = try {
+                withContext(Dispatchers.IO) {
+                    checkNotNull(resolver.openOutputStream(destination)).use { it.write(bytes) }
+                }
+                false
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                true
+            }
+        }
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        if (failed) Text(stringResource(R.string.blob_save_failed), color = Color.White)
+        Button(onClick = { save.launch("blob-$id") }) { Text(stringResource(R.string.blob_save)) }
     }
 }
 

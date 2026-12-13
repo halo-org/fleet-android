@@ -78,6 +78,7 @@ class Attachments(
     private val discard: suspend (uploadId: String) -> Unit,
     private val notify: (String) -> Unit,
     private val changed: () -> Unit,
+    private val retained: (blobId: String) -> Boolean = { false },
 ) {
     private val drafts = HashMap<String, SnapshotStateList<Attachment>>()
     private val running = Semaphore(PARALLEL_UPLOADS)
@@ -188,6 +189,7 @@ class Attachments(
 
     internal fun release(attachment: Attachment) {
         attachment.job?.cancel()
+        if (attachment.blobId?.let(retained) == true) return
         val upload = attachment.upload ?: return
         scope.launch {
             try {

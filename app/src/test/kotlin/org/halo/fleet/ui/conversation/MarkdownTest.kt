@@ -98,6 +98,42 @@ class MarkdownTest {
     }
 
     @Test
+    fun `only Markdown images and links with canonical Fleet references name blobs`() {
+        val text = paragraph("![chart](fleet://blob/12) [view](fleet://blob/34) fleet://blob/56")
+        assertEquals("chart view fleet://blob/56", text.text)
+        assertEquals("12", text.getStringAnnotations(MarkdownTags.IMAGE, 0, text.length).single().item)
+        assertEquals("34", text.getStringAnnotations(MarkdownTags.BLOB, 0, text.length).single().item)
+        assertTrue(text.urls().isEmpty())
+        val image = paragraph("![](fleet://blob/340282366920938463463374607431768211455)")
+        assertEquals(1, image.getStringAnnotations(MarkdownTags.IMAGE, 0, image.length).size)
+    }
+
+    @Test
+    fun `invalid references cannot trigger image downloads or leave Fleet`() {
+        for (id in listOf("", "01", "+1", "1/", "1?x", "1#x", "340282366920938463463374607431768211456")) {
+            val uri = "fleet://blob/$id"
+            assertEquals(AnnotatedString("chart view"), paragraph("![chart]($uri) [view]($uri)"))
+        }
+        assertEquals(AnnotatedString("one two"), paragraph("![one](data:image/png;base64,AA) ![two](12)"))
+        assertEquals(AnnotatedString("<img src='fleet://blob/1'>"), paragraph("<img src='fleet://blob/1'>"))
+    }
+
+    @Test
+    fun `blocked images keep only plain alt text even with nested links and images`() {
+        val alt = "**Map** `of` [town](https://example.com) [key](fleet://blob/1) ![pin](fleet://blob/2)"
+        assertEquals(AnnotatedString("Map of town key pin"), paragraph("![$alt](https://example.com/map.png)"))
+    }
+
+    @Test
+    fun `a surrounding link does not make blocked image text clickable`() {
+        val image = "![chart](https://example.com/chart.png)"
+        assertEquals(AnnotatedString("chart"), paragraph("[$image](fleet://blob/1)"))
+        val linked = paragraph("[See $image here](https://example.com)")
+        assertEquals("See chart here", linked.text)
+        assertEquals(listOf("See ", " here"), linked.urls().map { it.first })
+    }
+
+    @Test
     fun `bare addresses link themselves`() {
         assertEquals(listOf("https://example.com/a" to "https://example.com/a"), paragraph("See https://example.com/a now").urls())
     }
@@ -172,8 +208,8 @@ class MarkdownTest {
     }
 
     @Test
-    fun `raw HTML stays literal text and images are dropped`() {
-        assertEquals("<b>bold</b> and ", paragraph("<b>bold</b> and ![alt](https://example.com/x.png)").text)
+    fun `raw HTML stays literal text beside a blocked image`() {
+        assertEquals(AnnotatedString("<b>bold</b> and alt"), paragraph("<b>bold</b> and ![alt](https://example.com/x.png)"))
         assertEquals("<div onclick=\"x()\">\nblock\n</div>", paragraph("<div onclick=\"x()\">\nblock\n</div>").text)
     }
 }

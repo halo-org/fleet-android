@@ -142,6 +142,13 @@ Close the tracking issue and post a short summary in the release channel, with a
         ),
     )
 
+    fun blobReply() = ChatState(
+        load = LoadState.Ready,
+        history = listOf(
+            reply("1", "Latest build: ![Chart](fleet://blob/4) [Open chart](fleet://blob/4)\n\n![Old build](fleet://blob/999)"),
+        ),
+    )
+
     /** Six images in one message, and two from a tool, the latest in view. */
     fun collage() = ChatState(
         load = LoadState.Ready,

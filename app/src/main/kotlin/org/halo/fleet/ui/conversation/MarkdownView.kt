@@ -4,6 +4,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -22,6 +23,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -250,9 +252,48 @@ private fun ListItemView(item: MarkdownBlock.Item, marker: String, column: Dp, d
     }
 }
 
-/** Text with its links, and its inline code on small rounded chips drawn behind it. */
+/** The conversation's authenticated loader and viewer. No external URI handler sees a blob. */
+@Immutable
+internal class MarkdownImages(val images: BlobImages, val open: (OpenedImages) -> Unit)
+
+internal val LocalMarkdownImages = staticCompositionLocalOf<MarkdownImages?> { null }
+
 @Composable
 private fun MarkdownText(text: AnnotatedString, style: TextStyle, modifier: Modifier = Modifier) {
+    val references = LocalMarkdownImages.current
+    val images = remember(text) { text.getStringAnnotations(MarkdownTags.IMAGE, 0, text.length) }
+    if (images.isEmpty()) {
+        StyledText(text, style, modifier)
+        return
+    }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        var start = 0
+        for (image in images) {
+            val before = text.subSequence(start, image.start)
+            if (before.isNotBlank()) StyledText(before, style)
+            val alt = text.text.substring(image.start, image.end).takeUnless { it == "\uFFFC" }
+            if (references == null) {
+                Text(alt ?: stringResource(R.string.attached_image), style = style)
+            } else LoneImage(
+                image.item,
+                references.images,
+                MaterialTheme.shapes.large,
+                onClick = { references.open(OpenedImages(listOf(image.item), 0)) },
+                alt = alt,
+                maxWidth = 320.dp,
+                maxHeight = 280.dp,
+            )
+            start = image.end
+            while (start < text.length && text[start].isWhitespace()) start++
+        }
+        val after = text.subSequence(start, text.length)
+        if (after.isNotBlank()) StyledText(after, style)
+    }
+}
+
+/** Text with its links, and its inline code on small rounded chips drawn behind it. */
+@Composable
+private fun StyledText(text: AnnotatedString, style: TextStyle, modifier: Modifier = Modifier) {
     val styled = styled(text)
     val codes = remember(text) { text.getStringAnnotations(MarkdownTags.CODE, 0, text.length).map { it.start until it.end } }
     val reveal = rememberReveal(text.text)
@@ -413,16 +454,24 @@ private fun DrawScope.drawCodeChips(layout: TextLayoutResult, ranges: List<IntRa
 @Composable
 private fun styled(text: AnnotatedString): AnnotatedString {
     val link = MaterialTheme.colorScheme.primary
-    return remember(text, link) { styled(text, link) }
+    val references = LocalMarkdownImages.current
+    return remember(text, link, references) { styled(text, link, references) }
 }
 
-private fun styled(text: AnnotatedString, link: Color): AnnotatedString {
+private fun styled(text: AnnotatedString, link: Color, references: MarkdownImages?): AnnotatedString {
     val urls = text.getStringAnnotations(MarkdownTags.URL, 0, text.length)
-    if (urls.isEmpty()) return text
+    val blobs = text.getStringAnnotations(MarkdownTags.BLOB, 0, text.length)
+    if (urls.isEmpty() && blobs.isEmpty()) return text
     val linkStyles = TextLinkStyles(SpanStyle(color = link, textDecoration = TextDecoration.Underline))
     return buildAnnotatedString {
         append(text)
         for (range in urls) addLink(LinkAnnotation.Url(range.item, linkStyles), range.start, range.end)
+        if (references != null) for (range in blobs) {
+            val link = LinkAnnotation.Clickable(range.item, linkStyles) {
+                references.open(OpenedImages(listOf(range.item), 0))
+            }
+            addLink(link, range.start, range.end)
+        }
     }
 }
 

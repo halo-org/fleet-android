@@ -68,20 +68,29 @@ fun ImageGroup(ids: List<String>, images: BlobImages, shape: Shape, onOpen: (Ope
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun LoneImage(id: String, images: BlobImages, shape: Shape, onClick: () -> Unit, modifier: Modifier) {
+internal fun LoneImage(
+    id: String,
+    images: BlobImages,
+    shape: Shape,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    alt: String? = null,
+    maxWidth: Dp = LONE_WIDTH,
+    maxHeight: Dp = LONE_HEIGHT,
+) {
     val density = LocalDensity.current
-    val width = with(density) { LONE_WIDTH.roundToPx() }
-    val height = with(density) { LONE_HEIGHT.roundToPx() }
-    val description = stringResource(R.string.attached_image)
+    val width = with(density) { maxWidth.roundToPx() }
+    val height = with(density) { maxHeight.roundToPx() }
+    val description = alt ?: stringResource(R.string.attached_image)
     when (val image = loadedImage(id, images, width, height, Fit.Within)) {
         is Loaded.Image -> Image(
             rememberShownPainter(image.image),
             contentDescription = description,
             modifier = modifier
-                .sizeIn(maxWidth = LONE_WIDTH, maxHeight = LONE_HEIGHT)
+                .sizeIn(maxWidth = maxWidth, maxHeight = maxHeight)
                 .clip(shape)
                 .clickable(onClickLabel = stringResource(R.string.open_image), role = Role.Image, onClick = onClick),
-            contentScale = ContentScale.Fit,
+            contentScale = ContentScale.Inside,
         )
         // The placeholder holds room for the image while it loads.
         Loaded.Waiting -> Box(
@@ -93,7 +102,14 @@ private fun LoneImage(id: String, images: BlobImages, shape: Shape, onClick: () 
         ) {
             LoadingIndicator(Modifier.size(40.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Loaded.Failed -> Column(
+        Loaded.Failed -> if (alt != null) {
+            Text(
+                "$alt (${stringResource(R.string.image_unavailable)})",
+                modifier = modifier,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else Column(
             modifier
                 .size(PLACEHOLDER_WIDTH, PLACEHOLDER_HEIGHT)
                 .clip(shape)

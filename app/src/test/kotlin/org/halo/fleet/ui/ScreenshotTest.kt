@@ -213,6 +213,9 @@ class ScreenshotTest(private val appearance: Appearance) {
     fun conversationTask() = captureAgents("conversation_task", open = Destination.Agent(SampleAgents.READY), chat = SampleConversation.task())
 
     @Test
+    fun conversationBlobs() = captureConversation("conversation_blobs", SampleConversation.blobReply())
+
+    @Test
     fun conversationStreaming() = captureConversation("conversation_streaming", SampleConversation.streaming())
 
     @Test
