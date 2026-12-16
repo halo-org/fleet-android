@@ -78,7 +78,9 @@ fun AgentComposer(
             queued = queued,
             messages = composer.messages,
             images = images,
-            onSend = { delivery, _ -> if (composer.send(agent, delivery) == SendStart.Started) chat.showLatest() },
+            onSend = { delivery, _ ->
+                if (chat.load == LoadState.Ready && composer.send(agent, delivery) == SendStart.Started) chat.showLatest()
+            },
             onInterrupt = { composer.interrupt(agent) },
             onAttach = attach,
             onRetry = composer.attachments::retry,

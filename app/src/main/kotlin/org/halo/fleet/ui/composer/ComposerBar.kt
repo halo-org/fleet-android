@@ -1,6 +1,8 @@
 package org.halo.fleet.ui.composer
 
 import android.net.Uri
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnectionWrapper
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -32,6 +34,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.KeyboardActionHandler
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.maxLength
 import androidx.compose.material3.DropdownMenuGroup
@@ -73,10 +76,13 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.PlatformTextInputInterceptor
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -158,6 +164,8 @@ fun ComposerBar(
         modifier = modifier,
         fieldModifier = Modifier.focusRequester(focusRequester).onFocusChanged { focused = it.isFocused },
         onCommand = { send(if (it == ComposerKey.Queue && choose) Delivery.Queue else null) },
+        // Unlike Enter, an explicit Send includes the keyboard's still-underlined word.
+        onImeSend = { if (enabled && !sending) send(null) },
         menu = menu,
         above = {
             // Queued messages sit on the composer's top edge, as tabs on a folder. They take the room the composer leaves.
@@ -211,6 +219,7 @@ internal fun ComposerInput(
     modifier: Modifier,
     fieldModifier: Modifier,
     onCommand: (ComposerKey) -> Unit,
+    onImeSend: KeyboardActionHandler? = null,
     readOnly: Boolean = false,
     menu: DeliveryMenu? = null,
     above: @Composable ColumnScope.() -> Unit = {},
@@ -300,48 +309,54 @@ internal fun ComposerInput(
                 val motion = MaterialTheme.motionScheme
                 val overlay = LocalEnclosingOverlay.current
                 val step = with(LocalDensity.current) { lineHeight.toPx() } * 1.5f
-                TextField(
-                    state = draft.text,
-                    modifier = fieldModifier
-                        .weight(1f, fill = false)
-                        .yielding(lineHeight)
-                        .easedHeight(near = motion.fastSpatialSpec(), far = motion.defaultSpatialSpec(), step = step, overlay = overlay)
-                        .fillMaxWidth()
-                        .onPreviewKeyEvent { event ->
-                            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                            if (event.key == Key.Escape && (menu?.open == true || attachMenu.open)) {
-                                menu?.close()
-                                attachMenu.close()
-                                return@onPreviewKeyEvent true
-                            }
-                            val command = composerKey(
-                                enter = event.key == Key.Enter || event.key == Key.NumPadEnter,
-                                shift = event.isShiftPressed,
-                                ctrl = event.isCtrlPressed,
-                                alt = event.isAltPressed,
-                                meta = event.isMetaPressed,
-                                hardware = event.nativeKeyEvent.device?.isVirtual == false,
-                                composing = draft.text.composition != null,
-                            ) ?: return@onPreviewKeyEvent false
-                            onCommand(command)
-                            true
-                        },
-                    enabled = enabled,
-                    readOnly = readOnly,
-                    placeholder = { Text(placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 1, maxHeightInLines = 8),
-                    inputTransformation = InputTransformation.maxLength(MAX_DRAFT_LENGTH),
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                    textStyle = MaterialTheme.typography.bodyLarge,
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = Color.Transparent,
-                        unfocusedContainerColor = Color.Transparent,
-                        disabledContainerColor = Color.Transparent,
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent,
-                        disabledIndicatorColor = Color.Transparent,
-                    ),
-                )
+                InterceptPlatformTextInput(ComposerKeyboard) {
+                    TextField(
+                        state = draft.text,
+                        modifier = fieldModifier
+                            .weight(1f, fill = false)
+                            .yielding(lineHeight)
+                            .easedHeight(near = motion.fastSpatialSpec(), far = motion.defaultSpatialSpec(), step = step, overlay = overlay)
+                            .fillMaxWidth()
+                            .onPreviewKeyEvent { event ->
+                                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                if (event.key == Key.Escape && (menu?.open == true || attachMenu.open)) {
+                                    menu?.close()
+                                    attachMenu.close()
+                                    return@onPreviewKeyEvent true
+                                }
+                                val command = composerKey(
+                                    enter = event.key == Key.Enter || event.key == Key.NumPadEnter,
+                                    shift = event.isShiftPressed,
+                                    ctrl = event.isCtrlPressed,
+                                    alt = event.isAltPressed,
+                                    meta = event.isMetaPressed,
+                                    hardware = event.nativeKeyEvent.device?.isVirtual == false,
+                                    composing = draft.text.composition != null,
+                                ) ?: return@onPreviewKeyEvent false
+                                onCommand(command)
+                                true
+                            },
+                        enabled = enabled,
+                        readOnly = readOnly,
+                        placeholder = { Text(placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 1, maxHeightInLines = 8),
+                        inputTransformation = InputTransformation.maxLength(MAX_DRAFT_LENGTH),
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Sentences,
+                            imeAction = if (onImeSend != null) ImeAction.Send else ImeAction.Default,
+                        ),
+                        onKeyboardAction = onImeSend,
+                        textStyle = MaterialTheme.typography.bodyLarge,
+                        colors = TextFieldDefaults.colors(
+                            focusedContainerColor = Color.Transparent,
+                            unfocusedContainerColor = Color.Transparent,
+                            disabledContainerColor = Color.Transparent,
+                            focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent,
+                            disabledIndicatorColor = Color.Transparent,
+                        ),
+                    )
+                }
                 supporting()
                 Row(
                     Modifier.fillMaxWidth().padding(start = 4.dp, end = 6.dp, bottom = 6.dp),
@@ -357,6 +372,25 @@ internal fun ComposerInput(
                     actions()
                 }
             }
+        }
+    }
+}
+
+/**
+ * Compose drops NO_ENTER_ACTION for an explicit action. Keep Enter for newlines
+ * and let keyboards with a separate Send key offer both. Compose calls the same
+ * handler for other editor actions, so don't let Done or Next send a message.
+ */
+private val ComposerKeyboard = PlatformTextInputInterceptor { request, next ->
+    next.startInputMethod { info ->
+        val connection = request.createInputConnection(info)
+        if (info.imeOptions and EditorInfo.IME_MASK_ACTION != EditorInfo.IME_ACTION_SEND) {
+            return@startInputMethod connection
+        }
+        info.imeOptions = info.imeOptions or EditorInfo.IME_FLAG_NO_ENTER_ACTION
+        object : InputConnectionWrapper(connection, false) {
+            override fun performEditorAction(actionCode: Int): Boolean =
+                actionCode == EditorInfo.IME_ACTION_SEND && super.performEditorAction(actionCode)
         }
     }
 }

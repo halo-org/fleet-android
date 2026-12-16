@@ -352,7 +352,7 @@ Each item is a behavior of Fleet Web (`fleet-web/`) that the Android app must ha
 
 - [x] Ctrl/⌘ Enter sends (tested)
 - [x] Alt Enter queues for the next turn (when queueing is available) (tested) — Android: otherwise it sends
-- [x] Enter sends with a fine pointer and inserts a newline on touch devices. Shift Enter always inserts a newline. Nothing is sent while an IME is composing — Android: the soft keyboard's Enter inserts a newline. Hardware-keyboard Enter sends (tested) — Android: telling a hardware keyboard from the on-screen one needs a check on a phone
+- [x] Enter sends with a fine pointer and inserts a newline on touch devices. Shift Enter always inserts a newline. Enter never sends while an IME is composing — Android: the soft keyboard's Enter inserts a newline. Hardware-keyboard Enter sends. A separate keyboard Send action works like the send button, including the word still being composed (tested; check the two keys on a phone)
 - [x] Pressing send keeps the on-screen keyboard open when the composer had focus — Android: sending never disables the field or takes its focus, and a created agent's composer takes focus (device: type a message with the on-screen keyboard and press send, in an agent and on the new-agent page; the keyboard stays up)
 
 ### Steering, queueing and interrupting

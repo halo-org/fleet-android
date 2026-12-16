@@ -114,6 +114,7 @@ These need a Fleet with halo-org/fleet#84, which counts the agents each call cre
 
 - [ ] At the end of a long conversation, tap the composer. → The last message stays just above the keyboard as it rises, without a glide.
 - [ ] Type a message with the on-screen keyboard and press send, in an agent and on the new-agent page. → The keyboard stays up and focus stays in the field.
+- [ ] On a voice keyboard with separate Enter and Send keys, dictate a line, tap Enter, dictate another line and tap the keyboard's Send. → Enter adds a newline. Both lines send together once. Tap Send again with the field empty while the agent works. → The agent keeps working.
 - [ ] While an agent works, with the keyboard up and down, hold send. → A tick is felt and the delivery menu opens just above send, on its right edge. Sliding onto each option highlights it with a light tick. Slide onto **Queue** and release; then hold again, release, and tap **Steer**.
 - [ ] Open the delivery menu with the keyboard up and tap outside. → The menu closes and the keyboard stays.
 - [ ] Type a long multi-line message. → The composer grows to eight lines, then scrolls, and the send button stays in reach.
