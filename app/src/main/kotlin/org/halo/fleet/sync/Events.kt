@@ -16,8 +16,10 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonEncoder
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
 
 /**
  * An event in an agent's history. [raw] is the object as Fleet sent it, for
@@ -187,8 +189,36 @@ sealed interface ContentBlock {
         override val type: String get() = "image"
     }
 
+    @Serializable
+    data class Attachment(
+        @SerialName("blob_id") val blobId: String,
+        @SerialName("media_type") val mediaType: String,
+        val name: String? = null,
+    ) : ContentBlock {
+        override val type: String get() = "attachment"
+    }
+
     @Serializable(with = UnknownContentBlockSerializer::class)
     data class Unknown(override val type: String, val raw: JsonObject) : ContentBlock
+}
+
+/** [block] as Fleet takes it in a message's content. */
+internal fun contentJson(block: ContentBlock): JsonObject = when (block) {
+    is ContentBlock.Text -> buildJsonObject {
+        put("type", "text")
+        put("text", block.text)
+    }
+    is ContentBlock.Image -> buildJsonObject {
+        put("type", "image")
+        put("blob_id", block.blobId)
+    }
+    is ContentBlock.Attachment -> buildJsonObject {
+        put("type", "attachment")
+        put("blob_id", block.blobId)
+        put("media_type", block.mediaType)
+        block.name?.let { put("name", it) }
+    }
+    is ContentBlock.Unknown -> block.raw
 }
 
 /** A block of a model's output. */
@@ -285,6 +315,7 @@ internal object ContentBlockSerializer : JsonContentPolymorphicSerializer<Conten
         when ((element as? JsonObject)?.string("type")) {
             "text" -> ContentBlock.Text.serializer()
             "image" -> ContentBlock.Image.serializer()
+            "attachment" -> ContentBlock.Attachment.serializer()
             else -> UnknownContentBlockSerializer
         }
 }

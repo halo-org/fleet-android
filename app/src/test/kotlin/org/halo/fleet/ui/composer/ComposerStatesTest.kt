@@ -12,8 +12,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
-import org.halo.fleet.api.ImageFile
-import org.halo.fleet.api.ImageUpload
+import org.halo.fleet.api.AttachmentFile
+import org.halo.fleet.api.AttachmentUpload
 import org.halo.fleet.ui.SampleConversation
 import org.halo.fleet.ui.theme.FleetTheme
 import org.junit.Rule
@@ -37,7 +37,7 @@ class ComposerStatesTest {
             "photo.png",
             size = 2048,
             source = null,
-            upload = ImageUpload(ImageFile("photo.png", "image/png", 2048) { error("Not read here") }, "1"),
+            upload = AttachmentUpload(AttachmentFile("photo.png", "image/png", 2048) { error("Not read here") }, "1"),
             status = AttachmentStatus.Failed("Could not reach Fleet."),
         )
         val draft = Draft("7", TextFieldState("Hello"), mutableStateListOf(photo))
@@ -67,12 +67,12 @@ class ComposerStatesTest {
     fun `the composer stays in place but takes nothing until Fleet says the agent takes messages`() {
         show()
         compose.onNode(field).assertIsNotEnabled()
-        compose.onNodeWithContentDescription("Attach images").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Attach media").assertIsNotEnabled()
 
         known = true
         compose.waitForIdle()
         compose.onNode(field).assertIsEnabled()
-        compose.onNodeWithContentDescription("Attach images").assertIsEnabled()
+        compose.onNodeWithContentDescription("Attach media").assertIsEnabled()
     }
 
     @Test
@@ -83,7 +83,7 @@ class ComposerStatesTest {
 
         sending = true
         compose.waitForIdle()
-        compose.onNodeWithContentDescription("Attach images").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Attach media").assertIsNotEnabled()
         compose.onNodeWithContentDescription("Remove photo.png").assertIsNotEnabled()
         compose.onNode(field).assertIsEnabled()
     }

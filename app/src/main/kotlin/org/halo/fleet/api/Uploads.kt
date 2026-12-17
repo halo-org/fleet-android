@@ -17,27 +17,30 @@ import java.io.InputStream
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * An image to upload. [open] reads its bytes from the start, each time it
+ * A file to upload. [open] reads its bytes from the start, each time it
  * is called. [source] says where they come from, such as a content URI.
  */
-class ImageFile(
-    val name: String,
+class AttachmentFile(
+    val name: String?,
     val mediaType: String?,
     val size: Long,
     val source: String? = null,
     val open: () -> InputStream,
 )
 
-/** Images Fleet accepts, as Fleet Web checks them before uploading. */
-object ImageLimits {
-    val types = setOf("image/png", "image/jpeg", "image/gif", "image/webp")
+/** Attachments Fleet accepts, as Fleet Web checks them before uploading. */
+object AttachmentLimits {
+    val images = setOf("image/png", "image/jpeg", "image/gif", "image/webp")
+    val media = setOf("audio/wav", "audio/mpeg", "audio/mp4", "video/mp4")
+    val types = images + media
     const val MAX_BYTES = 10L * 1024 * 1024
     const val MAX_COUNT = 20
     const val MAX_TOTAL_BYTES = 40L * 1024 * 1024
 
-    /** Why an image of this type and size cannot be sent, in Fleet Web's words, or null. */
+    /** Why a file of this type and size cannot be sent, in Fleet Web's words, or null. */
     fun problem(mediaType: String?, size: Long): String? = when {
-        mediaType !in types -> "Attach a PNG, JPEG, GIF, or WebP image."
+        mediaType !in types -> "Attach a PNG, JPEG, GIF, WebP, WAV, MP3, M4A or MP4 file."
+        mediaType in media -> if (size in 1..MAX_TOTAL_BYTES) null else "Audio and video must be between 1 byte and 40 MiB."
         size < 1 || size > MAX_BYTES -> "Images must be between 1 byte and 10 MiB."
         else -> null
     }
@@ -47,7 +50,7 @@ object ImageLimits {
 class UploadProblem(message: String) : Exception(message)
 
 /** One resumable upload. Keep it to retry: its [id] names the same upload on Fleet. */
-class ImageUpload(val file: ImageFile, val id: String = newId())
+class AttachmentUpload(val file: AttachmentFile, val id: String = newId())
 
 /** A canonical unsigned 128-bit decimal ID, without signs or padding. */
 fun isBlobId(id: String?): Boolean = id != null && id.length in 1..MAX_BLOB_ID.length &&
@@ -61,7 +64,7 @@ internal fun blobReference(uri: String): String? =
     if (uri.startsWith("fleet://blob/")) uri.removePrefix("fleet://blob/").takeIf(::isBlobId) else null
 
 /**
- * Uploads [upload] and returns the blob ID of the published image. It makes
+ * Uploads [upload] and returns the blob ID of the published attachment. It makes
  * up to three attempts. Each creates the upload (which Fleet accepts again
  * for the same ID), asks how much Fleet already holds and sends the rest in
  * 1 MiB chunks, so bytes that arrived before a lost answer are not sent
@@ -69,7 +72,7 @@ internal fun blobReference(uri: String): String? =
  *
  * @throws ApiError, IOException or [UploadProblem] when the upload fails.
  */
-suspend fun FleetApi.upload(session: Session, upload: ImageUpload, onProgress: (Float) -> Unit = {}): String =
+suspend fun FleetApi.upload(session: Session, upload: AttachmentUpload, onProgress: (Float) -> Unit = {}): String =
     withContext(Dispatchers.IO) {
         repeat(UPLOAD_ATTEMPTS - 1) {
             try {
@@ -91,7 +94,7 @@ suspend fun FleetApi.discardUpload(session: Session, id: String) {
     request(session, "/uploads/$id", method = "DELETE", timeout = DISCARD_TIMEOUT)
 }
 
-private suspend fun FleetApi.uploadOnce(session: Session, upload: ImageUpload, onProgress: (Float) -> Unit): String {
+private suspend fun FleetApi.uploadOnce(session: Session, upload: AttachmentUpload, onProgress: (Float) -> Unit): String {
     val file = upload.file
     val path = "/uploads/${upload.id}"
     request(
@@ -131,7 +134,7 @@ private suspend fun FleetApi.uploadOnce(session: Session, upload: ImageUpload, o
     }
     val completed = request(session, "$path/complete", method = "POST", body = JsonObject(emptyMap()), timeout = UPLOAD_TIMEOUT)
     val blob = ((completed.data as? JsonObject)?.get("blob_id") as? JsonPrimitive)?.takeIf { it.isString }?.content
-    if (!isBlobId(blob)) throw UploadProblem("Invalid image reference.")
+    if (!isBlobId(blob)) throw UploadProblem("Invalid attachment reference.")
     return blob!!
 }
 
@@ -142,7 +145,7 @@ private fun offset(headers: Headers, size: Long): Long {
     return number
 }
 
-/** Runs [block], which reads the image, so that a failure there is not mistaken for a network error. */
+/** Runs [block], which reads the file, so that a failure there is not mistaken for a network error. */
 private inline fun <T> readFile(block: () -> T): T = try {
     block()
 } catch (_: IOException) {
@@ -151,7 +154,7 @@ private inline fun <T> readFile(block: () -> T): T = try {
     throw UploadProblem(UNREADABLE)
 }
 
-private const val UNREADABLE = "The image could not be read."
+private const val UNREADABLE = "The file could not be read."
 private const val UPLOAD_ATTEMPTS = 3
 private const val CHUNK_BYTES = 1024L * 1024
 private val UPLOAD_TIMEOUT = 30.seconds

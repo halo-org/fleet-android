@@ -29,6 +29,7 @@ import org.halo.fleet.api.prepareWrite
 import org.halo.fleet.sync.ContentBlock
 import org.halo.fleet.sync.FleetJson
 import org.halo.fleet.sync.MessageRecord
+import org.halo.fleet.sync.contentJson
 import kotlin.time.Duration.Companion.milliseconds
 
 enum class QueueChangeKind { Edit, Remove, Move }
@@ -252,19 +253,6 @@ fun isUncertain(error: Throwable): Boolean = !(error is ApiError && error.status
 /** Whether Fleet lacks the requests that change pending messages, as before halo-org/fleet#95. */
 fun isUnsupported(error: Throwable): Boolean =
     error is ApiError && (error.status == 405 || error.status == 404 && error.code == "not_found")
-
-/** [block] as Fleet takes it in a message's content. */
-private fun contentJson(block: ContentBlock): JsonObject = when (block) {
-    is ContentBlock.Text -> buildJsonObject {
-        put("type", "text")
-        put("text", block.text)
-    }
-    is ContentBlock.Image -> buildJsonObject {
-        put("type", "image")
-        put("blob_id", block.blobId)
-    }
-    is ContentBlock.Unknown -> block.raw
-}
 
 /** A queued message's text, as it is edited. */
 fun messageText(content: List<ContentBlock>): String =

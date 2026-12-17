@@ -41,6 +41,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import kotlinx.coroutines.Dispatchers
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.source.SilenceMediaSource
+import org.halo.fleet.sync.ContentBlock
 import org.halo.fleet.ui.WithComposer
 import org.halo.fleet.ui.theme.FleetTheme
 import org.junit.Assert.assertEquals
@@ -67,6 +70,28 @@ class ChatListTest {
     private fun messages(range: IntRange): List<ChatItem> = range.map { ChatItem.UserMessage("event:$it", "Message $it", emptyList()) }
 
     private val showing = mutableStateOf(true)
+
+    @androidx.annotation.OptIn(UnstableApi::class)
+    @Test
+    fun `audio belongs to the chat rather than its visible row`() {
+        val file = ContentBlock.Attachment("8", "audio/mp4", "Voice.m4a")
+        val media = BlobImages(fetch = { error("Not an image") }, mediaSource = { SilenceMediaSource.Factory().setDurationUs(60_000_000).createMediaSource() })
+        val note = ChatItem.UserMessage("event:41", "", emptyList(), listOf(file))
+        val chat = ChatState(load = LoadState.Ready, history = messages(1..40) + note)
+        compose.setContent {
+            if (showing.value) ChatList(chat, media, {}, {})
+        }
+        compose.onNodeWithContentDescription("Play Voice.m4a").performClick()
+        val playback = compose.runOnIdle { checkNotNull(media.playback) }
+        compose.onNode(hasScrollAction()).performTouchInput { swipeDown() }
+        compose.onNode(hasScrollAction()).performScrollToNode(hasText("Message 1"))
+        compose.onNodeWithText("Voice.m4a").assertDoesNotExist()
+        compose.runOnIdle {
+            assertTrue(media.playback === playback)
+            showing.value = false
+        }
+        compose.runOnIdle { assertTrue(media.playback == null) }
+    }
 
     /** A list scrolled as far down as it goes. */
     private fun hasScrollToEnd() = SemanticsMatcher("is at its end") { node ->

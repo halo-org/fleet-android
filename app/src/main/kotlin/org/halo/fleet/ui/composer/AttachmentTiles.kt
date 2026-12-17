@@ -1,5 +1,6 @@
 package org.halo.fleet.ui.composer
 
+import android.media.MediaMetadataRetriever
 import android.util.Size
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -20,7 +21,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,17 +46,24 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import androidx.core.net.toUri
-import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.halo.fleet.R
-import org.halo.fleet.ui.itemMotion
+import org.halo.fleet.api.AttachmentLimits
+import org.halo.fleet.sync.ContentBlock
 import org.halo.fleet.ui.conversation.BlobImages
+import org.halo.fleet.ui.conversation.ImageViewer
+import org.halo.fleet.ui.conversation.MediaCard
+import org.halo.fleet.ui.conversation.OpenedImages
+import org.halo.fleet.ui.conversation.mediaTime
+import org.halo.fleet.ui.itemMotion
+import kotlin.math.roundToInt
 
 /**
- * A draft's images as a row of rounded thumbnails, each with a remove
+ * A draft's attachments as a row of rounded thumbnails, each with a remove
  * button on its corner. An upload shows its progress over the thumbnail,
  * and a failed one an error mark that retries it, with the error in words
  * below the row. While sending, the tiles cannot be used.
@@ -104,17 +117,30 @@ private fun AttachmentTile(
         is AttachmentStatus.Failed -> status.message
         is AttachmentStatus.Ready -> null
     }
+    val type = attachment.mediaType
+    val media = type in AttachmentLimits.media
+    var open by rememberSaveable { mutableStateOf(false) }
+    if (open && status is AttachmentStatus.Ready) {
+        if (media) {
+            Dialog(onDismissRequest = { open = false }) {
+                MediaCard(ContentBlock.Attachment(status.blobId, checkNotNull(type), attachment.name), images, preview = true)
+            }
+        } else {
+            ImageViewer(remember { OpenedImages(listOf(status.blobId), 0) }, images) { open = false }
+        }
+    }
     // The corner's remove button reaches past the thumbnail, into the room kept above and beside it.
     Box(modifier.padding(top = CORNER_ROOM, end = CORNER_ROOM)) {
         Box(
             Modifier
-                .size(TILE_SIZE)
+                .size(width = if (media) 132.dp else TILE_SIZE, height = TILE_SIZE)
                 .clip(shape)
+                .then(if (status is AttachmentStatus.Ready) Modifier.clickable(enabled = enabled, role = Role.Button) { open = true } else Modifier)
                 .background(colors.surfaceContainerHighest)
                 .semantics(mergeDescendants = true) { if (state != null) stateDescription = state },
             contentAlignment = Alignment.Center,
         ) {
-            Preview(attachment, images)
+            if (media) MediaPreview(attachment) else Preview(attachment, images)
             when (status) {
                 AttachmentStatus.Queued, is AttachmentStatus.Uploading -> Box(
                     Modifier.matchParentSize().background(colors.surfaceContainerHighest.copy(alpha = SCRIM)),
@@ -176,6 +202,46 @@ private fun AttachmentTile(
                 )
             }
         }
+    }
+}
+
+/** Metadata comes only from the picked file. Restoring a draft never downloads a video. */
+@Composable
+private fun MediaPreview(attachment: Attachment) {
+    val context = LocalContext.current
+    val video = attachment.mediaType == "video/mp4"
+    val uri = attachment.source?.toUri()
+    val pixels = with(LocalDensity.current) { 132.dp.roundToPx() }
+    val duration by produceState<String?>(null, uri) {
+        if (uri != null) value = withContext(Dispatchers.IO) {
+            runCatching {
+                MediaMetadataRetriever().use { reader ->
+                    reader.setDataSource(context, uri)
+                    reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.let(::mediaTime)
+                }
+            }.getOrNull()
+        }
+    }
+    val poster by produceState<ImageBitmap?>(null, uri, pixels) {
+        if (video && uri != null) value = withContext(Dispatchers.IO) {
+            runCatching { context.contentResolver.loadThumbnail(uri, Size(pixels, pixels), null).asImageBitmap() }.getOrNull()
+        }
+    }
+    poster?.let { Image(it, null, Modifier.size(132.dp, TILE_SIZE), contentScale = ContentScale.Crop) }
+    val background = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.9f)
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(
+            painterResource(if (video) R.drawable.ic_video else R.drawable.ic_audio),
+            contentDescription = stringResource(if (video) R.string.video_file else R.string.audio_file),
+            modifier = Modifier.background(background, CircleShape).padding(4.dp).size(20.dp),
+        )
+        Text(
+            if (duration == null) attachment.name else "$duration · ${attachment.name}",
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.background(background, CircleShape).padding(horizontal = 8.dp),
+        )
     }
 }
 

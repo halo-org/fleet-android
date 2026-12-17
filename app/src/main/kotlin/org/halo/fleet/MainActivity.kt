@@ -73,7 +73,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Text and images shared to the app go into a draft: that of the agent
+     * Text and media shared to the app go into a draft: that of the agent
      * whose shortcut they were shared to, or else a new agent's. Text shared
      * to **Finish sign-in** goes to the sign-in waiting for it.
      */
@@ -85,13 +85,14 @@ class MainActivity : ComponentActivity() {
             container.sharedText.value = text
             return
         }
-        val images = if (intent.type?.startsWith("image/") != true) {
+        val streams = if (intent.type?.substringBefore('/') !in setOf("image", "audio", "video", "*")) {
             emptyList()
         } else if (intent.action == Intent.ACTION_SEND) {
             listOfNotNull(intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java))
         } else {
             intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
         }
+        val images = streams.filter { it.scheme == "content" && it.authority?.substringAfterLast('@') != "$packageName.files" }
         if (text == null && images.isEmpty()) return
         screen.add(Request.Share(AgentShortcuts.agentOf(intent.getStringExtra(Intent.EXTRA_SHORTCUT_ID)), text, images))
     }

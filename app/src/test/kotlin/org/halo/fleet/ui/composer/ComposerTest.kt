@@ -18,7 +18,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.halo.fleet.api.ApiError
-import org.halo.fleet.api.ImageFile
+import org.halo.fleet.api.AttachmentFile
 import org.halo.fleet.api.ApiResponse
 import org.halo.fleet.api.WriteOperation
 import org.halo.fleet.ui.newagent.NewAgentInput
@@ -176,11 +176,11 @@ class ComposerTest {
         runCurrent()
 
         // A new process reads the draft, its images and the unconfirmed send back, and sends nothing by itself.
-        first.attachments.restore("7", listOf(ImageRef("42", "cat.png", 10)))
+        first.attachments.restore("7", listOf(AttachmentRef("42", "cat.png", 10)))
         runCurrent()
         val second = composer()
         assertEquals("Hello", second.draft("7").text.text.toString())
-        assertEquals(listOf(ImageRef("42", "cat.png", 10)), second.attachments.ready("7"))
+        assertEquals(listOf(AttachmentRef("42", "cat.png", 10)), second.attachments.ready("7"))
         assertEquals(AttachmentStatus.Ready("42"), second.attachments.of("7").single().status)
         assertEquals(writes[0], second.unconfirmed?.operation)
         assertEquals(1, writes.size)
@@ -193,9 +193,23 @@ class ComposerTest {
     }
 
     @Test
+    fun `a media-only draft retains types and names through a restart and queue`() = runTest {
+        val first = composer()
+        first.attachments.restore("7", listOf(AttachmentRef("42", "voice.m4a", 10, "audio/mp4"), AttachmentRef("43", "clip.mp4", 20, "video/mp4")))
+        runCurrent()
+        composer().send("7", Delivery.Queue)
+        runCurrent()
+
+        val parts = writes.single().message.getValue("content").jsonArray
+        assertEquals(listOf("audio/mp4", "video/mp4"), parts.map { it.jsonObject.getValue("media_type").jsonPrimitive.content })
+        assertEquals(JsonPrimitive("voice.m4a"), parts.first().jsonObject["name"])
+        assertEquals(JsonPrimitive("attachment"), parts.last().jsonObject["type"])
+    }
+
+    @Test
     fun `a removed image is retained while a send is uncertain`() = runTest {
         val composer = composer()
-        val file = ImageFile("chart.png", "image/png", 10) { error("not opened") }
+        val file = AttachmentFile("chart.png", "image/png", 10) { error("not opened") }
         composer.attachments.add("7", listOf(file))
         runCurrent()
         failWith(IOException("reset"))
@@ -209,7 +223,7 @@ class ComposerTest {
     @Test
     fun `an expired image asks for reattachment instead of a retry`() = runTest {
         val composer = composer()
-        composer.attachments.restore("7", listOf(ImageRef("42", "chart.png", 10)))
+        composer.attachments.restore("7", listOf(AttachmentRef("42", "chart.png", 10)))
         failWith(ApiError(404, "not_found", "Blob or upload not found"))
         composer.send("7")
         runCurrent()
@@ -431,7 +445,7 @@ class ComposerTest {
     @Test
     fun `image-only messages send image blocks`() = runTest {
         val composer = composer()
-        composer.attachments.restore("7", listOf(ImageRef("42", "cat.png", 10)))
+        composer.attachments.restore("7", listOf(AttachmentRef("42", "cat.png", 10)))
         composer.send("7")
         runCurrent()
         assertEquals(
@@ -443,7 +457,7 @@ class ComposerTest {
         )
         assertTrue(composer.attachments.of("7").isEmpty())
 
-        composer.attachments.restore(NEW_AGENT, listOf(ImageRef("43", "dog.png", 10)))
+        composer.attachments.restore(NEW_AGENT, listOf(AttachmentRef("43", "dog.png", 10)))
         composer.send(NEW_AGENT, newAgent = { NewAgentInput.Ready("planner", JsonObject(emptyMap())) })
         runCurrent()
         assertEquals(JsonPrimitive("Image"), writes[1].message["title"])

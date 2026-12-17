@@ -20,6 +20,16 @@ import kotlin.concurrent.thread
  */
 class UploadTest {
 
+    @Test
+    fun `only audio and video can be larger than the image limit`() {
+        val size = AttachmentLimits.MAX_TOTAL_BYTES
+        assertNull(AttachmentLimits.problem("video/mp4", size))
+        assertNull(AttachmentLimits.problem("audio/mp4", size))
+        assertTrue(AttachmentLimits.problem("image/png", size) != null)
+        assertTrue(AttachmentLimits.problem("audio/wav", size + 1) != null)
+        assertTrue(AttachmentLimits.problem("audio/ogg", 10) != null)
+    }
+
     private val server = TestServer()
     private val session = Session(server.address, "0123456789abcdef0123456789abcdef")
     private val api = FleetApi(lazyOf(OkHttpClient()))
@@ -76,7 +86,7 @@ class UploadTest {
         }
     }
 
-    private fun file(size: Long, type: String = "image/png") = ImageFile("image.png", type, size) { ByteArray(size.toInt()) { it.toByte() }.inputStream() }
+    private fun file(size: Long, type: String = "image/png") = AttachmentFile("image.png", type, size) { ByteArray(size.toInt()) { it.toByte() }.inputStream() }
 
     @After
     fun close() = server.close()
@@ -107,7 +117,7 @@ class UploadTest {
             true
         }
 
-        val blob = api.upload(session, ImageUpload(file(size), "123"))
+        val blob = api.upload(session, AttachmentUpload(file(size), "123"))
         uploads.stop()
 
         assertEquals("456", blob)
@@ -128,7 +138,7 @@ class UploadTest {
             true
         }
 
-        assertEquals("456", api.upload(session, ImageUpload(file(7), "1")))
+        assertEquals("456", api.upload(session, AttachmentUpload(file(7), "1")))
         uploads.stop()
         assertEquals(1, uploads.chunks.size)
         assertEquals(1, uploads.completions)
@@ -142,7 +152,7 @@ class UploadTest {
             exchange.respond(422, """{"error":{"code":"invalid","message":"Invalid image"}}""")
             true
         }
-        val error = runCatching { api.upload(session, ImageUpload(file(7), "1")) }.exceptionOrNull()
+        val error = runCatching { api.upload(session, AttachmentUpload(file(7), "1")) }.exceptionOrNull()
         uploads.stop()
         assertEquals("Invalid image", error?.message)
         assertEquals(1, uploads.requests.size)
@@ -159,7 +169,7 @@ class UploadTest {
             exchange.awaitClientClose(5000)
             true
         }
-        val upload = ImageUpload(file(7), "1")
+        val upload = AttachmentUpload(file(7), "1")
         val running = async { api.upload(session, upload) }
         started.await()
         running.cancel()
@@ -176,7 +186,7 @@ class UploadTest {
             exchange.respond(200, headers = mapOf("Upload-Offset" to "12"))
             true
         }
-        val error = runCatching { api.upload(session, ImageUpload(file(7), "1")) }.exceptionOrNull()
+        val error = runCatching { api.upload(session, AttachmentUpload(file(7), "1")) }.exceptionOrNull()
         uploads.stop()
         assertEquals("The server returned an invalid upload offset.", error?.message)
         assertEquals(3, uploads.creates.size)
@@ -190,7 +200,7 @@ class UploadTest {
             exchange.respond(204, headers = mapOf("Upload-Offset" to "3"))
             true
         }
-        val error = runCatching { api.upload(session, ImageUpload(file(7), "1")) }.exceptionOrNull()
+        val error = runCatching { api.upload(session, AttachmentUpload(file(7), "1")) }.exceptionOrNull()
         uploads.stop()
         assertEquals("The server did not accept the complete chunk.", error?.message)
     }
@@ -203,18 +213,18 @@ class UploadTest {
             exchange.respond(200, """{"blob_id":"https://example.com/cat.png"}""")
             true
         }
-        val error = runCatching { api.upload(session, ImageUpload(file(7), "1")) }.exceptionOrNull()
+        val error = runCatching { api.upload(session, AttachmentUpload(file(7), "1")) }.exceptionOrNull()
         uploads.stop()
-        assertEquals("Invalid image reference.", error?.message)
+        assertEquals("Invalid attachment reference.", error?.message)
     }
 
     @Test
     fun `invalid sizes and image types are refused before uploading`() {
-        assertEquals("Images must be between 1 byte and 10 MiB.", ImageLimits.problem("image/png", 0))
-        assertEquals("Images must be between 1 byte and 10 MiB.", ImageLimits.problem("image/png", ImageLimits.MAX_BYTES + 1))
-        assertEquals("Attach a PNG, JPEG, GIF, or WebP image.", ImageLimits.problem("image/svg+xml", 7))
-        assertEquals("Attach a PNG, JPEG, GIF, or WebP image.", ImageLimits.problem(null, 7))
-        assertNull(ImageLimits.problem("image/webp", ImageLimits.MAX_BYTES))
+        assertEquals("Images must be between 1 byte and 10 MiB.", AttachmentLimits.problem("image/png", 0))
+        assertEquals("Images must be between 1 byte and 10 MiB.", AttachmentLimits.problem("image/png", AttachmentLimits.MAX_BYTES + 1))
+        assertEquals("Attach a PNG, JPEG, GIF, WebP, WAV, MP3, M4A or MP4 file.", AttachmentLimits.problem("image/svg+xml", 7))
+        assertEquals("Attach a PNG, JPEG, GIF, WebP, WAV, MP3, M4A or MP4 file.", AttachmentLimits.problem(null, 7))
+        assertNull(AttachmentLimits.problem("image/webp", AttachmentLimits.MAX_BYTES))
         assertTrue(isBlobId("123"))
         assertTrue(!isBlobId("https://example.com/image.png") && !isBlobId("1".repeat(40)) && !isBlobId(""))
     }

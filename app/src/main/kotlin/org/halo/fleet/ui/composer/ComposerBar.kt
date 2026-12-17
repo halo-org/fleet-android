@@ -93,20 +93,19 @@ import androidx.compose.ui.window.PopupProperties
 import org.halo.fleet.R
 import org.halo.fleet.ui.RoleChip
 import org.halo.fleet.ui.menuItemShapes
-import org.halo.fleet.api.ImageLimits
+import org.halo.fleet.api.AttachmentLimits
 import org.halo.fleet.ui.conversation.BlobImages
 import org.halo.fleet.ui.conversation.LocalEnclosingOverlay
 import org.halo.fleet.ui.queue.QueuedMessage
 
 /**
  * The composer: short messages and queued messages above a rounded field
- * with the draft's images, its text, and a row of actions. Images can be
- * picked with the photo picker, pasted, inserted from the keyboard or
- * dropped on it.
+ * with the draft's attachments, its text, and a row of actions. Files can
+ * be picked, captured, pasted, inserted from the keyboard or dropped on it.
  *
  * [enabled] is false until Fleet says whether the agent takes messages.
  * [chips], such as the new-agent page's role and options, go beside the
- * image button.
+ * attachment button.
  * [onSend] gets the delivery chosen, if any, and whether the field had
  * focus. Sending never takes focus from the field, so the keyboard stays up.
  * A queued message opens the queue with [onOpenQueued], and Alt with an
@@ -203,7 +202,7 @@ fun ComposerBar(
     }
 }
 
-/** The same field, image tiles and attachment controls for a draft and a queued message. */
+/** The same field, attachment tiles and attachment controls for a draft and a queued message. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun ComposerInput(
@@ -231,10 +230,14 @@ internal fun ComposerInput(
     val attachEnabled = enabled && !busy
     val currentAttach by rememberUpdatedState(onAttach)
     val currentAttachEnabled by rememberUpdatedState(attachEnabled)
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(ImageLimits.MAX_COUNT)) { uris ->
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(AttachmentLimits.MAX_COUNT)) { uris ->
         if (uris.isNotEmpty()) onAttach(uris)
     }
-    val camera = rememberCameraCapture { currentAttach(listOf(it)) }
+    val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) currentAttach(uris)
+    }
+    val camera = rememberCameraCapture(video = false) { currentAttach(listOf(it)) }
+    val video = rememberCameraCapture(video = true) { currentAttach(listOf(it)) }
     val receiver = remember {
         object : ReceiveContentListener {
             override fun onDragEnter() {
@@ -250,7 +253,9 @@ internal fun ComposerInput(
             }
 
             override fun onReceive(transferableContent: TransferableContent): TransferableContent? {
-                if (!currentAttachEnabled || !transferableContent.hasMediaType(MediaType.Image)) return transferableContent
+                if (!currentAttachEnabled || !(transferableContent.hasMediaType(MediaType.Image) ||
+                    transferableContent.hasMediaType(MediaType("audio/*")) || transferableContent.hasMediaType(MediaType("video/*")))
+                ) return transferableContent
                 val uris = ArrayList<Uri>()
                 val rest = transferableContent.consume { item ->
                     val uri = item.uri
@@ -303,7 +308,7 @@ internal fun ComposerInput(
                         modifier = Modifier.padding(top = 4.dp),
                     )
                 }
-                // The field alone gives way when room is short, after the images and actions have theirs.
+                // The field alone gives way when room is short, after the tiles and actions have theirs.
                 // It eases to its new height a line at a time as text comes and goes, and more slowly over larger changes.
                 val lineHeight = MaterialTheme.typography.bodyLarge.lineHeight
                 val motion = MaterialTheme.motionScheme
@@ -366,8 +371,10 @@ internal fun ComposerInput(
                     AttachButton(
                         menu = attachMenu,
                         enabled = attachEnabled,
-                        onPhotos = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                        onPhotos = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
                         onCamera = camera,
+                        onVideo = video,
+                        onBrowse = { files.launch((AttachmentLimits.types + setOf("audio/x-wav", "audio/wave", "audio/vnd.wave", "audio/x-m4a", "audio/m4a", "audio/mp3")).toTypedArray()) },
                     )
                     actions()
                 }
@@ -445,14 +452,19 @@ private class AttachMenu {
 }
 
 /**
- * Attaches images: from the photo picker, or with a choice of it or the
- * camera when there is one, in a menu just above the button as the send
- * button's is. A menu opened from a keyboard takes focus, and one opened
+ * A menu opened from a keyboard takes focus, and one opened
  * by touch leaves the keyboard up.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun AttachButton(menu: AttachMenu, enabled: Boolean, onPhotos: () -> Unit, onCamera: (() -> Unit)?) {
+private fun AttachButton(
+    menu: AttachMenu,
+    enabled: Boolean,
+    onPhotos: () -> Unit,
+    onCamera: (() -> Unit)?,
+    onVideo: (() -> Unit)?,
+    onBrowse: () -> Unit,
+) {
     val inputMode = LocalInputModeManager.current
     val density = LocalDensity.current
     val position = remember(density) {
@@ -461,38 +473,35 @@ private fun AttachButton(menu: AttachMenu, enabled: Boolean, onPhotos: () -> Uni
     Box {
         IconButton(
             onClick = {
-                if (onCamera == null) onPhotos() else menu.open(byKeyboard = inputMode.inputMode == InputMode.Keyboard)
+                menu.open(byKeyboard = inputMode.inputMode == InputMode.Keyboard)
             },
             enabled = enabled,
             shapes = IconButtonDefaults.shapes(),
             colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
         ) {
-            Icon(painterResource(R.drawable.ic_add_photo), contentDescription = stringResource(R.string.attach_images))
+            Icon(painterResource(R.drawable.ic_add_photo), contentDescription = stringResource(R.string.attach_media))
         }
-        if (onCamera != null) {
-            DropdownMenuPopup(
-                expanded = menu.open && enabled,
-                onDismissRequest = menu::close,
-                popupPositionProvider = position,
-                properties = PopupProperties(focusable = menu.byKeyboard),
-            ) {
-                DropdownMenuGroup(shapes = MenuDefaults.groupShape(0, 1)) {
+        DropdownMenuPopup(
+            expanded = menu.open && enabled,
+            onDismissRequest = menu::close,
+            popupPositionProvider = position,
+            properties = PopupProperties(focusable = menu.byKeyboard),
+        ) {
+            DropdownMenuGroup(shapes = MenuDefaults.groupShape(0, 1)) {
+                val choices = listOfNotNull(
+                    Triple(R.string.attach_photos, R.drawable.ic_photo_library, onPhotos),
+                    onCamera?.let { Triple(R.string.attach_camera, R.drawable.ic_photo_camera, it) },
+                    onVideo?.let { Triple(R.string.attach_video, R.drawable.ic_video, it) },
+                    Triple(R.string.browse_files, R.drawable.ic_upload_file, onBrowse),
+                )
+                choices.forEachIndexed { index, (label, icon, pick) ->
                     DropdownMenuItem(
-                        text = { Text(stringResource(R.string.attach_photos)) },
-                        shape = menuItemShapes(0, 2).shape,
-                        leadingIcon = { Icon(painterResource(R.drawable.ic_photo_library), contentDescription = null) },
+                        text = { Text(stringResource(label)) },
+                        shape = menuItemShapes(index, choices.size).shape,
+                        leadingIcon = { Icon(painterResource(icon), contentDescription = null) },
                         onClick = {
                             menu.close()
-                            onPhotos()
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.attach_camera)) },
-                        shape = menuItemShapes(1, 2).shape,
-                        leadingIcon = { Icon(painterResource(R.drawable.ic_photo_camera), contentDescription = null) },
-                        onClick = {
-                            menu.close()
-                            onCamera()
+                            pick()
                         },
                     )
                 }

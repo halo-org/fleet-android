@@ -118,7 +118,7 @@ class ComposerMotionTest {
     /** How far up the composer reaches, in dp. */
     private fun composer(): Float = compose.runOnIdle { insets.covered } / density
 
-    private fun attachBottom(): Float = compose.onNodeWithContentDescription("Attach images").fetchSemanticsNode().boundsInRoot.bottom
+    private fun attachBottom(): Float = compose.onNodeWithContentDescription("Attach media").fetchSemanticsNode().boundsInRoot.bottom
 
     private fun assertAtEnd() {
         val distance = compose.runOnIdle { scroll.distanceFromEnd() }

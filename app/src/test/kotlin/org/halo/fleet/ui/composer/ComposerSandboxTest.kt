@@ -20,7 +20,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import okhttp3.OkHttpClient
 import org.halo.fleet.api.FleetApi
-import org.halo.fleet.api.ImageFile
+import org.halo.fleet.api.AttachmentFile
 import org.halo.fleet.api.discardUpload
 import org.halo.fleet.api.upload
 import org.halo.fleet.session.ServerAddress
@@ -104,7 +104,7 @@ class ComposerSandboxTest {
 
         // An image-only message, uploaded in chunks and sent by reference.
         val png = Base64.getDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
-        composer.attach(id, listOf(ImageFile("dot.png", "image/png", png.size.toLong()) { png.inputStream() }))
+        composer.attach(id, listOf(AttachmentFile("dot.png", "image/png", png.size.toLong()) { png.inputStream() }))
         withTimeout(20.seconds) { while (composer.attachments.pending(id)) delay(20) }
         val blob = composer.attachments.ready(id).single().blobId
         composer.send(id, Delivery.Queue)

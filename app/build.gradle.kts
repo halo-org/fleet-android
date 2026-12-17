@@ -76,6 +76,8 @@ dependencies {
     implementation(libs.navigation3.runtime)
     implementation(libs.navigation3.ui)
     implementation(libs.okhttp)
+    implementation(libs.media3.exoplayer)
+    implementation(libs.media3.okhttp)
     implementation(libs.commonmark)
     implementation(libs.commonmark.autolink)
     implementation(libs.commonmark.strikethrough)

@@ -31,7 +31,7 @@ class DraftStoreTest {
         )
         val saved = SavedDrafts(
             texts = mapOf("7" to "Hello", NEW_AGENT to "Plan a trip"),
-            images = mapOf("7" to listOf(ImageRef("42", "cat.png", 1234))),
+            images = mapOf("7" to listOf(AttachmentRef("42", "cat.png", 1234))),
             unconfirmed = unconfirmed,
         )
         DraftStore(file, backgroundScope, io).saveNow(saved)
@@ -63,6 +63,6 @@ class DraftStoreTest {
         assertEquals(SavedDrafts(), store.read())
 
         file.writeText("""{"images":{"7":[{"blob_id":"https://example.com/x.png","name":"x","size":1},{"blob_id":"5","name":"y","size":2}]}}""")
-        assertEquals(mapOf("7" to listOf(ImageRef("5", "y", 2))), store.read().images)
+        assertEquals(mapOf("7" to listOf(AttachmentRef("5", "y", 2))), store.read().images)
     }
 }

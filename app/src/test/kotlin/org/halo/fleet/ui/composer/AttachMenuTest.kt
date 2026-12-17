@@ -48,6 +48,7 @@ class AttachMenuTest {
         val camera = ComponentName("org.example.camera", "org.example.camera.Capture")
         shadowOf(RuntimeEnvironment.getApplication().packageManager).run {
             addActivityIfNotPresent(camera)
+            addIntentFilterForActivity(camera, IntentFilter(MediaStore.ACTION_VIDEO_CAPTURE).apply { addCategory(Intent.CATEGORY_DEFAULT) })
             addIntentFilterForActivity(camera, IntentFilter(MediaStore.ACTION_IMAGE_CAPTURE).apply { addCategory(Intent.CATEGORY_DEFAULT) })
         }
     }
@@ -89,9 +90,11 @@ class AttachMenuTest {
     fun withACameraAppTheButtonOffersPhotosAndCamera() {
         addCamera()
         showComposer()
-        compose.onNodeWithContentDescription("Attach images").performClick()
-        compose.onNodeWithText("Photos").assertExists()
-        compose.onNodeWithText("Camera").assertExists()
+        compose.onNodeWithContentDescription("Attach media").performClick()
+        compose.onNodeWithText("Photos and videos").assertExists()
+        compose.onNodeWithText("Browse files").assertExists()
+        compose.onNodeWithText("Record video").assertExists()
+        compose.onNodeWithText("Take photo").assertExists()
         compose.waitForIdle()
         captureScreenRoboImage("src/test/screenshots/composer_attach_menu.png")
     }
@@ -100,19 +103,22 @@ class AttachMenuTest {
     fun backClosesTheMenuAndLeavesTheComposer() {
         addCamera()
         showComposer()
-        compose.onNodeWithContentDescription("Attach images").performClick()
-        compose.onNodeWithText("Camera").assertExists()
+        compose.onNodeWithContentDescription("Attach media").performClick()
+        compose.onNodeWithText("Take photo").assertExists()
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-        compose.onNodeWithText("Camera").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Attach images").assertExists()
+        compose.onNodeWithText("Take photo").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Attach media").assertExists()
         assertFalse(compose.activity.isFinishing)
     }
 
     @Test
-    fun withoutACameraAppTheButtonOpensThePhotoPicker() {
+    fun withoutACameraAppTheMenuStillOffersPickingFiles() {
         showComposer()
-        compose.onNodeWithContentDescription("Attach images").performClick()
-        compose.onNodeWithText("Camera").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Attach media").performClick()
+        compose.onNodeWithText("Take photo").assertDoesNotExist()
+        compose.onNodeWithText("Record video").assertDoesNotExist()
+        compose.onNodeWithText("Browse files").assertExists()
+        compose.onNodeWithText("Photos and videos").performClick()
         assertEquals(
             MediaStore.ACTION_PICK_IMAGES,
             shadowOf(compose.activity).nextStartedActivityForResult?.intent?.action,

@@ -1,0 +1,305 @@
+package org.halo.fleet.ui.conversation
+
+import android.content.Context
+import android.provider.DocumentsContract
+import android.view.TextureView
+import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.halo.fleet.R
+import org.halo.fleet.sync.ContentBlock
+import org.halo.fleet.ui.back.WindowPage
+import java.util.UUID
+
+@Composable
+internal fun MediaGroup(files: List<ContentBlock.Attachment>, images: BlobImages, message: String = "") {
+    for (file in files) key(file.blobId) { MediaCard(file, images, message = message) }
+}
+
+/** Neither a network request nor a decoder until the user presses play. */
+@Composable
+internal fun MediaCard(file: ContentBlock.Attachment, images: BlobImages, preview: Boolean = false, message: String = "") {
+    val video = file.mediaType == "video/mp4"
+    val label = file.name ?: stringResource(if (video) R.string.video_file else R.string.audio_file)
+    val context = LocalContext.current.applicationContext
+    val chat = LocalChatPlayback.current
+    val host = chat ?: rememberSaveable { UUID.randomUUID().toString() }
+    if (chat == null) PlaybackHost(images, host)
+    val owner = PlaybackKey(host, message, file.blobId)
+    val current = images.playback?.takeIf { it.owner == owner }
+    val playback = current?.takeUnless { it.failed }
+    val failed = current?.failed == true
+    val expanded = playback?.expanded == true
+    val play = { startPlayback(context, images, owner, label) }
+    if (preview) LaunchedEffect(owner) { if (current == null) play() }
+    Surface(
+        modifier = Modifier.widthIn(max = 336.dp).fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Column(Modifier.padding(6.dp)) {
+            if (video && playback != null && !expanded) Video(playback, Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (playback == null) {
+                    IconButton(onClick = play) {
+                        Icon(painterResource(R.drawable.ic_play), stringResource(R.string.play_media, label))
+                    }
+                }
+                Column(Modifier.weight(1f).padding(horizontal = 6.dp)) {
+                    Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+                    val description = if (failed) R.string.media_error else if (video) R.string.video_file else R.string.audio_file
+                    if (failed || file.name != null) Text(
+                        stringResource(description),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (video && playback != null) {
+                    IconButton(onClick = { playback.expanded = true }) {
+                        Icon(painterResource(R.drawable.ic_fullscreen), stringResource(R.string.media_fullscreen))
+                    }
+                }
+                if (!preview) SaveMedia(file, images)
+            }
+            if (playback != null && !expanded) Controls(playback, label)
+        }
+    }
+}
+
+internal val LocalChatPlayback = staticCompositionLocalOf<ChatState?> { null }
+internal data class PlaybackKey(val host: Any, val message: String, val blobId: String)
+
+/** The conversation owns playback across scrolling and rotation. A preview owns it until dismissal. */
+@Composable
+internal fun PlaybackHost(images: BlobImages, host: Any) {
+    val activity = LocalActivity.current
+    DisposableEffect(images, host) {
+        onDispose {
+            if (images.playback?.owner?.host == host && activity?.isChangingConfigurations != true) images.play(null)
+        }
+    }
+    val playback = images.playback?.takeIf { it.owner.host == host } ?: return
+    LifecycleStartEffect(playback) {
+        onStopOrDispose {
+            if (images.playback === playback && activity?.isChangingConfigurations != true) playback.player.pause()
+        }
+    }
+    if (playback.expanded) WindowPage(key = playback.owner, onBack = { playback.expanded = false }) {
+        Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
+            IconButton(onClick = { playback.expanded = false }) {
+                Icon(painterResource(R.drawable.ic_close), stringResource(R.string.media_close), tint = Color.White)
+            }
+            Video(playback, Modifier.weight(1f).fillMaxWidth())
+            Surface { Controls(playback, playback.label) }
+        }
+    }
+}
+
+/** One player follows the item between inline and full-screen views. */
+internal class Playback(val player: ExoPlayer, val owner: PlaybackKey, val label: String) : Player.Listener {
+    var expanded by mutableStateOf(false)
+    var failed by mutableStateOf(false)
+    var loading by mutableStateOf(true)
+    var playing by mutableStateOf(false)
+    var duration by mutableLongStateOf(0L)
+    var position by mutableLongStateOf(0L)
+    var aspect by mutableFloatStateOf(16f / 9f)
+    var speed by mutableFloatStateOf(1f)
+
+    override fun onPlayerError(error: PlaybackException) {
+        failed = true
+        expanded = false
+    }
+
+    override fun onEvents(player: Player, events: Player.Events) {
+        loading = player.playbackState == Player.STATE_BUFFERING
+        playing = player.isPlaying
+        duration = player.duration.coerceAtLeast(0L)
+        position = player.currentPosition
+        val size = player.videoSize
+        if (size.width > 0 && size.height > 0) aspect = size.width * size.pixelWidthHeightRatio / size.height
+    }
+
+    fun toggle() {
+        if (player.playWhenReady && player.playbackState != Player.STATE_ENDED) player.pause() else {
+            if (player.playbackState == Player.STATE_ENDED) player.seekTo(0L)
+            player.play()
+        }
+    }
+}
+
+@androidx.annotation.OptIn(UnstableApi::class)
+private fun startPlayback(context: Context, images: BlobImages, owner: PlaybackKey, label: String) {
+    val player = ExoPlayer.Builder(context).build()
+    val playback = Playback(player, owner, label)
+    images.play(playback)
+    player.addListener(playback)
+    player.setAudioAttributes(AudioAttributes.DEFAULT, true)
+    player.setHandleAudioBecomingNoisy(true)
+    player.setMediaSource(images.mediaSource(owner.blobId))
+    player.prepare()
+    player.play()
+}
+
+@Composable
+private fun Video(playback: Playback, modifier: Modifier) {
+    Box(modifier.background(Color.Black), contentAlignment = Alignment.Center) {
+        AndroidView(
+            factory = { TextureView(it).also(playback.player::setVideoTextureView) },
+            modifier = Modifier.aspectRatio(playback.aspect),
+            onRelease = { playback.player.clearVideoTextureView(it) },
+        )
+    }
+}
+
+@Composable
+private fun Controls(playback: Playback, label: String) {
+    LaunchedEffect(playback, playback.playing) {
+        while (playback.playing) {
+            playback.position = playback.player.currentPosition
+            delay(300)
+        }
+    }
+    var seeking by remember(playback) { mutableStateOf<Float?>(null) }
+    val position = seeking?.toLong() ?: playback.position
+    val seek = stringResource(R.string.media_seek)
+    Column(Modifier.fillMaxWidth()) {
+        Slider(
+            value = position.toFloat(),
+            valueRange = 0f..playback.duration.coerceAtLeast(1L).toFloat(),
+            enabled = playback.duration > 0,
+            onValueChange = { seeking = it },
+            onValueChangeFinished = {
+                seeking?.let { playback.player.seekTo(it.toLong()) }
+                seeking = null
+            },
+            modifier = Modifier.padding(horizontal = 12.dp).semantics { contentDescription = seek },
+        )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            IconButton(onClick = playback::toggle) {
+                val pause = playback.playing || playback.loading && playback.player.playWhenReady
+                val action = stringResource(if (pause) R.string.pause_media else R.string.play_media, label)
+                if (playback.loading) CircularProgressIndicator(Modifier.size(22.dp).semantics { contentDescription = action }, strokeWidth = 2.dp)
+                else Icon(painterResource(if (pause) R.drawable.ic_pause else R.drawable.ic_play), action)
+            }
+            Text("${mediaTime(position)} / ${mediaTime(playback.duration)}", style = MaterialTheme.typography.labelMedium)
+            val speed = "${playback.speed.toString().removeSuffix(".0")}×"
+            val description = stringResource(R.string.media_speed, speed)
+            TextButton(
+                onClick = {
+                    playback.speed = when (playback.speed) {
+                        1f -> 1.25f
+                        1.25f -> 1.5f
+                        1.5f -> 2f
+                        2f -> 0.75f
+                        else -> 1f
+                    }
+                    playback.player.setPlaybackSpeed(playback.speed)
+                },
+                modifier = Modifier.semantics { contentDescription = description },
+            ) { Text(speed) }
+        }
+    }
+}
+
+internal fun mediaTime(milliseconds: Long): String {
+    val seconds = milliseconds.coerceAtLeast(0) / 1000
+    return "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
+}
+
+internal enum class SaveStatus { Saving, Failed }
+
+@Composable
+private fun SaveMedia(file: ContentBlock.Attachment, images: BlobImages) {
+    val resolver = LocalContext.current.contentResolver
+    val scope = images.transfers ?: rememberCoroutineScope()
+    val id = file.blobId
+    val saving = images.saves[id] == SaveStatus.Saving
+    val failed = images.saves[id] == SaveStatus.Failed
+    val save = rememberLauncherForActivityResult(CreateDocument(file.mediaType)) { destination ->
+        if (destination != null) scope.launch {
+            images.saves[id] = SaveStatus.Saving
+            try {
+                withContext(Dispatchers.IO) {
+                    checkNotNull(resolver.openOutputStream(destination)).use { images.save(id, it) }
+                }
+                images.saves.remove(id)
+            } catch (error: Exception) {
+                images.saves[id] = SaveStatus.Failed
+                withContext(NonCancellable + Dispatchers.IO) {
+                    runCatching { DocumentsContract.deleteDocument(resolver, destination) }
+                }
+                if (error is CancellationException) throw error
+            }
+        }
+    }
+    if (failed) Text(stringResource(R.string.blob_save_failed), style = MaterialTheme.typography.bodySmall, modifier = Modifier.widthIn(max = 108.dp))
+    IconButton(enabled = !saving, onClick = {
+        val extension = when (file.mediaType) {
+            "audio/wav" -> "wav"
+            "audio/mp4" -> "m4a"
+            "audio/mpeg" -> "mp3"
+            else -> "mp4"
+        }
+        save.launch(file.name?.substringAfterLast('/')?.substringAfterLast('\\') ?: "clip.$extension")
+    }) {
+        if (saving) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+        else Icon(painterResource(R.drawable.ic_download), stringResource(R.string.blob_save))
+    }
+}

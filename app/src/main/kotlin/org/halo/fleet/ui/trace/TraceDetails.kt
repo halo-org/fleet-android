@@ -101,6 +101,7 @@ import org.halo.fleet.ui.back.BackPreviewHandler
 import org.halo.fleet.ui.back.backPreview
 import org.halo.fleet.ui.back.rememberBackPreviewState
 import org.halo.fleet.ui.conversation.ImageGroup
+import org.halo.fleet.ui.conversation.MediaGroup
 import org.halo.fleet.ui.conversation.OpenedImages
 import org.halo.fleet.ui.conversation.BlobImages
 import org.halo.fleet.ui.conversation.CopyButton
@@ -464,6 +465,7 @@ private fun Section(row: TraceRow, section: DetailSection, images: BlobImages, o
             SectionBody.None -> Unit
         }
         ImageGroup(section.images, images, MaterialTheme.shapes.large, onOpenImage)
+        MediaGroup(section.media, images)
     }
 }
 

@@ -23,8 +23,8 @@ import com.github.takahirom.roborazzi.captureScreenRoboImage
 import org.halo.fleet.ui.actions.statusMenu
 import org.halo.fleet.api.ConnectionState
 import org.halo.fleet.api.Connectivity
-import org.halo.fleet.api.ImageFile
-import org.halo.fleet.api.ImageUpload
+import org.halo.fleet.api.AttachmentFile
+import org.halo.fleet.api.AttachmentUpload
 import org.halo.fleet.api.SubscriptionStatus
 import org.halo.fleet.sync.AgentList
 import org.halo.fleet.sync.AgentListState
@@ -100,6 +100,22 @@ class ComposerScreenshotTest(private val appearance: Appearance) {
         assumeTrue(appearance in setOf(Appearance.PhoneLight, Appearance.PhoneDark, Appearance.TabletLight))
         captureScreen("composer_behind") {
             AgentWithComposer(SampleConversation.reading(), draft(""), ComposerAction.Interrupt(pending = false, enabled = true), queued = queued)
+        }
+    }
+
+    @Test
+    fun media() {
+        assumeTrue(appearance in setOf(Appearance.PhoneLight, Appearance.PhoneDark))
+        capture("composer_media") {
+            val audio = org.halo.fleet.sync.ContentBlock.Attachment("81", "audio/mp4", "Birdsong.m4a")
+            val video = org.halo.fleet.sync.ContentBlock.Attachment("82", "video/mp4", "Garden.mp4")
+            val chat = ChatState(load = LoadState.Ready, history = listOf(
+                ChatItem.UserMessage("event:1", "What bird is this?", emptyList(), listOf(audio, video)),
+            ))
+            val files = listOf(audio, video).map {
+                Attachment(checkNotNull(it.name), 200, null, null, AttachmentStatus.Ready(it.blobId), it.mediaType)
+            }
+            AgentWithComposer(chat, Draft("7", TextFieldState("Here’s another call"), files), steerOrQueue)
         }
     }
 
@@ -309,7 +325,7 @@ class ComposerScreenshotTest(private val appearance: Appearance) {
         name,
         size = 2048,
         source = null,
-        upload = ImageUpload(ImageFile(name, "image/png", 2048) { error("Not read here") }, "1"),
+        upload = AttachmentUpload(AttachmentFile(name, "image/png", 2048) { error("Not read here") }, "1"),
         status = status,
     )
 

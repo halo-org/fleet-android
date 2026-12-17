@@ -157,6 +157,6 @@ private fun rememberAttach(composer: Composer, key: String): (List<Uri>) -> Unit
     val resolver = LocalContext.current.contentResolver
     val scope = rememberCoroutineScope()
     return remember(composer, key, resolver) {
-        { uris -> scope.launch { composer.attach(key, imageFiles(resolver, uris)) } }
+        { uris -> scope.launch { composer.attach(key, attachmentFiles(resolver, uris)) } }
     }
 }

@@ -103,7 +103,7 @@ class TraceRendererTest {
         val output = event(
             "2",
             org.halo.fleet.sync.FleetJson.parseToJsonElement(
-                """{"type": "tool_result", "call_id": "a", "output": {"content": [{"type": "text", "text": "Two"}, {"type": "image", "blob_id": "7"}], "structured_content": {"n": 2}}}""",
+                """{"type": "tool_result", "call_id": "a", "output": {"content": [{"type": "text", "text": "Two"}, {"type": "image", "blob_id": "7"}, {"type":"attachment","media_type":"video/mp4","blob_id":"9"}], "structured_content": {"n": 2}}}""",
             ) as JsonObject,
         )
         val sections = detailSections(traceRows(listOf(call, output)).single())
@@ -111,6 +111,7 @@ class TraceRendererTest {
         assertEquals("{\n  \"count\": 2\n}", sections[0].copy?.value)
         assertEquals(SectionBody.Code("Two"), sections[1].body)
         assertEquals(listOf("7"), sections[1].images)
+        assertEquals("9", sections[1].media.single().blobId)
         assertEquals("{\n  \"n\": 2\n}", sections[2].copy?.value)
     }
 

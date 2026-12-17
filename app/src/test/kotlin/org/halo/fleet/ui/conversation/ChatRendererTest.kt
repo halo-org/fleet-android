@@ -33,6 +33,19 @@ import org.junit.Test
 /** What the chat shows of events, previews and activity, as Fleet Web's render.js does. */
 class ChatRendererTest {
 
+    @Test
+    fun `mixed attachments show one player per blob without placeholder text`() {
+        val audio = buildJsonObject {
+            put("type", "attachment")
+            put("media_type", "audio/mpeg")
+            put("blob_id", "77")
+            put("name", "call.mp3")
+        }
+        val item = chatItems(input("1", image("7"), audio, audio)).single() as ChatItem.UserMessage
+        assertEquals("", item.text)
+        assertEquals("77", item.media.single().blobId)
+    }
+
     private fun payload(cursor: String, build: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit): Event = Event.from(
         buildJsonObject {
             put("status", Event.SETTLED)

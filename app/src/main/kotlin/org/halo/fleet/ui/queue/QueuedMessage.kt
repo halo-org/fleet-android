@@ -1,6 +1,7 @@
 package org.halo.fleet.ui.queue
 
 import androidx.compose.runtime.Immutable
+import org.halo.fleet.api.AttachmentLimits
 import org.halo.fleet.sync.ContentBlock
 import org.halo.fleet.sync.MessageRecord
 import org.halo.fleet.sync.call
@@ -21,8 +22,8 @@ data class QueuedMessage(
     val removing: Boolean = false,
 ) {
     val text: String by lazy(LazyThreadSafetyMode.NONE) { oneLine(content) }
-    val images: Int = content.count { it is ContentBlock.Image }
-    val others: Int = content.count { it !is ContentBlock.Text && it !is ContentBlock.Image }
+    val images: Int = content.count { it is ContentBlock.Image || it is ContentBlock.Attachment && it.mediaType in AttachmentLimits.images }
+    val others: Int = content.count { it !is ContentBlock.Text } - images
 
     /** Sent by one of the agent's own tool calls, a background task. */
     val fromTask: Boolean get() = call != null

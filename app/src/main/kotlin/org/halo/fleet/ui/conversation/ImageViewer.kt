@@ -36,6 +36,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -43,9 +44,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.isUnspecified
-import androidx.compose.ui.geometry.center
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.center
+import androidx.compose.ui.geometry.isUnspecified
 import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -64,14 +65,16 @@ import androidx.compose.ui.window.DialogWindowProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.halo.fleet.R
+import org.halo.fleet.api.AttachmentLimits
+import org.halo.fleet.sync.ContentBlock
 import org.halo.fleet.ui.back.WindowPage
 import kotlin.math.abs
-import kotlin.math.min
 import kotlin.math.max
+import kotlin.math.min
 
 /**
  * The [opened] images over the whole window, on black under a bar with
@@ -110,7 +113,7 @@ fun ImageViewer(opened: OpenedImages, images: BlobImages, onClose: () -> Unit) {
                 Modifier.padding(padding).fillMaxSize(),
                 pageSpacing = PAGE_GAP,
             ) { page ->
-                ViewerPage(opened.ids[page], images, resting = pager.settledPage == page)
+                ViewerPage(opened.ids[page], images, opened.link, resting = pager.settledPage == page)
             }
         }
     }
@@ -130,10 +133,29 @@ private fun LightSystemBarIcons() {
 /** One image, fitted to its page. It goes back to fit once another page has [resting] in its place. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ViewerPage(id: String, images: BlobImages, resting: Boolean) {
+private fun ViewerPage(id: String, images: BlobImages, link: Boolean, resting: Boolean) {
     val zoom = remember { Zoom() }
     LaunchedEffect(resting) { if (!resting) zoom.reset() }
     BoxWithConstraints(Modifier.fillMaxSize().clipToBounds(), contentAlignment = Alignment.Center) {
+        if (link) {
+            val type by produceState<String?>(null, id) {
+                value = try {
+                    images.mediaType(id).orEmpty()
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    ""
+                }
+            }
+            if (type == null) {
+                LoadingIndicator(color = Color.White)
+                return@BoxWithConstraints
+            }
+            if (type in AttachmentLimits.media) {
+                MediaCard(ContentBlock.Attachment(id, checkNotNull(type)), images)
+                return@BoxWithConstraints
+            }
+        }
         // Twice the page keeps detail when zoomed in, within what one bitmap should hold.
         val width = (constraints.maxWidth * 2).coerceAtMost(MAX_VIEWER_PIXELS)
         val height = (constraints.maxHeight * 2).coerceAtMost(MAX_VIEWER_PIXELS)

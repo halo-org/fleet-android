@@ -45,7 +45,7 @@ import org.halo.fleet.ui.SampleConversation
 import org.halo.fleet.ui.composer.AgentComposer
 import org.halo.fleet.ui.composer.Composer
 import org.halo.fleet.ui.composer.DraftStore
-import org.halo.fleet.ui.composer.ImageRef
+import org.halo.fleet.ui.composer.AttachmentRef
 import org.halo.fleet.ui.conversation.ChatState
 import org.halo.fleet.ui.conversation.LoadState
 import org.halo.fleet.ui.theme.FleetTheme
@@ -317,7 +317,7 @@ class QueueSheetTest {
         show()
         val field = compose.onNode(hasSetTextAction())
         field.performTextReplacement("My draft")
-        compose.runOnIdle { composer.attachments.restore("7", listOf(ImageRef("3", "draft.png", 123))) }
+        compose.runOnIdle { composer.attachments.restore("7", listOf(AttachmentRef("3", "draft.png", 123))) }
         open("Queued: Compare these")
         compose.onNodeWithText("Edit").performClick()
         compose.onNodeWithText("Queued messages").assertDoesNotExist()

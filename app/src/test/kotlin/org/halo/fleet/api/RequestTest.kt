@@ -59,6 +59,15 @@ class RequestTest {
     private fun Request.text() = Buffer().also { body!!.writeTo(it) }.readUtf8()
 
     @Test
+    fun `saving a clip streams the authenticated blob into the chosen file`() = runTest {
+        val bytes = java.io.ByteArrayOutputStream()
+        api { it.reply(200, "abc") }.saveBlob(session, "72", bytes)
+        assertEquals("Bearer ${session.token}", sent.single().header("Authorization"))
+        assertEquals("/api/blobs/72", sent.single().url.encodedPath)
+        assertEquals("abc", bytes.toString())
+    }
+
+    @Test
     fun `reads JSON with its revision`() = runTest {
         val response = api { it.reply(200, """{"agents":[]}""", revision = "123456789012345678901234567890123456789") }
             .request(session, "/agents?inbox=unsettled&limit=100")
@@ -184,9 +193,9 @@ class RequestTest {
                     .build(),
             ),
         )
-        val file = ImageFile("image.png", "image/png", 4) { ByteArray(4).inputStream() }
+        val file = AttachmentFile("image.png", "image/png", 4) { ByteArray(4).inputStream() }
 
-        assertEquals("9", api.upload(session, ImageUpload(file, "5")))
+        assertEquals("9", api.upload(session, AttachmentUpload(file, "5")))
 
         assertEquals(listOf("POST /api/uploads", "HEAD /api/uploads/5", "PATCH /api/uploads/5", "POST /api/uploads/5/complete"), timeouts.map { it.first })
         assertTrue(timeouts.all { it.second == 30_000_000_000L })

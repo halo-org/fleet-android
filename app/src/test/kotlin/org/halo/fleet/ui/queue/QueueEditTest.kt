@@ -6,7 +6,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import org.halo.fleet.api.ImageFile
+import org.halo.fleet.api.AttachmentFile
 import org.halo.fleet.sync.ContentBlock
 import org.halo.fleet.ui.composer.Attachments
 import org.junit.Assert.assertEquals
@@ -19,11 +19,22 @@ import java.io.IOException
 /** Images being edited never belong to the agent's draft. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class QueueEditTest {
-    private val file = ImageFile("new.png", "image/png", 123) { error("Not read here") }
+    private val file = AttachmentFile("new.png", "image/png", 123) { error("Not read here") }
+
+    @Test
+    fun `adding audio preserves an unnamed video without inventing a filename`() = runTest {
+        val original = ContentBlock.Attachment("4", "video/mp4")
+        val message = QueuedMessage("2", listOf(original))
+        val edit = QueueEdit("7", message, Attachments(backgroundScope, { _, _ -> "42" }, {}, {}, {}))
+        assertNull(edit.content(message))
+        edit.attach { listOf(AttachmentFile("call.wav", "audio/wav", 10) { error("Not read here") }) }
+        runCurrent()
+        assertEquals(listOf(original, ContentBlock.Attachment("42", "audio/wav", "call.wav")), edit.content(message))
+    }
 
     @Test
     fun `a replacement waits for the upload and keeps every other attachment`() = runTest {
-        val picked = CompletableDeferred<List<ImageFile>>()
+        val picked = CompletableDeferred<List<AttachmentFile>>()
         val result = CompletableDeferred<String>()
         val uploads = Attachments(backgroundScope, { _, _ -> result.await() }, {}, {}, {})
         val message = queued("2", "", images = 2, others = 1)

@@ -48,7 +48,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import org.halo.fleet.R
-import org.halo.fleet.api.ImageFile
+import org.halo.fleet.api.AttachmentFile
 import org.halo.fleet.sync.ContentBlock
 import org.halo.fleet.ui.back.ViewBackHandler
 import org.halo.fleet.ui.back.rememberViewBackState
@@ -60,19 +60,28 @@ import org.halo.fleet.ui.composer.ComposerInput
 import org.halo.fleet.ui.composer.ComposerKey
 import org.halo.fleet.ui.composer.Draft
 import org.halo.fleet.ui.composer.ShortMessages
-import org.halo.fleet.ui.composer.imageFiles
+import org.halo.fleet.ui.composer.attachmentFiles
 import org.halo.fleet.ui.conversation.BlobImages
+import org.halo.fleet.ui.conversation.isMedia
 
-/** An unsaved draft just for this edit. Existing images are already on Fleet. */
+private val ContentBlock.isOther: Boolean get() = this !is ContentBlock.Text && !isMedia
+
+/** An unsaved draft just for this edit. Existing attachments are already on Fleet. */
 @Stable
 class QueueEdit(val agent: String, original: QueuedMessage, private val uploads: Attachments) {
     val id = original.id
     private val initial = messageText(original.content)
-    private val originalImages = original.content.filterIsInstance<ContentBlock.Image>()
+    private val originalFiles = original.content.filter { it.isMedia }
     private val images = mutableStateListOf<Attachment>().apply {
-        // Pending messages have blob IDs but no filenames or sizes. Fleet checks the combined size at save.
-        originalImages.forEachIndexed { index, image ->
-            add(Attachment("Image ${index + 1}", 0L, source = null, upload = null, AttachmentStatus.Ready(image.blobId)))
+        // Pending messages have no sizes. Fleet checks the combined size at save.
+        originalFiles.forEachIndexed { index, block ->
+            when (block) {
+                is ContentBlock.Image -> add(Attachment("Image ${index + 1}", 0L, null, null, AttachmentStatus.Ready(block.blobId)))
+                is ContentBlock.Attachment -> add(
+                    Attachment(block.name ?: "Attachment ${index + 1}", 0L, null, null, AttachmentStatus.Ready(block.blobId), block.mediaType, block.name),
+                )
+                else -> Unit
+            }
         }
     }
     val draft = Draft(id, TextFieldState(initial, TextRange(initial.length)), images)
@@ -91,10 +100,10 @@ class QueueEdit(val agent: String, original: QueuedMessage, private val uploads:
         internal set
 
     fun canSave(message: QueuedMessage?): Boolean = !closed && !saving && message?.id == id && reading == 0 &&
-        images.all { it.blobId != null } && (images.isNotEmpty() || message.others > 0 || draft.text.text.isNotBlank())
+        images.all { it.blobId != null } && (images.isNotEmpty() || message.content.any { it.isOther } || draft.text.text.isNotBlank())
 
     /** Count the time spent reading the picked files as well as uploading them. */
-    suspend fun attach(read: suspend () -> List<ImageFile>) {
+    suspend fun attach(read: suspend () -> List<AttachmentFile>) {
         if (closed || saving) return
         reading++
         try {
@@ -124,20 +133,23 @@ class QueueEdit(val agent: String, original: QueuedMessage, private val uploads:
         images.forEach(uploads::release)
     }
 
-    /** Keep Fleet's latest blocks on a text-only edit, including images changed elsewhere. */
+    /** Keep Fleet's latest blocks on a text-only edit, including attachments changed elsewhere. */
     fun content(message: QueuedMessage): List<ContentBlock>? {
         val text = draft.text.text.toString()
-        val pictures = images.map { ContentBlock.Image(checkNotNull(it.blobId)) }
-        if (pictures == originalImages && text == initial) return null
+        val files = images.map {
+            val id = checkNotNull(it.blobId)
+            if (it.mediaType == null) ContentBlock.Image(id) else ContentBlock.Attachment(id, it.mediaType, it.filename)
+        }
+        if (files == originalFiles && text == initial) return null
         val blocks = if (text == initial) message.content else editedContent(message.content, text)
-        if (pictures == originalImages) return blocks
-        // Replace images in place so other blocks keep their order. Append any extra images.
-        val remaining = pictures.iterator()
+        if (files == originalFiles) return blocks
+        // Replace attachments in place so other blocks keep their order.
+        val remaining = files.iterator()
         return buildList {
             for (block in blocks) {
-                if (block !is ContentBlock.Image) add(block) else if (remaining.hasNext()) add(remaining.next())
+                if (!block.isMedia) add(block) else if (remaining.hasNext()) add(remaining.next())
             }
-            for (picture in remaining) add(picture)
+            for (file in remaining) add(file)
         }
     }
 
@@ -260,7 +272,7 @@ internal fun QueueEditBar(
         readOnly = edit.saving,
         messages = messages,
         images = images,
-        onAttach = { uris -> scope.launch { edit.attach { imageFiles(resolver, uris) } } },
+        onAttach = { uris -> scope.launch { edit.attach { attachmentFiles(resolver, uris) } } },
         onRetry = edit::retry,
         onRemove = edit::remove,
         modifier = modifier.viewBack(back).onKeyEvent { event ->
@@ -279,7 +291,7 @@ internal fun QueueEditBar(
                 Icon(painterResource(R.drawable.ic_edit), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
                 Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             }
-            val others = message?.others ?: 0
+            val others = message?.content?.count { it.isOther } ?: 0
             if (others > 0) {
                 Text(
                     pluralStringResource(R.plurals.attachments_count, others, others),

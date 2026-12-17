@@ -20,36 +20,38 @@ import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.halo.fleet.api.AttachmentLimits
 import java.io.File
 import java.util.UUID
 import kotlin.time.Duration.Companion.days
 
-/**
- * Takes one photo with the system camera, which needs no camera
- * permission, and gives it to [onTaken]. The camera writes it to the app's
- * cache, so it stays out of the gallery. The photo's address is kept across
- * the app being stopped while the camera is open. Returns null when no
- * camera app is installed.
- */
+/** Captures into Fleet's private cache. The destination outlives recreation while the camera is open. */
 @Composable
-fun rememberCameraCapture(onTaken: (Uri) -> Unit): (() -> Unit)? {
+fun rememberCameraCapture(video: Boolean, onTaken: (Uri) -> Unit): (() -> Unit)? {
     val context = LocalContext.current
-    val available = remember(context) { Intent(MediaStore.ACTION_IMAGE_CAPTURE).resolveActivity(context.packageManager) != null }
+    val action = if (video) MediaStore.ACTION_VIDEO_CAPTURE else MediaStore.ACTION_IMAGE_CAPTURE
+    val available = remember(context, action) { Intent(action).resolveActivity(context.packageManager) != null }
+    val contract = remember(video) {
+        if (video) object : ActivityResultContracts.CaptureVideo() {
+            override fun createIntent(context: Context, input: Uri): Intent =
+                super.createIntent(context, input).putExtra(MediaStore.EXTRA_SIZE_LIMIT, AttachmentLimits.MAX_TOTAL_BYTES)
+        } else ActivityResultContracts.TakePicture()
+    }
     var pending by rememberSaveable { mutableStateOf<Uri?>(null) }
     val currentOnTaken by rememberUpdatedState(onTaken)
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
-        val photo = pending
+    val camera = rememberLauncherForActivityResult(contract) { taken ->
+        val destination = pending
         pending = null
-        if (taken && photo != null) currentOnTaken(photo)
+        if (taken && destination != null) currentOnTaken(destination)
     }
     val scope = rememberCoroutineScope()
     if (!available) return null
     return {
         scope.launch {
-            val photo = withContext(Dispatchers.IO) { newPhoto(context) }
-            pending = photo
+            val destination = withContext(Dispatchers.IO) { newCapture(context, if (video) "mp4" else "jpg") }
+            pending = destination
             try {
-                camera.launch(photo)
+                camera.launch(destination)
             } catch (_: ActivityNotFoundException) {
                 pending = null
             }
@@ -57,12 +59,14 @@ fun rememberCameraCapture(onTaken: (Uri) -> Unit): (() -> Unit)? {
     }
 }
 
-/** A new file for a photo, after clearing those old enough to have been sent or dropped. */
-private fun newPhoto(context: Context): Uri {
+/** A new file for a capture, after clearing those old enough to have been sent or dropped. */
+private fun newCapture(context: Context, extension: String): Uri {
     val folder = File(context.cacheDir, "camera").apply { mkdirs() }
     val old = System.currentTimeMillis() - KEPT_FOR.inWholeMilliseconds
     folder.listFiles()?.filter { it.lastModified() < old }?.forEach(File::delete)
-    return FileProvider.getUriForFile(context, "${context.packageName}.files", File(folder, "${UUID.randomUUID()}.jpg"))
+    val file = File(folder, "${UUID.randomUUID()}.$extension")
+    val name = if (extension == "mp4") "Video.mp4" else "Photo.jpg"
+    return FileProvider.getUriForFile(context, "${context.packageName}.files", file, name)
 }
 
 private val KEPT_FOR = 2.days

@@ -1,6 +1,7 @@
 package org.halo.fleet.ui.conversation
 
 import androidx.compose.runtime.Immutable
+import org.halo.fleet.api.AttachmentLimits
 import org.halo.fleet.api.isBlobId
 import org.halo.fleet.sync.ContentBlock
 import org.halo.fleet.sync.ConversationState
@@ -29,13 +30,13 @@ sealed interface ChatItem {
     val key: String
 
     /** The user's message, with its images' blob IDs. */
-    data class UserMessage(override val key: String, val text: String, val images: List<String>) : ChatItem
+    data class UserMessage(override val key: String, val text: String, val images: List<String>, val media: List<ContentBlock.Attachment> = emptyList()) : ChatItem
 
     /**
      * A message one of the agent's tool calls sent, such as a monitor
      * reporting a failed build: a quiet note rather than the user's own.
      */
-    data class TaskMessage(override val key: String, val text: String, val images: List<String>) : ChatItem
+    data class TaskMessage(override val key: String, val text: String, val images: List<String>, val media: List<ContentBlock.Attachment> = emptyList()) : ChatItem
 
     /**
      * A run of the agent's text as Markdown, with [copyText] once it is
@@ -47,7 +48,7 @@ sealed interface ChatItem {
     }
 
     /** Images a tool returned. */
-    data class ToolImages(override val key: String, val images: List<String>) : ChatItem
+    data class ToolImages(override val key: String, val images: List<String>, val media: List<ContentBlock.Attachment> = emptyList()) : ChatItem
 
     data class Marker(override val key: String, val kind: MarkerKind) : ChatItem
 
@@ -208,7 +209,11 @@ fun chatItems(event: Event): List<ChatItem> {
                 agentReply(if (run == 0) key else "$key:$run", texts, copyText = texts.joinToString("\n\n"))
             }
         }
-        is EventPayload.ToolResult -> imageIds(payload.output.content).takeIf { it.isNotEmpty() }?.let { ChatItem.ToolImages(key, it) }
+        is EventPayload.ToolResult -> {
+            val images = imageIds(payload.output.content)
+            val media = playableMedia(payload.output.content)
+            if (images.isEmpty() && media.isEmpty()) null else ChatItem.ToolImages(key, images, media)
+        }
         // The interim output is for the model. Trace shows it with its call.
         is EventPayload.ToolCallDetached -> null
         is EventPayload.Compaction -> ChatItem.Marker(key, MarkerKind.Compacted)
@@ -336,15 +341,31 @@ private fun agentReply(key: String, texts: List<String>, copyText: String?): Cha
 /** A message the agent received: the user's own, or one from a background task. */
 private fun inputMessage(key: String, content: List<ContentBlock>, origin: MessageOrigin?): ChatItem {
     // Blocks the chat cannot show are named, as in “[document]”.
-    val text = content.filter { it !is ContentBlock.Image }.joinToString("\n\n") { block ->
+    val text = content.filterNot { it.isMedia }.joinToString("\n\n") { block ->
         if (block is ContentBlock.Text) block.text else "[${block.type}]"
     }
-    return if (origin.call != null) ChatItem.TaskMessage(key, text, imageIds(content)) else ChatItem.UserMessage(key, text, imageIds(content))
+    val images = imageIds(content)
+    val media = playableMedia(content)
+    return if (origin.call != null) ChatItem.TaskMessage(key, text, images, media) else ChatItem.UserMessage(key, text, images, media)
 }
 
 /** Valid attachments in display order, with one preview per blob. */
 fun imageIds(content: List<ContentBlock>): List<String> =
-    content.filterIsInstance<ContentBlock.Image>().map { it.blobId }.filter(::isBlobId).distinct()
+    content.mapNotNull {
+        when (it) {
+            is ContentBlock.Image -> it.blobId
+            is ContentBlock.Attachment -> if (it.mediaType in AttachmentLimits.images) it.blobId else null
+            else -> null
+        }
+    }.filter(::isBlobId).distinct()
+
+internal val ContentBlock.isMedia: Boolean
+    get() = this is ContentBlock.Image || this is ContentBlock.Attachment && mediaType in AttachmentLimits.types
+
+internal fun playableMedia(content: List<ContentBlock>): List<ContentBlock.Attachment> =
+    content.filterIsInstance<ContentBlock.Attachment>()
+        .filter { it.mediaType in AttachmentLimits.media && isBlobId(it.blobId) }
+        .distinctBy { it.blobId }
 
 /** Whether a loaded event after the preview's input ends it, as [org.halo.fleet.sync.Conversation] decides. */
 private fun Preview.isCommittedBy(events: List<Event>): Boolean {

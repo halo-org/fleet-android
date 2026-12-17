@@ -470,7 +470,7 @@ class QueueChangesTest {
                                 put("type", "image")
                                 put("blob_id", block.blobId)
                             }
-                            is ContentBlock.Unknown -> error("Not used here")
+                            is ContentBlock.Attachment, is ContentBlock.Unknown -> error("Not used here")
                         }
                     }
                 },

@@ -50,7 +50,7 @@ import org.halo.fleet.R
  * closing is not taken for it and reopened at the page it was left on.
  */
 @Immutable
-class OpenedImages(val ids: List<String>, val start: Int)
+class OpenedImages(val ids: List<String>, val start: Int, val link: Boolean = false)
 
 /**
  * Images that came together, as in one message: a lone image in its own

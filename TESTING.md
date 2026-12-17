@@ -151,12 +151,14 @@ These need a Fleet tool that sends messages to its agent, which none does yet.
 
 - [ ] When a background task sends a message, look at chat, the queue and Trace. → Chat shows a quiet note marked “Background task”, not your bubble; a queued one has a dot rather than a clock; Trace's row names the call, and its details lead to the call.
 
-## Images and attachments
+## Images, audio and video
 
-- [ ] Attach with the button and choose **Photos**. → The system photo picker opens, with no storage permission asked; picked images become tiles that upload.
-- [ ] With the keyboard up, tap the attach button. → Photos and Camera open just above it, the keyboard stays up, and Back closes the menu without leaving the agent.
-- [ ] Attach with the button and choose **Camera**. → The camera app opens to take one photo, with no camera permission asked. Keep it. → It becomes a tile that uploads, and it is not in the gallery. Cancel instead. → Nothing is attached.
-- [ ] Choose **Camera**, then force Fleet to close while the camera is open (`adb shell am kill org.halo.fleet` from another device, or Developer options → Don't keep activities), take the photo and keep it. → Fleet returns to the same draft with the photo attached.
+- [ ] With the keyboard open, tap **Attach media**. → The menu opens above it. Back closes just the menu. Camera actions appear only if an app handles them.
+- [ ] Choose **Photos and videos**. → The system picker accepts a photo and a video together without a storage permission prompt.
+- [ ] Choose **Take photo** or **Record video**. → The camera app opens without Fleet asking for camera or microphone permission. Keep the result. → It uploads, not to the gallery. Cancel instead. → Nothing is attached. Repeat with Fleet killed while the camera is open (`adb shell am kill org.halo.fleet`). → The result returns to the same draft.
+- [ ] Choose **Browse files** and add WAV, MP3 and M4A files (including an M4A from Downloads). Also try sharing audio and video to Fleet and to a Ready agent, pasting and dropping. → Tiles upload without sending. Try an unsupported file or a total over 40 MiB. → The error explains the limit.
+- [ ] Preview an uploaded clip, restart and send the mixed draft with no text. Queue another, then edit it to replace a clip. → File names, types and order survive; the normal draft stays separate.
+- [ ] Play audio, then video in chat and in expanded Trace output. → No autoplay; starting another clip stops the first. Seek, change speed, scroll the playing message offscreen and back, then rotate in full screen. → Playback continues. Background Fleet or disconnect headphones. → Playback pauses. Save the original to Files on a slow connection, scroll away and open it. Interrupt a save. → No partial file remains. Try an unavailable clip. → Retry and save are still accessible.
 - [ ] Paste a copied image into the composer, and insert a GIF from the keyboard. → Each becomes a tile that uploads.
 - [ ] On a tablet, drag an image from Files onto the composer. → It becomes a tile.
 - [ ] Share an image from Photos or Files to Fleet. → The new-agent page opens with the image attached.

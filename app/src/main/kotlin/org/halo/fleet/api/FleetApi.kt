@@ -1,5 +1,10 @@
 package org.halo.fleet.api
 
+import androidx.media3.common.MediaItem
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
@@ -29,6 +34,7 @@ import okio.ByteString.Companion.encodeUtf8
 import org.halo.fleet.session.ServerAddress
 import org.halo.fleet.session.Session
 import java.io.IOException
+import java.io.OutputStream
 import java.io.InterruptedIOException
 import java.net.ConnectException
 import java.net.UnknownHostException
@@ -168,10 +174,49 @@ class FleetApi(
         return download(session, "/blobs/$id").bytes
     }
 
+    /** Reads media on demand through the same no-redirect HTTP client as other API calls. */
+    @androidx.annotation.OptIn(UnstableApi::class)
+    fun mediaSource(session: Session, id: String): MediaSource {
+        require(isBlobId(id))
+        val url = session.server.endpoint("/blobs/$id")
+        val http = OkHttpDataSource.Factory { request ->
+            require(request.url == url)
+            client.newCall(request.newBuilder().header("Authorization", "Bearer ${session.token}").build())
+        }
+        return ProgressiveMediaSource.Factory(http).createMediaSource(MediaItem.fromUri(url.toString()))
+    }
+
+    /** Saves the original without holding the whole file in memory. */
+    suspend fun saveBlob(session: Session, id: String, output: OutputStream) = withContext(Dispatchers.IO) {
+        require(isBlobId(id))
+        val request = Request.Builder()
+            .url(session.server.endpoint("/blobs/$id"))
+            .header("Authorization", "Bearer ${session.token}")
+            .build()
+        // As with live reads, time out a stalled connection, not a long transfer.
+        val call = streamClient.newCall(request)
+        call.await().use { response ->
+            call.cancelWith {
+                if (!response.isSuccessful) throw apiError(session, response.code, response.body.string())
+                val length = response.body.contentLength()
+                if (length !in 1..AttachmentLimits.MAX_TOTAL_BYTES) throw IOException("Invalid file size")
+                response.body.source().let { source ->
+                    val buffer = ByteArray(64 * 1024)
+                    var remaining = length
+                    while (remaining > 0) {
+                        val read = source.read(buffer, 0, minOf(remaining, buffer.size.toLong()).toInt())
+                        if (read <= 0) throw IOException("Incomplete file")
+                        output.write(buffer, 0, read)
+                        remaining -= read
+                    }
+                }
+            }
+        }
+    }
+
     /**
      * Reads the bytes at [path], such as a skill's file, with the `ETag`
-     * they were read at. Anything over 10 MiB, the most Fleet stores in a
-     * blob or a skill file, is refused rather than held.
+     * they were read at. Anything over 10 MiB is refused rather than held.
      *
      * @throws ApiError when Fleet answers with an error status.
      * @throws IOException when there is no answer or the file is too large.

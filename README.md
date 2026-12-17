@@ -4,16 +4,23 @@ An Android client for [Fleet](https://github.com/halo-org/fleet), the agent
 harness. It signs in to a Fleet server with its admin token and does what
 [Fleet Web](https://github.com/halo-org/fleet-web) does: it lists agents by
 inbox, starts agents from the server's roles and their parameters, shows each
-conversation as chat with Markdown and images and the tool calls, models and
+conversation as chat with Markdown and media and the tool calls, models and
 subagents in Trace, and sends, steers, queues and interrupts. Queued messages
 can be reordered, removed or edited until their turn. **Edit** opens the
-message in the composer, where you can change its text and images. Saving or
+message in the composer, where you can change its text and attachments. Saving or
 cancelling brings your unsent draft back. Messages from an agent's background
 tasks show as theirs rather than yours. It also renames,
 pins, snoozes, settles and deletes agents, edits roles and skills, manages
 providers, plugins and their sign-ins, charts the tokens Fleet has used,
 and notifies you when an agent finishes.
 [PARITY.md](PARITY.md) lists each behavior and how the app matches it.
+
+**Attach media** takes images, WAV, MP3, M4A and MP4 files, including through
+Android's share sheet. Choose **Browse files** for audio or **Record video**
+to use the camera app. Fleet doesn't need camera or microphone permission.
+Audio and video require Fleet #110. Playback uses AndroidX Media3 with OkHttp
+for seeking through authenticated blobs. Media3 depends on Guava, a Java
+library. Neither requires Google Play services.
 
 ## Install
 
@@ -103,9 +110,9 @@ secrets it skips signing and uploads nothing.
 
 - **Minimum Android 17 (API 37).** The app targets what current GrapheneOS
   ships, so it uses the newest platform APIs without compatibility code.
-- **No Google dependencies.** No Play services, Firebase or Play libraries,
-  so the app works fully on a de-Googled phone. Dependencies are AndroidX,
-  Compose, Kotlin's own libraries, OkHttp and commonmark.
+- **No Google Play dependencies.** No Play services, Firebase or Play libraries,
+  so the app works fully on a de-Googled phone. Direct dependencies are AndroidX
+  (including Compose and Media3), Kotlin's own libraries, OkHttp and commonmark.
 - **UnifiedPush behind an interface.** Notifications reach the app through
   `PushTransport`, so a Firebase Cloud Messaging transport could be added
   later as an optional build flavor without the default build depending on

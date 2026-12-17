@@ -18,8 +18,8 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import org.halo.fleet.api.ImageFile
-import org.halo.fleet.api.ImageUpload
+import org.halo.fleet.api.AttachmentFile
+import org.halo.fleet.api.AttachmentUpload
 import org.halo.fleet.ui.SampleConversation
 import org.halo.fleet.ui.WithComposer
 import org.halo.fleet.ui.queue.queued
@@ -48,7 +48,7 @@ class ComposerSpaceTest {
             "photo.png",
             size = 2048,
             source = null,
-            upload = ImageUpload(ImageFile("photo.png", "image/png", 2048) { error("Not read here") }, "1"),
+            upload = AttachmentUpload(AttachmentFile("photo.png", "image/png", 2048) { error("Not read here") }, "1"),
             status = AttachmentStatus.Ready("1"),
         )
         val text = (1..draftLines).joinToString("\n") { "Line $it of a long message" }
@@ -87,7 +87,7 @@ class ComposerSpaceTest {
     @Config(qualifiers = "w412dp-h500dp")
     fun `a long draft above the keyboard keeps the buttons and image whole and scrolls itself`() {
         show()
-        for (button in listOf("Attach images", "Queue for the next turn")) {
+        for (button in listOf("Attach media", "Queue for the next turn")) {
             compose.onNodeWithContentDescription(button).assertHeightIsEqualTo(40.dp).assertTouchHeightIsEqualTo(48.dp).assertTouchWidthIsEqualTo(48.dp)
         }
         compose.onNodeWithContentDescription(SEND).assertHeightIsEqualTo(48.dp).assertWidthIsEqualTo(48.dp)
@@ -103,7 +103,7 @@ class ComposerSpaceTest {
     fun `with very little room the queued messages give way to two lines of the draft`() {
         show()
         compose.onNodeWithContentDescription(SEND).assertHeightIsEqualTo(48.dp)
-        compose.onNodeWithContentDescription("Attach images").assertHeightIsEqualTo(40.dp)
+        compose.onNodeWithContentDescription("Attach media").assertHeightIsEqualTo(40.dp)
         compose.onNodeWithContentDescription("photo.png", useUnmergedTree = true).assertHeightIsEqualTo(72.dp)
         compose.onNode(field).assertHeightIsAtLeast(TWO_LINES)
         compose.onNodeWithContentDescription("Queued messages").assertTopIsAtLeast(0.dp)

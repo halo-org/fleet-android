@@ -468,7 +468,7 @@ private fun styled(text: AnnotatedString, link: Color, references: MarkdownImage
         for (range in urls) addLink(LinkAnnotation.Url(range.item, linkStyles), range.start, range.end)
         if (references != null) for (range in blobs) {
             val link = LinkAnnotation.Clickable(range.item, linkStyles) {
-                references.open(OpenedImages(listOf(range.item), 0))
+                references.open(OpenedImages(listOf(range.item), 0, link = true))
             }
             addLink(link, range.start, range.end)
         }

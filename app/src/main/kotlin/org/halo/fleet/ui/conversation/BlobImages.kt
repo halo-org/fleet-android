@@ -7,11 +7,18 @@ import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.BitmapDrawable
 import android.util.LruCache
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.media3.exoplayer.source.MediaSource
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.OutputStream
 import java.nio.ByteBuffer
 import kotlin.math.max
 import kotlin.math.min
@@ -26,7 +33,21 @@ import kotlin.math.roundToInt
 class BlobImages(
     private val fetch: suspend (id: String) -> ByteArray,
     private val decoding: CoroutineDispatcher = Dispatchers.Default,
+    internal val transfers: CoroutineScope? = null,
+    internal val mediaSource: (String) -> MediaSource = { error("No playback") },
+    internal val save: suspend (String, OutputStream) -> Unit = { _, _ -> error("No storage") },
+    internal val mediaType: suspend (String) -> String? = { null },
 ) {
+    internal var playback by mutableStateOf<Playback?>(null)
+        private set
+    internal val saves = mutableStateMapOf<String, SaveStatus>()
+
+    /** One decoder for the session, independent of whether the playing row is visible. */
+    internal fun play(next: Playback?) {
+        playback?.player?.release()
+        playback = next
+    }
+
     private val bitmaps = object : LruCache<String, Bitmap>(BITMAP_BYTES) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
     }

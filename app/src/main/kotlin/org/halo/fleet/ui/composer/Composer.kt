@@ -11,9 +11,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -27,16 +27,26 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import org.halo.fleet.api.ApiError
 import org.halo.fleet.api.ApiResponse
-import org.halo.fleet.api.ImageFile
-import org.halo.fleet.api.ImageUpload
+import org.halo.fleet.api.AttachmentFile
+import org.halo.fleet.api.AttachmentUpload
 import org.halo.fleet.api.WriteOperation
 import org.halo.fleet.api.failureMessage
 import org.halo.fleet.api.newId
 import org.halo.fleet.api.prepareWrite
+import org.halo.fleet.sync.ContentBlock
+import org.halo.fleet.sync.contentJson
 import org.halo.fleet.sync.initialTitle
 import org.halo.fleet.ui.newagent.NewAgentInput
 
-/** A draft: its text and its images. */
+private fun attachmentTitle(files: List<AttachmentRef>): String = when {
+    files.isEmpty() -> "Message"
+    files.all { it.mediaType == null || it.mediaType.startsWith("image/") } -> "Image"
+    files.all { it.mediaType == "video/mp4" } -> "Video"
+    files.all { it.mediaType?.startsWith("audio/") == true } -> "Audio"
+    else -> "Attachments"
+}
+
+/** A draft: its text and its attachments. */
 @Stable
 class Draft internal constructor(val key: String, val text: TextFieldState, val images: List<Attachment>) {
     internal var saving: Job? = null
@@ -64,7 +74,7 @@ sealed interface ComposerEvent {
 
 /**
  * The composer for the signed-in session, as Fleet Web's sending code keeps
- * it: a draft for each agent and for the new-agent page, their images, the
+ * it: a draft for each agent and for the new-agent page, their attachments, the
  * send in progress, interrupts, and the one send that may not have reached
  * Fleet.
  *
@@ -79,7 +89,7 @@ class Composer(
     private val scope: CoroutineScope,
     private val store: DraftStore,
     private val write: suspend (WriteOperation) -> ApiResponse,
-    upload: suspend (ImageUpload, onProgress: (Float) -> Unit) -> String,
+    upload: suspend (AttachmentUpload, onProgress: (Float) -> Unit) -> String,
     discardUpload: suspend (uploadId: String) -> Unit,
     private val isDeleted: (agent: String) -> Boolean,
     removals: Flow<List<String>>,
@@ -147,8 +157,8 @@ class Composer(
         draft
     }
 
-    /** Attaches [files] to draft [key], once the saved drafts are read, so that they join any images saved with it. */
-    suspend fun attach(key: String, files: List<ImageFile>) {
+    /** Attaches [files] to draft [key], once the saved drafts are read, so that they join any attachments saved with it. */
+    suspend fun attach(key: String, files: List<AttachmentFile>) {
         loaded.await()
         attachments.add(key, files)
     }
@@ -271,11 +281,10 @@ class Composer(
                         put("text", fingerprint.text)
                     }
                 }
-                for (image in fingerprint.images) {
-                    addJsonObject {
-                        put("type", "image")
-                        put("blob_id", image.blobId)
-                    }
+                for (file in fingerprint.images) {
+                    val block = if (file.mediaType == null) ContentBlock.Image(file.blobId)
+                    else ContentBlock.Attachment(file.blobId, file.mediaType, file.name)
+                    add(contentJson(block))
                 }
             }
         }
@@ -288,7 +297,7 @@ class Composer(
                     put("id", agent)
                     put("role", fingerprint.role)
                     put("parameters", fingerprint.parameters ?: JsonObject(emptyMap()))
-                    put("title", initialTitle(fingerprint.text, if (fingerprint.images.isEmpty()) "Message" else "Image"))
+                    put("title", initialTitle(fingerprint.text, attachmentTitle(fingerprint.images)))
                     put("message", message)
                 },
             )
@@ -323,7 +332,7 @@ class Composer(
             // A deleted agent takes its draft with it.
             if (isDeleted(pending.agentId)) return
             if (fingerprint.images.isNotEmpty() && e is ApiError && e.status == 404 && e.code == "not_found") {
-                messages.show("An image expired or was deleted. Remove it and attach it again.", agent = pending.agentId)
+                messages.show("An attachment expired or was deleted. Remove it and attach it again.", agent = pending.agentId)
             } else {
                 messages.show("${failureMessage(e)} Your draft is kept.", ShortMessage.Action(RETRY, retry), agent = pending.agentId)
             }
@@ -343,7 +352,7 @@ class Composer(
         mutableEvents.tryEmit(ComposerEvent.Restored(fingerprint))
     }
 
-    /** Forgets deleted agents: their drafts, images, unconfirmed send and messages. */
+    /** Forgets deleted agents: their drafts, attachments, unconfirmed send and messages. */
     private fun forget(agents: List<String>) {
         for (agent in agents) {
             drafts.remove(agent)?.saving?.cancel()

@@ -337,6 +337,7 @@ internal fun ChatList(
             LocalBringIntoViewSpec provides focusScrolling,
             LocalSelectText provides selectText,
             LocalMarkdownImages provides references,
+            LocalChatPlayback provides chat,
         ) {
             LazyColumn(
                 state = list,
@@ -444,6 +445,7 @@ internal fun ChatList(
             }
         }
     }
+    PlaybackHost(images, chat)
     viewing?.let { ImageViewer(it, images, onClose = { viewing = null }) }
     selecting?.let { SelectTextDialog(it, onClose = { selecting = null }) }
 }
@@ -557,9 +559,10 @@ private fun UserMessage(message: ChatItem.UserMessage, images: BlobImages, onOpe
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         ImageGroup(message.images, images, UserBubble, onOpenImage)
+        MediaGroup(message.media, images, message.key)
         if (message.text.isNotEmpty()) {
             Surface(
-                shape = if (message.images.isEmpty()) UserBubble else UserBubbleUnderImages,
+                shape = if (message.images.isEmpty() && message.media.isEmpty()) UserBubble else UserBubbleUnderImages,
                 color = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
             ) {
@@ -607,6 +610,7 @@ private fun TaskMessage(message: ChatItem.TaskMessage, images: BlobImages, onOpe
             }
         }
         ImageGroup(message.images, images, MaterialTheme.shapes.large, onOpenImage)
+        MediaGroup(message.media, images, message.key)
     }
 }
 
@@ -632,11 +636,12 @@ private fun AgentReply(reply: ChatItem.AgentReply, modifier: Modifier) {
 private fun ToolImages(item: ChatItem.ToolImages, images: BlobImages, onOpenImage: (OpenedImages) -> Unit, modifier: Modifier) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            stringResource(R.string.tool_images),
+            stringResource(if (item.media.isEmpty()) R.string.tool_images else R.string.tool_attachments),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         ImageGroup(item.images, images, MaterialTheme.shapes.large, onOpenImage)
+        MediaGroup(item.media, images, item.key)
     }
 }
 

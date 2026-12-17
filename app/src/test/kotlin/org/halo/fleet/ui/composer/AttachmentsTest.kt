@@ -6,7 +6,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.halo.fleet.api.ApiError
-import org.halo.fleet.api.ImageFile
+import org.halo.fleet.api.AttachmentFile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -15,6 +15,13 @@ import org.junit.Test
 /** The images of drafts: limits, the upload queue, retrying and removing. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class AttachmentsTest {
+
+    @Test
+    fun `file providers sometimes label M4A as MPEG audio`() {
+        assertEquals("audio/mp4", attachmentType("audio/mpeg", "recording.M4A"))
+        assertEquals("audio/mpeg", attachmentType("audio/mpeg", "track.mp3"))
+        assertEquals("audio/wav", attachmentType("audio/vnd.wave", "call.wav"))
+    }
 
     private val notices = mutableListOf<String>()
     private val started = mutableListOf<String>()
@@ -34,7 +41,7 @@ class AttachmentsTest {
     )
 
     private fun image(name: String, size: Long = 100, type: String = "image/png") =
-        ImageFile(name, type, size) { error("Not read here") }
+        AttachmentFile(name, type, size) { error("Not read here") }
 
     @Test
     fun `images outside Fleet's limits are left out with Fleet Web's reasons`() = runTest {
@@ -50,7 +57,7 @@ class AttachmentsTest {
         )
         assertEquals(
             listOf(
-                "Attach a PNG, JPEG, GIF, or WebP image.",
+                "Attach a PNG, JPEG, GIF, WebP, WAV, MP3, M4A or MP4 file.",
                 "Images must be between 1 byte and 10 MiB.",
                 "Images must be between 1 byte and 10 MiB.",
             ),
@@ -63,12 +70,12 @@ class AttachmentsTest {
     fun `a message takes at most 20 images and 40 MiB`() = runTest {
         val attachments = attachments()
         attachments.add("7", List(5) { image("big$it.png", size = 9L * 1024 * 1024) })
-        assertEquals(listOf("Images can total up to 40 MiB per message."), notices)
+        assertEquals(listOf("Attachments can total up to 40 MiB per message."), notices)
         assertEquals(4, attachments.of("7").size)
 
         notices.clear()
         attachments.add("8", List(22) { image("small$it.png") })
-        assertEquals(listOf("You can attach up to 20 images."), notices)
+        assertEquals(listOf("You can attach up to 20 files."), notices)
         assertEquals(20, attachments.of("8").size)
     }
 
@@ -127,7 +134,7 @@ class AttachmentsTest {
         assertEquals(listOf("b.png"), attachments.of("7").map { it.name })
 
         // Images restored from a draft are Fleet's to keep.
-        attachments.restore("8", listOf(ImageRef("9", "saved.png", 3)))
+        attachments.restore("8", listOf(AttachmentRef("9", "saved.png", 3)))
         attachments.remove("8", attachments.of("8").single())
         runCurrent()
         assertEquals(1, discarded.size)

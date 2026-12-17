@@ -1,8 +1,8 @@
 package org.halo.fleet
 
-import org.halo.fleet.ui.queue.MessageQueues
 import android.content.ContentResolver
 import android.os.SystemClock
+import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -12,8 +12,8 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -32,35 +32,37 @@ import org.halo.fleet.api.LiveStreams
 import org.halo.fleet.api.SubscriptionStatus
 import org.halo.fleet.api.WriteOperation
 import org.halo.fleet.api.discardUpload
-import org.halo.fleet.providers.ProviderRegistry
-import org.halo.fleet.providers.SignIns
-import androidx.compose.runtime.snapshotFlow
+import org.halo.fleet.api.isBlobId
 import org.halo.fleet.api.upload
 import org.halo.fleet.notifications.AgentNotifications
 import org.halo.fleet.notifications.DeviceNotifications
+import org.halo.fleet.providers.ProviderRegistry
+import org.halo.fleet.providers.SignIns
 import org.halo.fleet.roles.RoleDrafts
-import org.halo.fleet.ui.roles.PageCache
 import org.halo.fleet.session.Session
-import org.halo.fleet.skills.SkillStore
-import org.halo.fleet.ui.usage.UsageChoices
-import org.halo.fleet.usage.UsageReader
 import org.halo.fleet.shortcuts.AgentShortcuts
 import org.halo.fleet.shortcuts.readyAgents
+import org.halo.fleet.skills.SkillStore
 import org.halo.fleet.sync.AgentCollection
 import org.halo.fleet.sync.Inbox
-import org.halo.fleet.sync.RootSummary
 import org.halo.fleet.sync.KnownAgents
 import org.halo.fleet.sync.Roles
+import org.halo.fleet.sync.RootSummary
+import org.halo.fleet.ui.Request
 import org.halo.fleet.ui.actions.AgentActions
+import org.halo.fleet.ui.composer.Composer
+import org.halo.fleet.ui.composer.DraftStore
+import org.halo.fleet.ui.composer.NEW_AGENT
+import org.halo.fleet.ui.composer.attachmentFiles
 import org.halo.fleet.ui.conversation.BlobImages
 import org.halo.fleet.ui.conversation.ConversationCache
 import org.halo.fleet.ui.conversation.ReadingPositions
-import org.halo.fleet.ui.Request
-import org.halo.fleet.ui.composer.Composer
-import org.halo.fleet.ui.composer.NEW_AGENT
-import org.halo.fleet.ui.composer.imageFiles
-import org.halo.fleet.ui.composer.DraftStore
+import org.halo.fleet.ui.queue.MessageQueues
+import org.halo.fleet.ui.roles.PageCache
+import org.halo.fleet.ui.usage.UsageChoices
+import org.halo.fleet.usage.UsageReader
 import java.io.File
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * What lives as long as one signed-in session. It follows Fleet between
@@ -141,7 +143,16 @@ class SignedInSession(
         known = knownAgents,
     )
 
-    val images = BlobImages(fetch = { api.blob(session, it) })
+    val images = BlobImages(
+        fetch = { api.blob(session, it) },
+        transfers = scope,
+        mediaSource = { api.mediaSource(session, it) },
+        save = { id, output -> api.saveBlob(session, id, output) },
+        mediaType = { id ->
+            require(isBlobId(id))
+            api.transfer(session, "/blobs/$id", "HEAD", timeout = 30.seconds)["Content-Type"]
+        },
+    )
 
     /** Drafts and sends, kept in [drafts] for this server whoever signs in. */
     val composer = Composer(
@@ -298,7 +309,7 @@ class SignedInSession(
             sharing.withLock {
                 val draft = shared.agent ?: NEW_AGENT
                 shared.text?.let { composer.share(draft, it) }
-                if (shared.images.isNotEmpty()) composer.attach(draft, imageFiles(resolver, shared.images))
+                if (shared.images.isNotEmpty()) composer.attach(draft, attachmentFiles(resolver, shared.images))
             }
         }
     }
@@ -314,6 +325,7 @@ class SignedInSession(
 
     fun close() {
         acceptSignInAddresses(false)
+        images.play(null)
         scope.cancel()
     }
 }

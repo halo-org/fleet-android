@@ -21,9 +21,14 @@ import java.nio.file.Files
 import java.security.MessageDigest
 import java.nio.file.StandardCopyOption
 
-/** An uploaded image kept with a draft: a reference to Fleet's copy, never its bytes. */
+/** An uploaded attachment kept with a draft: a reference to Fleet's copy, never its bytes. */
 @Serializable
-data class ImageRef(@SerialName("blob_id") val blobId: String, val name: String, val size: Long)
+data class AttachmentRef(
+    @SerialName("blob_id") val blobId: String,
+    val name: String?,
+    val size: Long,
+    @SerialName("media_type") val mediaType: String? = null,
+)
 
 /** What a send carried, to tell a retry of it from a different message. */
 @Serializable
@@ -31,7 +36,7 @@ data class SendFingerprint(
     /** The agent messaged, or null for a new agent. */
     val agent: String?,
     val text: String,
-    val images: List<ImageRef>,
+    val images: List<AttachmentRef>,
     val mode: String,
     val role: String? = null,
     val parameters: JsonObject? = null,
@@ -53,7 +58,7 @@ data class UnconfirmedSend(
 @Serializable
 data class SavedDrafts(
     val texts: Map<String, String> = emptyMap(),
-    val images: Map<String, List<ImageRef>> = emptyMap(),
+    val images: Map<String, List<AttachmentRef>> = emptyMap(),
     val unconfirmed: UnconfirmedSend? = null,
 )
 
@@ -133,7 +138,7 @@ class DraftStore(
         }
     }
 
-    /** Drops what a damaged or tampered file could not be trusted to hold, such as image references that are not blob IDs. */
+    /** Drops what a damaged or tampered file could not be trusted to hold, such as file references that are not blob IDs. */
     private fun sanitized(drafts: SavedDrafts) = drafts.copy(
         images = drafts.images.mapValues { (_, images) -> images.filter { isBlobId(it.blobId) } }.filterValues { it.isNotEmpty() },
     )
