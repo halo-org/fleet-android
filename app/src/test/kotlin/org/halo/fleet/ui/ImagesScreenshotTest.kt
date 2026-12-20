@@ -1,21 +1,39 @@
 package org.halo.fleet.ui
 
 import android.content.ComponentName
+import android.os.Looper
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.unit.dp
+import androidx.media3.common.Player
+import androidx.media3.common.SimpleBasePlayer
+import androidx.media3.common.util.UnstableApi
 import androidx.test.core.app.ActivityScenario
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureScreenRoboImage
+import org.halo.fleet.sync.ContentBlock
 import org.halo.fleet.ui.ScreenshotTest.Appearance
+import org.halo.fleet.ui.conversation.BlobImages
 import org.halo.fleet.ui.conversation.GalleryItem
 import org.halo.fleet.ui.conversation.ChatState
 import org.halo.fleet.ui.conversation.ConversationBody
 import org.halo.fleet.ui.conversation.GalleryViewer
+import org.halo.fleet.ui.conversation.LocalChatPlayback
+import org.halo.fleet.ui.conversation.MediaCard
 import org.halo.fleet.ui.conversation.OpenedGallery
+import org.halo.fleet.ui.conversation.Playback
+import org.halo.fleet.ui.conversation.PlaybackKey
 import org.halo.fleet.ui.theme.FleetTheme
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -60,6 +78,14 @@ class ImagesScreenshotTest(private val appearance: Appearance) {
     @Test
     fun videos() = capture("chat_videos", Appearance.entries) { Chat(SampleConversation.videos()) }
 
+    @Test
+    fun players() = capture("media_players", Appearance.entries) {
+        Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            SampleMediaCard(ContentBlock.Attachment("1", "video/mp4", "Garden.mp4"))
+            SampleMediaCard(ContentBlock.Attachment("2", "audio/mp4", "Birdsong.m4a"))
+        }
+    }
+
     /** The second of a message's three images, a tall one, fitted below the bar. The viewer is black in either theme. */
     @Test
     fun viewer() = capture("image_viewer", listOf(Appearance.PhoneLight, Appearance.PhoneLargeFont, Appearance.TabletLight)) {
@@ -91,4 +117,26 @@ class ImagesScreenshotTest(private val appearance: Appearance) {
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
         fun appearances() = Appearance.entries.map { arrayOf(it) }
     }
+}
+
+/** Exercise the real controls without loading a codec or a network source. */
+@androidx.annotation.OptIn(UnstableApi::class)
+@Composable
+internal fun SampleMediaCard(file: ContentBlock.Attachment, playing: Boolean = false) {
+    val host = remember { ChatState() }
+    val images = remember(file, playing) {
+        val player = object : SimpleBasePlayer(Looper.getMainLooper()) {
+            override fun getState() = State.Builder()
+                .setAvailableCommands(Player.Commands.Builder().addAllCommands().remove(Player.COMMAND_SET_VIDEO_SURFACE).build())
+                .setPlaylist(listOf(MediaItemData.Builder(file.blobId).setIsSeekable(true).setDurationUs(130_000_000).build()))
+                .setPlaybackState(Player.STATE_READY)
+                .setPlayWhenReady(playing, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+                .setContentPositionMs(32_000)
+                .build()
+        }
+        BlobImages(fetch = { error("Not an image") }).apply {
+            play(Playback(player, PlaybackKey(host, "", file.blobId), checkNotNull(file.name)))
+        }
+    }
+    CompositionLocalProvider(LocalChatPlayback provides host) { MediaCard(file, images) }
 }

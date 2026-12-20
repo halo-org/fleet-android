@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.TouchInjectionScope
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -25,6 +26,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.source.SilenceMediaSource
 import org.halo.fleet.sync.ContentBlock
 import org.halo.fleet.ui.SampleConversation
+import org.halo.fleet.ui.SampleMediaCard
 import org.halo.fleet.ui.back.WindowPages
 import org.halo.fleet.ui.theme.FleetTheme
 import org.halo.fleet.ui.theme.fleetColorScheme
@@ -85,9 +87,22 @@ class ImageViewerTest {
         compose.onNodeWithText("2 of 3").assertExists()
     }
 
+    @Test
+    fun `controls hide during playback and a tap shows them again`() {
+        compose.setContent {
+            FleetTheme(fleetColorScheme(dark = false)) {
+                SampleMediaCard(ContentBlock.Attachment("8", "video/mp4", "Clip.mp4"), playing = true)
+            }
+        }
+        compose.onNodeWithContentDescription("Seek").assertExists()
+        compose.mainClock.advanceTimeBy(4_000)
+        compose.onNodeWithContentDescription("Show playback controls").performClick()
+        compose.onNodeWithContentDescription("Seek").assertExists()
+    }
+
     @androidx.annotation.OptIn(UnstableApi::class)
     @Test
-    fun `a lone video starts inline only on tap`() {
+    fun `a lone video starts on tap and keeps its player in full screen`() {
         val file = ContentBlock.Attachment("8", "video/mp4", "Clip.mp4")
         val images = BlobImages(
             fetch = { error("Not an image") },
@@ -100,8 +115,21 @@ class ImageViewerTest {
         }
         compose.runOnIdle { check(images.playback == null) }
         compose.onNodeWithContentDescription("Play Clip.mp4").performClick()
-        compose.onNodeWithContentDescription("Full screen").assertExists()
-        compose.runOnIdle { check(images.playback?.owner?.blobId == "8") }
+        val playback = compose.runOnIdle { checkNotNull(images.playback).also { it.player.pause() } }
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(4_000)
+        compose.onNodeWithContentDescription("Hide playback controls").performTouchInput { click(Offset(20f, 20f)) }
+        compose.onNodeWithContentDescription("Seek").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Show playback controls").performClick()
+        compose.onNodeWithContentDescription("Seek").assertExists()
+        compose.onNodeWithContentDescription("Playback speed").performClick()
+        compose.onNodeWithContentDescription("Full screen").performClick()
+        compose.runOnIdle {
+            check(images.playback === playback && playback.expanded)
+            check(playback.player.playbackParameters.speed == 1.25f)
+        }
+        compose.onNodeWithContentDescription("Close player").performClick()
+        compose.runOnIdle { check(images.playback === playback && !playback.expanded) }
     }
 
     @Test

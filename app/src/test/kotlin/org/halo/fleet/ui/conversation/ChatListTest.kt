@@ -83,6 +83,9 @@ class ChatListTest {
         }
         compose.onNodeWithContentDescription("Play Voice.m4a").performClick()
         val playback = compose.runOnIdle { checkNotNull(media.playback) }
+        compose.onNodeWithContentDescription("Seek").assertExists()
+        compose.onNodeWithContentDescription("Playback speed").performClick()
+        compose.runOnIdle { assertEquals(1.25f, playback.player.playbackParameters.speed) }
         compose.onNode(hasScrollAction()).performTouchInput { swipeDown() }
         compose.onNode(hasScrollAction()).performScrollToNode(hasText("Message 1"))
         compose.onNodeWithText("Voice.m4a").assertDoesNotExist()

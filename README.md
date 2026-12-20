@@ -19,8 +19,9 @@ and notifies you when an agent finishes.
 Android's share sheet. Choose **Browse files** for audio or **Record video**
 to use the camera app. Fleet doesn't need camera or microphone permission.
 Audio and video require Fleet #110. Playback uses AndroidX Media3 with OkHttp
-for seeking through authenticated blobs. Media3 depends on Guava, a Java
-library. Neither requires Google Play services.
+for seeking through authenticated blobs. Media3's Compose Material 3 player
+provides the video surface and controls, with the same controls for audio.
+Media3 depends on Guava, a Java library. Neither requires Google Play services.
 
 ## Install
 

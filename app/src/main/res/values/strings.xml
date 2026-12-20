@@ -138,7 +138,9 @@
     <string name="play_media">Play %1$s</string>
     <string name="pause_media">Pause %1$s</string>
     <string name="media_error">Could not play this file.</string>
-    <string name="media_speed">Playback speed: %1$s</string>
+    <string name="media_speed">Playback speed</string>
+    <string name="media_show_controls">Show playback controls</string>
+    <string name="media_hide_controls">Hide playback controls</string>
     <string name="media_seek">Seek</string>
     <string name="media_fullscreen">Full screen</string>
     <string name="media_close">Close player</string>
