@@ -100,13 +100,14 @@ import org.halo.fleet.sync.EventPayload
 import org.halo.fleet.ui.back.BackPreviewHandler
 import org.halo.fleet.ui.back.backPreview
 import org.halo.fleet.ui.back.rememberBackPreviewState
-import org.halo.fleet.ui.conversation.ImageGroup
-import org.halo.fleet.ui.conversation.MediaGroup
-import org.halo.fleet.ui.conversation.OpenedImages
+import org.halo.fleet.ui.conversation.Gallery
+import org.halo.fleet.ui.conversation.AudioGroup
+import org.halo.fleet.ui.conversation.OpenedGallery
+import org.halo.fleet.ui.conversation.rememberGallery
 import org.halo.fleet.ui.conversation.BlobImages
 import org.halo.fleet.ui.conversation.CopyButton
 import org.halo.fleet.ui.conversation.CopyGlyphInset
-import org.halo.fleet.ui.conversation.ImageViewer
+import org.halo.fleet.ui.conversation.GalleryViewer
 import org.halo.fleet.ui.sheetCatchPoint
 
 /**
@@ -376,12 +377,12 @@ private fun DetailsTitle(row: TraceRow, title: String, modifier: Modifier = Modi
  */
 @Composable
 private fun DetailsBody(row: TraceRow, scroll: ScrollState, images: BlobImages, subagents: SubagentsReturn, onShowCall: (call: String) -> Unit) {
-    var viewing by remember { mutableStateOf<OpenedImages?>(null) }
+    var viewing by rememberGallery()
     var raw by remember { mutableStateOf<TraceRow?>(null) }
     Column(Modifier.fillMaxWidth().sheetCatchPoint(scroll).verticalScroll(scroll)) {
         RowDetails(row, images, subagents, onShowCall, { viewing = it }, { raw = it })
     }
-    viewing?.let { ImageViewer(it, images, onClose = { viewing = null }) }
+    viewing?.let { GalleryViewer(it, images, onClose = { viewing = null }) }
     raw?.let { shown -> RawEventsDialog(shown.rawEvents(), onClose = { raw = null }) }
 }
 
@@ -391,7 +392,7 @@ private fun RowDetails(
     images: BlobImages,
     subagents: SubagentsReturn,
     onShowCall: (call: String) -> Unit,
-    onOpenImage: (OpenedImages) -> Unit,
+    onOpenImage: (OpenedGallery) -> Unit,
     onRawEvents: (TraceRow) -> Unit,
 ) {
     val sections = remember(row) { detailSections(row) }
@@ -421,7 +422,7 @@ private fun RowDetails(
 }
 
 @Composable
-private fun Section(row: TraceRow, section: DetailSection, images: BlobImages, onOpenImage: (OpenedImages) -> Unit) {
+private fun Section(row: TraceRow, section: DetailSection, images: BlobImages, onOpenImage: (OpenedGallery) -> Unit) {
     val label = when (section.kind) {
         SectionKind.Arguments -> stringResource(R.string.trace_arguments)
         SectionKind.ArgumentsGenerating -> stringResource(R.string.trace_arguments_generating)
@@ -464,8 +465,8 @@ private fun Section(row: TraceRow, section: DetailSection, images: BlobImages, o
             )
             SectionBody.None -> Unit
         }
-        ImageGroup(section.images, images, MaterialTheme.shapes.large, onOpenImage)
-        MediaGroup(section.media, images)
+        Gallery(section.gallery, images, MaterialTheme.shapes.large, onOpenImage)
+        AudioGroup(section.audio, images)
     }
 }
 

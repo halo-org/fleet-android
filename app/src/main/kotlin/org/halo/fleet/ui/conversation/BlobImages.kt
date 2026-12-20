@@ -5,6 +5,7 @@ import android.graphics.ImageDecoder
 import android.graphics.Rect
 import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.BitmapDrawable
+import android.os.SystemClock
 import android.util.LruCache
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -14,9 +15,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.media3.exoplayer.source.MediaSource
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.OutputStream
 import java.nio.ByteBuffer
@@ -36,6 +40,7 @@ class BlobImages(
     internal val transfers: CoroutineScope? = null,
     internal val mediaSource: (String) -> MediaSource = { error("No playback") },
     internal val save: suspend (String, OutputStream) -> Unit = { _, _ -> error("No storage") },
+    private val poster: suspend (String) -> Bitmap? = { null },
     internal val mediaType: suspend (String) -> String? = { null },
 ) {
     internal var playback by mutableStateOf<Playback?>(null)
@@ -94,6 +99,30 @@ class BlobImages(
         return ShownImage.Still(bitmap.asImageBitmap())
     }
 
+    private val posterLocks = object : LruCache<String, Mutex>(64) {
+        override fun create(key: String) = Mutex()
+    }
+    private val missedPosters = LruCache<String, Long>(64)
+
+    internal fun cachedVideoFrame(id: String): ImageBitmap? = bitmaps["video:$id"]?.asImageBitmap()
+
+    /** Share a read across visible copies. Scrolling past a broken clip need not keep fetching it. */
+    internal suspend fun videoFrame(id: String): ImageBitmap? = checkNotNull(posterLocks[id]).withLock {
+        cachedVideoFrame(id)?.let { return it }
+        val retryAt = missedPosters[id]
+        if (retryAt != null && SystemClock.elapsedRealtime() < retryAt) return null
+        val frame = try {
+            poster(id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+        if (frame == null) missedPosters.put(id, SystemClock.elapsedRealtime() + POSTER_RETRY_MS)
+        else bitmaps.put("video:$id", frame)
+        frame?.asImageBitmap()
+    }
+
     /** Original bytes for a linked file the viewer could not decode as an image. */
     internal fun cachedFile(id: String): ByteArray? = files[id]
 
@@ -112,6 +141,7 @@ class BlobImages(
 
     private companion object {
         const val BITMAP_BYTES = 32 * 1024 * 1024
+        const val POSTER_RETRY_MS = 120_000L
         const val FILE_BYTES = 16 * 1024 * 1024
     }
 }

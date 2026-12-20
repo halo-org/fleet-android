@@ -34,11 +34,13 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,18 +79,38 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * The [opened] images over the whole window, on black under a bar with
+ * The [opened] images and videos over the whole window, on black under a bar with
  * back and where the reader is among them, never under the status bar.
- * A swipe moves between them; each zooms with a pinch or a double tap.
+ * A swipe moves between them; each image zooms with a pinch or a double tap.
  * Back closes the viewer, following the predictive back gesture.
  */
+@Composable
+fun GalleryViewer(opened: OpenedGallery, images: BlobImages, onClose: () -> Unit) {
+    key(opened.key) { GalleryWindow(opened, images, onClose) }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ImageViewer(opened: OpenedImages, images: BlobImages, onClose: () -> Unit) {
-    WindowPage(key = opened, onBack = onClose) {
+private fun GalleryWindow(opened: OpenedGallery, images: BlobImages, onClose: () -> Unit) {
+    val host = opened.key
+    PlaybackHost(images, host)
+    val count = opened.items.size
+    val pager = rememberPagerState(initialPage = opened.start) { count }
+    val context = LocalContext.current.applicationContext
+    val initial = opened.items[opened.start].video
+    val label = initial?.name ?: stringResource(R.string.video_file)
+    var firstOpen by rememberSaveable { mutableStateOf(true) }
+    LaunchedEffect(pager.settledPage) {
+        val visible = opened.items[pager.settledPage]
+        val owner = images.playback?.owner
+        if (owner?.host == host && owner.blobId != visible.id) images.play(null)
+        if (firstOpen && initial != null && pager.settledPage == opened.start) {
+            startPlayback(context, images, PlaybackKey(host, "", initial.blobId), label)
+        }
+        firstOpen = false
+    }
+    WindowPage(key = host, onBack = onClose) {
         LightSystemBarIcons()
-        val count = opened.ids.size
-        val pager = rememberPagerState(initialPage = opened.start) { count }
         Scaffold(
             containerColor = Color.Black,
             contentColor = Color.White,
@@ -97,7 +119,8 @@ fun ImageViewer(opened: OpenedImages, images: BlobImages, onClose: () -> Unit) {
                     title = { if (count > 1) Text(stringResource(R.string.image_position_title, pager.currentPage + 1, count)) },
                     navigationIcon = {
                         IconButton(onClick = onClose) {
-                            Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = stringResource(R.string.close_image))
+                            val video = opened.items[pager.currentPage].video != null
+                            Icon(painterResource(R.drawable.ic_arrow_back), stringResource(if (video) R.string.media_close else R.string.close_image))
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
@@ -113,7 +136,9 @@ fun ImageViewer(opened: OpenedImages, images: BlobImages, onClose: () -> Unit) {
                 Modifier.padding(padding).fillMaxSize(),
                 pageSpacing = PAGE_GAP,
             ) { page ->
-                ViewerPage(opened.ids[page], images, opened.link, resting = pager.settledPage == page)
+                val item = opened.items[page]
+                if (item.video != null) GalleryVideo(item.video, images, host)
+                else ViewerPage(item.id, images, opened.link, resting = pager.settledPage == page)
             }
         }
     }

@@ -7,6 +7,7 @@ import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,9 +19,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -41,10 +44,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -68,13 +75,19 @@ import org.halo.fleet.ui.back.WindowPage
 import java.util.UUID
 
 @Composable
-internal fun MediaGroup(files: List<ContentBlock.Attachment>, images: BlobImages, message: String = "") {
+internal fun AudioGroup(files: List<ContentBlock.Attachment>, images: BlobImages, message: String = "") {
     for (file in files) key(file.blobId) { MediaCard(file, images, message = message) }
 }
 
-/** Neither a network request nor a decoder until the user presses play. */
+/** Inline audio and video. Only a preview opened explicitly from the composer starts immediately. */
 @Composable
-internal fun MediaCard(file: ContentBlock.Attachment, images: BlobImages, preview: Boolean = false, message: String = "") {
+internal fun MediaCard(
+    file: ContentBlock.Attachment,
+    images: BlobImages,
+    preview: Boolean = false,
+    message: String = "",
+    shape: Shape = MaterialTheme.shapes.large,
+) {
     val video = file.mediaType == "video/mp4"
     val label = file.name ?: stringResource(if (video) R.string.video_file else R.string.audio_file)
     val context = LocalContext.current.applicationContext
@@ -88,9 +101,30 @@ internal fun MediaCard(file: ContentBlock.Attachment, images: BlobImages, previe
     val expanded = playback?.expanded == true
     val play = { startPlayback(context, images, owner, label) }
     if (preview) LaunchedEffect(owner) { if (current == null) play() }
+    if (video && current == null && !preview) {
+        val frame = videoFrame(file.blobId, images)
+        val aspect = frame?.let { (it.width.toFloat() / it.height).coerceIn(0.6f, 2f) } ?: (16f / 9f)
+        val description = stringResource(R.string.play_media, label)
+        Box(
+            Modifier.widthIn(max = minOf(264.dp, 260.dp * aspect)).fillMaxWidth().aspectRatio(aspect)
+                .clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh),
+        ) {
+            VideoThumbnail(
+                frame,
+                Modifier.matchParentSize().clickable(role = Role.Button, onClick = play).semantics { contentDescription = description },
+            )
+            Row(
+                Modifier.align(Alignment.BottomEnd),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SaveMedia(file, images, overlay = true)
+            }
+        }
+        return
+    }
     Surface(
         modifier = Modifier.widthIn(max = 336.dp).fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
+        shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
         Column(Modifier.padding(6.dp)) {
@@ -119,6 +153,36 @@ internal fun MediaCard(file: ContentBlock.Attachment, images: BlobImages, previe
             }
             if (playback != null && !expanded) Controls(playback, label)
         }
+    }
+}
+
+/** A video reached by swiping waits for a tap. Only tapping its tile starts playback directly. */
+@Composable
+internal fun GalleryVideo(file: ContentBlock.Attachment, images: BlobImages, host: String) {
+    val context = LocalContext.current.applicationContext
+    val label = file.name ?: stringResource(R.string.video_file)
+    val owner = PlaybackKey(host, "", file.blobId)
+    val current = images.playback?.takeIf { it.owner == owner }
+    val playback = current?.takeUnless { it.failed }
+    Column(Modifier.fillMaxSize()) {
+        val viewport = Modifier.weight(1f).fillMaxWidth()
+        if (playback == null) {
+            val description = stringResource(R.string.play_media, label)
+            VideoThumbnail(
+                videoFrame(file.blobId, images),
+                viewport.clickable(role = Role.Button) { startPlayback(context, images, owner, label) }
+                    .semantics { contentDescription = description },
+                scale = ContentScale.Fit,
+            )
+        } else Video(playback, viewport)
+        Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                if (current?.failed == true) stringResource(R.string.media_error) else label,
+                Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall,
+            )
+            SaveMedia(file, images)
+        }
+        if (playback != null) Surface { Controls(playback, label) }
     }
 }
 
@@ -185,7 +249,7 @@ internal class Playback(val player: ExoPlayer, val owner: PlaybackKey, val label
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)
-private fun startPlayback(context: Context, images: BlobImages, owner: PlaybackKey, label: String) {
+internal fun startPlayback(context: Context, images: BlobImages, owner: PlaybackKey, label: String) {
     val player = ExoPlayer.Builder(context).build()
     val playback = Playback(player, owner, label)
     images.play(playback)
@@ -266,7 +330,7 @@ internal fun mediaTime(milliseconds: Long): String {
 internal enum class SaveStatus { Saving, Failed }
 
 @Composable
-private fun SaveMedia(file: ContentBlock.Attachment, images: BlobImages) {
+private fun SaveMedia(file: ContentBlock.Attachment, images: BlobImages, overlay: Boolean = false) {
     val resolver = LocalContext.current.contentResolver
     val scope = images.transfers ?: rememberCoroutineScope()
     val id = file.blobId
@@ -289,7 +353,12 @@ private fun SaveMedia(file: ContentBlock.Attachment, images: BlobImages) {
             }
         }
     }
-    if (failed) Text(stringResource(R.string.blob_save_failed), style = MaterialTheme.typography.bodySmall, modifier = Modifier.widthIn(max = 108.dp))
+    val scrim = Color.Black.copy(alpha = 0.6f)
+    val tint = if (overlay) Color.White else LocalContentColor.current
+    if (failed) Text(
+        stringResource(R.string.blob_save_failed), style = MaterialTheme.typography.bodySmall, color = tint,
+        modifier = Modifier.widthIn(max = 108.dp).then(if (overlay) Modifier.background(scrim, MaterialTheme.shapes.small).padding(4.dp) else Modifier),
+    )
     IconButton(enabled = !saving, onClick = {
         val extension = when (file.mediaType) {
             "audio/wav" -> "wav"
@@ -299,7 +368,8 @@ private fun SaveMedia(file: ContentBlock.Attachment, images: BlobImages) {
         }
         save.launch(file.name?.substringAfterLast('/')?.substringAfterLast('\\') ?: "clip.$extension")
     }) {
-        if (saving) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
-        else Icon(painterResource(R.drawable.ic_download), stringResource(R.string.blob_save))
+        val modifier = if (overlay) Modifier.size(34.dp).background(scrim, CircleShape).padding(7.dp) else Modifier
+        if (saving) CircularProgressIndicator(modifier.size(22.dp), strokeWidth = 2.dp, color = tint)
+        else Icon(painterResource(R.drawable.ic_download), stringResource(R.string.blob_save), modifier, tint = tint)
     }
 }

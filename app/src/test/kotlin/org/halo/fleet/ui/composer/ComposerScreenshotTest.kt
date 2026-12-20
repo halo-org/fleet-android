@@ -38,6 +38,7 @@ import org.halo.fleet.ui.ScreenshotTest.Appearance
 import org.halo.fleet.ui.WithComposer
 import org.halo.fleet.ui.agents.LocalClock
 import org.halo.fleet.ui.agents.Section
+import org.halo.fleet.ui.conversation.GalleryItem
 import org.halo.fleet.ui.conversation.ChatItem
 import org.halo.fleet.ui.conversation.ChatState
 import org.halo.fleet.ui.conversation.LoadState
@@ -110,7 +111,7 @@ class ComposerScreenshotTest(private val appearance: Appearance) {
             val audio = org.halo.fleet.sync.ContentBlock.Attachment("81", "audio/mp4", "Birdsong.m4a")
             val video = org.halo.fleet.sync.ContentBlock.Attachment("82", "video/mp4", "Garden.mp4")
             val chat = ChatState(load = LoadState.Ready, history = listOf(
-                ChatItem.UserMessage("event:1", "What bird is this?", emptyList(), listOf(audio, video)),
+                ChatItem.UserMessage("event:1", "What bird is this?", listOf(GalleryItem(video.blobId, video)), listOf(audio)),
             ))
             val files = listOf(audio, video).map {
                 Attachment(checkNotNull(it.name), 200, null, null, AttachmentStatus.Ready(it.blobId), it.mediaType)

@@ -1,6 +1,7 @@
 package org.halo.fleet.ui.conversation
 
 import androidx.compose.runtime.Immutable
+import kotlinx.serialization.Serializable
 import org.halo.fleet.api.AttachmentLimits
 import org.halo.fleet.api.isBlobId
 import org.halo.fleet.sync.ContentBlock
@@ -18,7 +19,7 @@ import org.halo.fleet.sync.isStalled
 
 /**
  * What the chat shows of a conversation. Reasoning, tool calls, tool results
- * without images, models and subagents belong to Trace and are not here.
+ * without attachments, models and subagents belong to Trace and are not here.
  */
 @Immutable
 sealed interface ChatItem {
@@ -29,14 +30,14 @@ sealed interface ChatItem {
      */
     val key: String
 
-    /** The user's message, with its images' blob IDs. */
-    data class UserMessage(override val key: String, val text: String, val images: List<String>, val media: List<ContentBlock.Attachment> = emptyList()) : ChatItem
+    /** The user's message, with its attachments. */
+    data class UserMessage(override val key: String, val text: String, val gallery: List<GalleryItem>, val audio: List<ContentBlock.Attachment> = emptyList()) : ChatItem
 
     /**
      * A message one of the agent's tool calls sent, such as a monitor
      * reporting a failed build: a quiet note rather than the user's own.
      */
-    data class TaskMessage(override val key: String, val text: String, val images: List<String>, val media: List<ContentBlock.Attachment> = emptyList()) : ChatItem
+    data class TaskMessage(override val key: String, val text: String, val gallery: List<GalleryItem>, val audio: List<ContentBlock.Attachment> = emptyList()) : ChatItem
 
     /**
      * A run of the agent's text as Markdown, with [copyText] once it is
@@ -47,8 +48,8 @@ sealed interface ChatItem {
         val streaming: Boolean get() = copyText == null
     }
 
-    /** Images a tool returned. */
-    data class ToolImages(override val key: String, val images: List<String>, val media: List<ContentBlock.Attachment> = emptyList()) : ChatItem
+    /** Attachments a tool returned. */
+    data class ToolImages(override val key: String, val gallery: List<GalleryItem>, val audio: List<ContentBlock.Attachment> = emptyList()) : ChatItem
 
     data class Marker(override val key: String, val kind: MarkerKind) : ChatItem
 
@@ -210,9 +211,9 @@ fun chatItems(event: Event): List<ChatItem> {
             }
         }
         is EventPayload.ToolResult -> {
-            val images = imageIds(payload.output.content)
-            val media = playableMedia(payload.output.content)
-            if (images.isEmpty() && media.isEmpty()) null else ChatItem.ToolImages(key, images, media)
+            val gallery = galleryItems(payload.output.content)
+            val audio = audioFiles(payload.output.content)
+            if (gallery.isEmpty() && audio.isEmpty()) null else ChatItem.ToolImages(key, gallery, audio)
         }
         // The interim output is for the model. Trace shows it with its call.
         is EventPayload.ToolCallDetached -> null
@@ -344,27 +345,32 @@ private fun inputMessage(key: String, content: List<ContentBlock>, origin: Messa
     val text = content.filterNot { it.isMedia }.joinToString("\n\n") { block ->
         if (block is ContentBlock.Text) block.text else "[${block.type}]"
     }
-    val images = imageIds(content)
-    val media = playableMedia(content)
-    return if (origin.call != null) ChatItem.TaskMessage(key, text, images, media) else ChatItem.UserMessage(key, text, images, media)
+    val gallery = galleryItems(content)
+    val audio = audioFiles(content)
+    return if (origin.call != null) ChatItem.TaskMessage(key, text, gallery, audio) else ChatItem.UserMessage(key, text, gallery, audio)
 }
 
-/** Valid attachments in display order, with one preview per blob. */
-fun imageIds(content: List<ContentBlock>): List<String> =
-    content.mapNotNull {
-        when (it) {
-            is ContentBlock.Image -> it.blobId
-            is ContentBlock.Attachment -> if (it.mediaType in AttachmentLimits.images) it.blobId else null
+/** A photo or a playable video in the order it appeared in the message. */
+@Immutable
+@Serializable
+data class GalleryItem(val id: String, val video: ContentBlock.Attachment? = null)
+
+internal fun galleryItems(content: List<ContentBlock>): List<GalleryItem> =
+    content.mapNotNull { block ->
+        when {
+            block is ContentBlock.Image -> GalleryItem(block.blobId)
+            block is ContentBlock.Attachment && block.mediaType in AttachmentLimits.images -> GalleryItem(block.blobId)
+            block is ContentBlock.Attachment && block.mediaType == "video/mp4" -> GalleryItem(block.blobId, block)
             else -> null
         }
-    }.filter(::isBlobId).distinct()
+    }.filter { isBlobId(it.id) }.distinctBy { it.id }
 
 internal val ContentBlock.isMedia: Boolean
     get() = this is ContentBlock.Image || this is ContentBlock.Attachment && mediaType in AttachmentLimits.types
 
-internal fun playableMedia(content: List<ContentBlock>): List<ContentBlock.Attachment> =
+internal fun audioFiles(content: List<ContentBlock>): List<ContentBlock.Attachment> =
     content.filterIsInstance<ContentBlock.Attachment>()
-        .filter { it.mediaType in AttachmentLimits.media && isBlobId(it.blobId) }
+        .filter { it.mediaType in AttachmentLimits.media && it.mediaType != "video/mp4" && isBlobId(it.blobId) }
         .distinctBy { it.blobId }
 
 /** Whether a loaded event after the preview's input ends it, as [org.halo.fleet.sync.Conversation] decides. */

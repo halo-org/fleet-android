@@ -186,6 +186,28 @@ class FleetApi(
         return ProgressiveMediaSource.Factory(http).createMediaSource(MediaItem.fromUri(url.toString()))
     }
 
+    /** One bounded read for a video thumbnail. Never fall back to downloading the entire clip. */
+    internal suspend fun videoRange(session: Session, id: String, start: Long, length: Int): VideoRange = withContext(Dispatchers.IO) {
+        require(isBlobId(id))
+        val end = start + length - 1
+        val request = Request.Builder()
+            .url(session.server.endpoint("/blobs/$id"))
+            .header("Authorization", "Bearer ${session.token}")
+            .header("Accept-Encoding", "identity")
+            .header("Range", "bytes=$start-$end")
+            .build()
+        val call = client.newCall(request)
+        call.await().use { response ->
+            val range = response.header("Content-Range")
+            val total = range?.substringAfter('/')?.toLongOrNull() ?: 0L
+            val last = minOf(end, total - 1)
+            if (response.code != 206 || total !in 1..AttachmentLimits.MAX_TOTAL_BYTES || last < start ||
+                range != "bytes $start-$last/$total"
+            ) throw IOException("Invalid video range")
+            call.cancelWith { VideoRange(total, response.body.source().readByteArray(last - start + 1)) }
+        }
+    }
+
     /** Saves the original without holding the whole file in memory. */
     suspend fun saveBlob(session: Session, id: String, output: OutputStream) = withContext(Dispatchers.IO) {
         require(isBlobId(id))

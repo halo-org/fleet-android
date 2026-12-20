@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -24,10 +25,12 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSerializable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -42,27 +45,31 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.Serializable
 import org.halo.fleet.R
+import java.util.UUID
 
-/**
- * The images the viewer pages through, by blob ID, opened at [start].
- * Each tap opens them anew, so it is not a data class: a viewer still
- * closing is not taken for it and reopened at the page it was left on.
- */
+/** A fresh key per tap, stable across rotation, so a closing viewer cannot reclaim a new tap. */
 @Immutable
-class OpenedImages(val ids: List<String>, val start: Int, val link: Boolean = false)
+@Serializable
+class OpenedGallery(val items: List<GalleryItem>, val start: Int, val link: Boolean = false) {
+    val key: String = UUID.randomUUID().toString()
+}
 
-/**
- * Images that came together, as in one message: a lone image in its own
- * proportions, or several as one collage, cut to [shape]. Tapping one
- * opens them all with [onOpen], at the one tapped.
- */
 @Composable
-fun ImageGroup(ids: List<String>, images: BlobImages, shape: Shape, onOpen: (OpenedImages) -> Unit, modifier: Modifier = Modifier) {
-    when (ids.size) {
+internal fun rememberGallery() = rememberSerializable { mutableStateOf<OpenedGallery?>(null) }
+
+/** One image or inline video, or a collage opening at the tile tapped. */
+@Composable
+internal fun Gallery(items: List<GalleryItem>, images: BlobImages, shape: Shape, onOpen: (OpenedGallery) -> Unit, message: String = "") {
+    when (items.size) {
         0 -> Unit
-        1 -> LoneImage(ids[0], images, shape, onClick = { onOpen(OpenedImages(ids, 0)) }, modifier)
-        else -> Collage(ids, images, shape, onOpen, modifier)
+        1 -> {
+            val item = items.single()
+            if (item.video != null) MediaCard(item.video, images, message = message, shape = shape)
+            else LoneImage(item.id, images, shape, onClick = { onOpen(OpenedGallery(items, 0)) })
+        }
+        else -> Collage(items, images, shape, onOpen)
     }
 }
 
@@ -135,47 +142,43 @@ internal fun LoneImage(
 }
 
 /**
- * Two images side by side, three as one large beside two small, and four
- * or more in a grid of four whose last counts the images it leaves out.
+ * Two tiles side by side, three as one large beside two small, and four
+ * or more in a grid of four whose last counts the items it leaves out.
  * Each tile is cropped to fill its place.
  */
 @Composable
-private fun Collage(ids: List<String>, images: BlobImages, shape: Shape, onOpen: (OpenedImages) -> Unit, modifier: Modifier) {
-    val open = { index: Int -> onOpen(OpenedImages(ids, index)) }
+private fun Collage(items: List<GalleryItem>, images: BlobImages, shape: Shape, onOpen: (OpenedGallery) -> Unit) {
+    val open = { index: Int -> onOpen(OpenedGallery(items, index)) }
     val half = (COLLAGE_WIDTH - GAP) / 2
     Column(
-        modifier.widthIn(max = COLLAGE_WIDTH).fillMaxWidth().clip(shape),
+        Modifier.widthIn(max = COLLAGE_WIDTH).fillMaxWidth().clip(shape),
         verticalArrangement = Arrangement.spacedBy(GAP),
     ) {
-        when (ids.size) {
+        when (items.size) {
             2 -> Row(horizontalArrangement = Arrangement.spacedBy(GAP)) {
-                for (index in 0..1) CollageTile(ids, index, images, half, PAIR_HEIGHT, open, Modifier.weight(1f))
+                for (index in 0..1) CollageTile(items, index, images, half, PAIR_HEIGHT, open, Modifier.weight(1f))
             }
             3 -> Row(Modifier.height(TRIO_HEIGHT), horizontalArrangement = Arrangement.spacedBy(GAP)) {
                 val wide = (COLLAGE_WIDTH - GAP) * 3 / 5
-                CollageTile(ids, 0, images, wide, TRIO_HEIGHT, open, Modifier.weight(3f))
+                CollageTile(items, 0, images, wide, TRIO_HEIGHT, open, Modifier.weight(3f))
                 Column(Modifier.weight(2f), verticalArrangement = Arrangement.spacedBy(GAP)) {
                     val small = (TRIO_HEIGHT - GAP) / 2
-                    for (index in 1..2) CollageTile(ids, index, images, COLLAGE_WIDTH - GAP - wide, small, open)
+                    for (index in 1..2) CollageTile(items, index, images, COLLAGE_WIDTH - GAP - wide, small, open)
                 }
             }
             else -> for (row in 0..1) {
                 Row(horizontalArrangement = Arrangement.spacedBy(GAP)) {
-                    for (index in row * 2..row * 2 + 1) CollageTile(ids, index, images, half, half, open, Modifier.weight(1f))
+                    for (index in row * 2..row * 2 + 1) CollageTile(items, index, images, half, half, open, Modifier.weight(1f))
                 }
             }
         }
     }
 }
 
-/**
- * Image [index] of [ids] in a collage, about [width] by [height], with the
- * inner corners of a tile among others. The last of a full grid covers the
- * images that do not fit with how many there are.
- */
+/** Tile [index] cropped to [width] by [height]. The fourth tile counts any items beyond the grid. */
 @Composable
 private fun CollageTile(
-    ids: List<String>,
+    items: List<GalleryItem>,
     index: Int,
     images: BlobImages,
     width: Dp,
@@ -183,22 +186,25 @@ private fun CollageTile(
     onOpen: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val item = items[index]
+    val video = item.video
     val density = LocalDensity.current
-    val image = loadedImage(ids[index], images, with(density) { width.roundToPx() }, with(density) { height.roundToPx() }, Fit.Cover)
-    val more = if (index == GRID_TILES - 1) ids.size - GRID_TILES else 0
-    val label = if (more > 0) {
-        pluralStringResource(R.plurals.image_position_more, more, index + 1, ids.size, more)
-    } else {
-        stringResource(R.string.image_position, index + 1, ids.size)
-    }
+    val image = if (video == null) {
+        loadedImage(item.id, images, with(density) { width.roundToPx() }, with(density) { height.roundToPx() }, Fit.Cover)
+    } else null
+    val more = if (index == GRID_TILES - 1) items.size - GRID_TILES else 0
+    val position = stringResource(if (video == null) R.string.image_position else R.string.video_position, index + 1, items.size)
+    val label = if (more > 0) pluralStringResource(R.plurals.gallery_more, more, position, more) else position
     val unavailable = stringResource(R.string.image_unavailable)
+    val action = if (video == null) stringResource(R.string.open_image)
+    else stringResource(R.string.play_media, video.name ?: stringResource(R.string.video_file))
     Box(
         modifier
             .height(height)
             .fillMaxWidth()
             .clip(TileShape)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .clickable(onClickLabel = stringResource(R.string.open_image), role = Role.Image) { onOpen(index) }
+            .clickable(onClickLabel = action, role = if (video == null) Role.Image else Role.Button) { onOpen(index) }
             .semantics {
                 contentDescription = label
                 if (image == Loaded.Failed) stateDescription = unavailable
@@ -206,6 +212,7 @@ private fun CollageTile(
         contentAlignment = Alignment.Center,
     ) {
         when (image) {
+            null -> VideoThumbnail(videoFrame(item.id, images), Modifier.matchParentSize(), small = height < 120.dp)
             is Loaded.Image -> Image(
                 rememberShownPainter(image.image),
                 contentDescription = null,
@@ -221,10 +228,45 @@ private fun CollageTile(
             )
         }
         if (more > 0) {
-            Box(Modifier.matchParentSize().background(MORE_SCRIM), contentAlignment = Alignment.Center) {
+            // Leave a video's play button visible and centered.
+            if (video != null) {
+                Text(
+                    "+$more", color = Color.White, style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).background(MORE_SCRIM, CircleShape).padding(horizontal = 8.dp),
+                )
+            } else Box(Modifier.matchParentSize().background(MORE_SCRIM), contentAlignment = Alignment.Center) {
                 Text("+$more", color = Color.White, style = MaterialTheme.typography.headlineSmall)
             }
         }
+    }
+}
+
+/** A missing or unsupported frame must not prevent playback. */
+@Composable
+internal fun videoFrame(id: String, images: BlobImages): ImageBitmap? {
+    val frame = remember(images, id) { mutableStateOf(images.cachedVideoFrame(id)) }
+    LaunchedEffect(frame) {
+        if (frame.value != null) return@LaunchedEffect
+        frame.value = images.videoFrame(id)
+    }
+    return frame.value
+}
+
+@Composable
+internal fun VideoThumbnail(
+    frame: ImageBitmap?,
+    modifier: Modifier,
+    small: Boolean = false,
+    showPlay: Boolean = true,
+    scale: ContentScale = ContentScale.Crop,
+) {
+    Box(modifier, contentAlignment = Alignment.Center) {
+        if (frame != null) Image(frame, null, Modifier.matchParentSize(), contentScale = scale)
+        if (showPlay) Icon(
+            painterResource(R.drawable.ic_play), contentDescription = null, tint = Color.White,
+            modifier = Modifier.size(if (small) 34.dp else 48.dp).background(Color.Black.copy(alpha = 0.60f), CircleShape)
+                .padding(if (small) 6.dp else 9.dp),
+        )
     }
 }
 

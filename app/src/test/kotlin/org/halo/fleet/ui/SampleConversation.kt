@@ -6,10 +6,12 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
 import kotlinx.coroutines.Dispatchers
+import org.halo.fleet.sync.ContentBlock
 import org.halo.fleet.ui.conversation.BlobImages
 import org.halo.fleet.ui.conversation.ChatItem
 import org.halo.fleet.ui.conversation.ChatState
 import org.halo.fleet.ui.conversation.ChatStatus
+import org.halo.fleet.ui.conversation.GalleryItem
 import org.halo.fleet.ui.conversation.Indicator
 import org.halo.fleet.ui.conversation.LoadState
 import org.halo.fleet.ui.conversation.MarkerKind
@@ -37,6 +39,13 @@ object SampleConversation {
                 "5" -> image(400, 640, 0xFF2E4F6E.toInt(), 0xFF8FD3E8.toInt())
                 NARROW_IMAGE -> image(60, 600)
                 else -> image(360, 560)
+            }
+        },
+        poster = { id ->
+            when (id) {
+                "81" -> gradient(360, 560, 0xFFB66078.toInt(), 0xFFFFD495.toInt())
+                "82" -> gradient(640, 360, 0xFF21666C.toInt(), 0xFFBAD875.toInt())
+                else -> null
             }
         },
         decoding = Dispatchers.Unconfined,
@@ -106,7 +115,7 @@ Close the tracking issue and post a short summary in the release channel, with a
         ChatItem.AgentReply("event:$cursor", parseMarkdown(text), copyText = text)
 
     private fun user(cursor: String, text: String, vararg images: String) =
-        ChatItem.UserMessage("event:$cursor", text, images.toList())
+        ChatItem.UserMessage("event:$cursor", text, images.map(::GalleryItem))
 
     /** A finished exchange with Markdown and images, read from its top. */
     fun markdown() = ChatState(
@@ -114,7 +123,7 @@ Close the tracking issue and post a short summary in the release channel, with a
         history = listOf(
             user("1", "Can you summarise the deploy notes and check the build?", "1"),
             reply("2", REPLY),
-            ChatItem.ToolImages("event:4", listOf("2", BROKEN_IMAGE)),
+            ChatItem.ToolImages("event:4", listOf("2", BROKEN_IMAGE).map(::GalleryItem)),
             user("5", "Thanks!"),
         ),
         restore = ReadingPosition(end = false, key = "event:1"),
@@ -149,13 +158,25 @@ Close the tracking issue and post a short summary in the release channel, with a
         ),
     )
 
+    fun videos(): ChatState {
+        fun video(id: String) = GalleryItem(id, ContentBlock.Attachment(id, "video/mp4", "Clip $id.mp4"))
+        return ChatState(
+            load = LoadState.Ready,
+            history = listOf(
+                ChatItem.UserMessage("event:1", "", listOf(video("81"), video("82"))),
+                ChatItem.UserMessage("event:2", "Can you compare these?", listOf(GalleryItem("1"), video("82"), GalleryItem("4"))),
+                ChatItem.ToolImages("event:3", listOf(video("82"), GalleryItem("5"), GalleryItem("4"), video("81"), GalleryItem("3"))),
+            ),
+        )
+    }
+
     /** Six images in one message, and two from a tool, the latest in view. */
     fun collage() = ChatState(
         load = LoadState.Ready,
         history = listOf(
             user("1", "Here is every step, in order.", "1", "3", "4", "5", "2", "3"),
             reply("2", "I'll compare them with the build from yesterday."),
-            ChatItem.ToolImages("event:3", listOf("4", "5")),
+            ChatItem.ToolImages("event:3", listOf("4", "5").map(::GalleryItem)),
         ),
     )
 
@@ -240,11 +261,16 @@ Close the tracking issue and post a short summary in the release channel, with a
     )
 
     private fun image(width: Int, height: Int, from: Int = 0xFF5B7DB1.toInt(), to: Int = 0xFFE7B76B.toInt()): ByteArray {
+        val bitmap = gradient(width, height, from, to)
+        return ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+    }
+
+    private fun gradient(width: Int, height: Int, from: Int, to: Int): Bitmap {
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val paint = Paint().apply {
             shader = LinearGradient(0f, 0f, width.toFloat(), height.toFloat(), from, to, Shader.TileMode.CLAMP)
         }
         Canvas(bitmap).drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
-        return ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        return bitmap
     }
 }

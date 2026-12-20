@@ -57,6 +57,7 @@ import org.halo.fleet.ui.composer.attachmentFiles
 import org.halo.fleet.ui.conversation.BlobImages
 import org.halo.fleet.ui.conversation.ConversationCache
 import org.halo.fleet.ui.conversation.ReadingPositions
+import org.halo.fleet.ui.conversation.videoPoster
 import org.halo.fleet.ui.queue.MessageQueues
 import org.halo.fleet.ui.roles.PageCache
 import org.halo.fleet.ui.usage.UsageChoices
@@ -145,6 +146,7 @@ class SignedInSession(
 
     val images = BlobImages(
         fetch = { api.blob(session, it) },
+        poster = { id -> videoPoster { start, length -> api.videoRange(session, id, start, length) } },
         transfers = scope,
         mediaSource = { api.mediaSource(session, it) },
         save = { id, output -> api.saveBlob(session, id, output) },

@@ -43,7 +43,26 @@ class ChatRendererTest {
         }
         val item = chatItems(input("1", image("7"), audio, audio)).single() as ChatItem.UserMessage
         assertEquals("", item.text)
-        assertEquals("77", item.media.single().blobId)
+        assertEquals("77", item.audio.single().blobId)
+    }
+
+    @Test
+    fun `a collage keeps photos and videos in attachment order without duplicates`() {
+        fun attachment(id: String, type: String) = buildJsonObject {
+            put("type", "attachment")
+            put("media_type", type)
+            put("blob_id", id)
+            put("name", "File $id")
+        }
+        val clip = attachment("9", "video/mp4")
+        val item = chatItems(input(
+            "1", clip, image("3"), attachment("7", "audio/mp4"), clip, attachment("03", "video/mp4"),
+            attachment("8", "image/jpeg"), image("8"), attachment("2", "video/mp4"),
+        )).single() as ChatItem.UserMessage
+        assertEquals(listOf("9", "3", "8", "2"), item.gallery.map { it.id })
+        assertEquals(listOf("File 9", "File 2"), item.gallery.mapNotNull { it.video?.name })
+        assertEquals("7", item.audio.single().blobId)
+        assertEquals("", item.text)
     }
 
     private fun payload(cursor: String, build: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit): Event = Event.from(
@@ -114,12 +133,12 @@ class ChatRendererTest {
     fun `user messages show their text, images and other blocks by type`() {
         val document = buildJsonObject { put("type", "document") }
         val items = chatItems(input("1", text("Look"), image("42"), document, image("not-a-blob")))
-        assertEquals(listOf(ChatItem.UserMessage("event:1", "Look\n\n[document]", listOf("42"))), items)
+        assertEquals(listOf(ChatItem.UserMessage("event:1", "Look\n\n[document]", listOf(GalleryItem("42")))), items)
     }
 
     @Test
     fun `a message from a background task is its note, and a client's or an older Fleet's is the user's`() {
-        assertEquals(listOf(ChatItem.TaskMessage("event:1", "Build failed", listOf("42"))), chatItems(task("1", "watch", text("Build failed"), image("42"))))
+        assertEquals(listOf(ChatItem.TaskMessage("event:1", "Build failed", listOf(GalleryItem("42")))), chatItems(task("1", "watch", text("Build failed"), image("42"))))
         val client = payload("2") {
             put("type", "input")
             putJsonArray("content") { add(text("Mine")) }
@@ -181,7 +200,7 @@ class ChatRendererTest {
             put("call_id", "c1")
             putJsonObject("output") { putJsonArray("content") { content.forEach { add(it) } } }
         }
-        assertEquals(listOf(ChatItem.ToolImages("event:4", listOf("7"))), chatItems(result(text("ok"), image("7"), image("7"))))
+        assertEquals(listOf(ChatItem.ToolImages("event:4", listOf(GalleryItem("7")))), chatItems(result(text("ok"), image("7"), image("7"))))
         assertEquals(emptyList<ChatItem>(), chatItems(result(text("ok"))))
     }
 

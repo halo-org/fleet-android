@@ -254,7 +254,7 @@ private fun ListItemView(item: MarkdownBlock.Item, marker: String, column: Dp, d
 
 /** The conversation's authenticated loader and viewer. No external URI handler sees a blob. */
 @Immutable
-internal class MarkdownImages(val images: BlobImages, val open: (OpenedImages) -> Unit)
+internal class MarkdownImages(val images: BlobImages, val open: (OpenedGallery) -> Unit)
 
 internal val LocalMarkdownImages = staticCompositionLocalOf<MarkdownImages?> { null }
 
@@ -278,7 +278,7 @@ private fun MarkdownText(text: AnnotatedString, style: TextStyle, modifier: Modi
                 image.item,
                 references.images,
                 MaterialTheme.shapes.large,
-                onClick = { references.open(OpenedImages(listOf(image.item), 0)) },
+                onClick = { references.open(OpenedGallery(listOf(GalleryItem(image.item)), 0)) },
                 alt = alt,
                 maxWidth = 320.dp,
                 maxHeight = 280.dp,
@@ -468,7 +468,7 @@ private fun styled(text: AnnotatedString, link: Color, references: MarkdownImage
         for (range in urls) addLink(LinkAnnotation.Url(range.item, linkStyles), range.start, range.end)
         if (references != null) for (range in blobs) {
             val link = LinkAnnotation.Clickable(range.item, linkStyles) {
-                references.open(OpenedImages(listOf(range.item), 0, link = true))
+                references.open(OpenedGallery(listOf(GalleryItem(range.item)), 0, link = true))
             }
             addLink(link, range.start, range.end)
         }

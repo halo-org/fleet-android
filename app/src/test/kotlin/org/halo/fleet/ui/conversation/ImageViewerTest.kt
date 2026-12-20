@@ -3,12 +3,14 @@ package org.halo.fleet.ui.conversation
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.TouchInjectionScope
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onFirst
@@ -19,6 +21,9 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pinch
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.source.SilenceMediaSource
+import org.halo.fleet.sync.ContentBlock
 import org.halo.fleet.ui.SampleConversation
 import org.halo.fleet.ui.back.WindowPages
 import org.halo.fleet.ui.theme.FleetTheme
@@ -40,15 +45,15 @@ class ImageViewerTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private var opened by mutableStateOf<OpenedImages?>(null)
+    private var opened by mutableStateOf<OpenedGallery?>(null)
 
     private fun show(start: Int = 0, ids: List<String> = listOf("1", "3", "4")) {
-        opened = OpenedImages(ids, start)
+        opened = OpenedGallery(ids.map(::GalleryItem), start)
         compose.setContent {
             FleetTheme(fleetColorScheme(dark = false)) {
                 WindowPages {
                     Box(Modifier.fillMaxSize())
-                    opened?.let { ImageViewer(it, SampleConversation.images, onClose = { opened = null }) }
+                    opened?.let { GalleryViewer(it, SampleConversation.images, onClose = { opened = null }) }
                 }
             }
         }
@@ -78,6 +83,94 @@ class ImageViewerTest {
     fun `it opens at the image tapped and says where that is among them`() {
         show(start = 1)
         compose.onNodeWithText("2 of 3").assertExists()
+    }
+
+    @androidx.annotation.OptIn(UnstableApi::class)
+    @Test
+    fun `a lone video starts inline only on tap`() {
+        val file = ContentBlock.Attachment("8", "video/mp4", "Clip.mp4")
+        val images = BlobImages(
+            fetch = { error("Not an image") },
+            mediaSource = { SilenceMediaSource.Factory().setDurationUs(60_000_000).createMediaSource() },
+        )
+        compose.setContent {
+            FleetTheme(fleetColorScheme(dark = false)) {
+                Gallery(listOf(GalleryItem("8", file)), images, MaterialTheme.shapes.large, { error("Not a collage") })
+            }
+        }
+        compose.runOnIdle { check(images.playback == null) }
+        compose.onNodeWithContentDescription("Play Clip.mp4").performClick()
+        compose.onNodeWithContentDescription("Full screen").assertExists()
+        compose.runOnIdle { check(images.playback?.owner?.blobId == "8") }
+    }
+
+    @Test
+    fun `restoring a gallery keeps its page and leaves a swiped-to video stopped`() {
+        val items = listOf(GalleryItem("1"), GalleryItem("8", ContentBlock.Attachment("8", "video/mp4", "Clip.mp4")))
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            FleetTheme(fleetColorScheme(dark = false)) {
+                WindowPages {
+                    var viewing by rememberGallery()
+                    Gallery(items, SampleConversation.images, MaterialTheme.shapes.large, { viewing = it })
+                    viewing?.let { GalleryViewer(it, SampleConversation.images, onClose = { viewing = null }) }
+                }
+            }
+        }
+        compose.onNodeWithContentDescription("Image 1 of 2").performClick()
+        touch { swipeLeft() }
+        compose.onNodeWithText("2 of 2").assertExists()
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onNodeWithText("2 of 2").assertExists()
+        compose.onNodeWithContentDescription("Play Clip.mp4").assertExists()
+    }
+
+    @Test
+    fun `swiping from an image to a video leaves it ready to play even without a poster`() {
+        val items = listOf(GalleryItem("1"), GalleryItem("8", ContentBlock.Attachment("8", "video/mp4", "Bird.mp4")))
+        val images = BlobImages(fetch = { error("No image") }, poster = { error("No thumbnail") })
+        compose.setContent {
+            FleetTheme(fleetColorScheme(dark = false)) {
+                WindowPages {
+                    Gallery(items, images, MaterialTheme.shapes.large, { opened = it })
+                    opened?.let { GalleryViewer(it, images, onClose = { opened = null }) }
+                }
+            }
+        }
+        compose.onNodeWithContentDescription("Image 1 of 2").performClick()
+        compose.onNodeWithText("Image unavailable").performTouchInput { swipeLeft(startX = centerX, endX = -1000f) }
+        compose.onNodeWithText("2 of 2").assertExists()
+        compose.onNodeWithContentDescription("Play Bird.mp4").assertExists()
+        compose.onNodeWithContentDescription("Save file").assertExists()
+        compose.runOnIdle { check(images.playback == null) }
+    }
+
+    @androidx.annotation.OptIn(UnstableApi::class)
+    @Test
+    fun `a tap plays the chosen video and swiping away stops it without playing its neighbour`() {
+        val items = listOf("7", "8").map { GalleryItem(it, ContentBlock.Attachment(it, "video/mp4", "$it.mp4")) }
+        val images = BlobImages(
+            fetch = { error("Not an image") },
+            mediaSource = { SilenceMediaSource.Factory().setDurationUs(60_000_000).createMediaSource() },
+        )
+        compose.setContent {
+            FleetTheme(fleetColorScheme(dark = false)) {
+                WindowPages {
+                    Gallery(items, images, MaterialTheme.shapes.large, { opened = it })
+                    opened?.let { GalleryViewer(it, images, onClose = { opened = null }) }
+                }
+            }
+        }
+        compose.onNodeWithContentDescription("Video 2 of 2").performClick()
+        compose.onNodeWithText("2 of 2").assertExists()
+        compose.runOnIdle { check(images.playback?.owner?.blobId == "8") }
+        compose.onNodeWithText("8.mp4").performTouchInput { swipeRight(startX = centerX, endX = 1400f) }
+        compose.onNodeWithText("1 of 2").assertExists()
+        compose.runOnIdle { check(images.playback == null) }
+        compose.onNodeWithContentDescription("Play 7.mp4").performClick()
+        compose.runOnIdle { check(images.playback?.owner?.blobId == "7") }
+        compose.onNodeWithContentDescription("Close player").performClick()
+        compose.runOnIdle { check(images.playback == null) }
     }
 
     @Test
@@ -161,7 +254,7 @@ class ImageViewerTest {
         compose.onNodeWithContentDescription("Close image").performClick()
         compose.mainClock.advanceTimeByFrame()
         compose.mainClock.advanceTimeByFrame()
-        opened = OpenedImages(listOf("1", "3", "4"), 0)
+        opened = OpenedGallery(listOf("1", "3", "4").map(::GalleryItem), 0)
         compose.mainClock.autoAdvance = true
         compose.waitForIdle()
         compose.onNodeWithText("1 of 3").assertExists()

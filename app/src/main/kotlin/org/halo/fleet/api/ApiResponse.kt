@@ -8,6 +8,9 @@ data class ApiResponse(val data: JsonElement?, val revision: String?)
 /** Bytes Fleet gave, and the `ETag` they were read at. */
 class Download(val bytes: ByteArray, val etag: String?)
 
+/** A slice of an MP4 and the size of the whole file. */
+internal class VideoRange(val total: Long, val bytes: ByteArray)
+
 /** Fleet answered with an error status. The message is Fleet's own when it gave one. */
 class ApiError(val status: Int, val code: String?, message: String) : Exception(message)
 

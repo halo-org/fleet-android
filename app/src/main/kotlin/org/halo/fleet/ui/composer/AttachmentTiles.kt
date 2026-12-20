@@ -21,6 +21,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -30,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -55,10 +57,13 @@ import org.halo.fleet.R
 import org.halo.fleet.api.AttachmentLimits
 import org.halo.fleet.sync.ContentBlock
 import org.halo.fleet.ui.conversation.BlobImages
-import org.halo.fleet.ui.conversation.ImageViewer
+import org.halo.fleet.ui.conversation.GalleryItem
+import org.halo.fleet.ui.conversation.GalleryViewer
 import org.halo.fleet.ui.conversation.MediaCard
-import org.halo.fleet.ui.conversation.OpenedImages
+import org.halo.fleet.ui.conversation.OpenedGallery
+import org.halo.fleet.ui.conversation.VideoThumbnail
 import org.halo.fleet.ui.conversation.mediaTime
+import org.halo.fleet.ui.conversation.videoFrame
 import org.halo.fleet.ui.itemMotion
 import kotlin.math.roundToInt
 
@@ -126,7 +131,7 @@ private fun AttachmentTile(
                 MediaCard(ContentBlock.Attachment(status.blobId, checkNotNull(type), attachment.name), images, preview = true)
             }
         } else {
-            ImageViewer(remember { OpenedImages(listOf(status.blobId), 0) }, images) { open = false }
+            GalleryViewer(remember { OpenedGallery(listOf(GalleryItem(status.blobId)), 0) }, images) { open = false }
         }
     }
     // The corner's remove button reaches past the thumbnail, into the room kept above and beside it.
@@ -140,7 +145,7 @@ private fun AttachmentTile(
                 .semantics(mergeDescendants = true) { if (state != null) stateDescription = state },
             contentAlignment = Alignment.Center,
         ) {
-            if (media) MediaPreview(attachment) else Preview(attachment, images)
+            if (media) MediaPreview(attachment, images) else Preview(attachment, images)
             when (status) {
                 AttachmentStatus.Queued, is AttachmentStatus.Uploading -> Box(
                     Modifier.matchParentSize().background(colors.surfaceContainerHighest.copy(alpha = SCRIM)),
@@ -205,34 +210,59 @@ private fun AttachmentTile(
     }
 }
 
-/** Metadata comes only from the picked file. Restoring a draft never downloads a video. */
+/** Prefer the picked file. A restored draft can use the same bounded poster read as chat. */
 @Composable
-private fun MediaPreview(attachment: Attachment) {
+private fun MediaPreview(attachment: Attachment, images: BlobImages) {
     val context = LocalContext.current
     val video = attachment.mediaType == "video/mp4"
     val uri = attachment.source?.toUri()
     val pixels = with(LocalDensity.current) { 132.dp.roundToPx() }
-    val duration by produceState<String?>(null, uri) {
-        if (uri != null) value = withContext(Dispatchers.IO) {
-            runCatching {
-                MediaMetadataRetriever().use { reader ->
-                    reader.setDataSource(context, uri)
-                    reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.let(::mediaTime)
+    var local by remember(uri, pixels) { mutableStateOf<ImageBitmap?>(null) }
+    var duration by remember(uri) { mutableStateOf<String?>(null) }
+    var checked by remember(uri, pixels) { mutableStateOf(uri == null) }
+    LaunchedEffect(uri, pixels) {
+        if (uri != null) {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    MediaMetadataRetriever().use { reader ->
+                        reader.setDataSource(context, uri)
+                        duration = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.let(::mediaTime)
+                        if (video) {
+                            local = reader.getScaledFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, pixels, pixels)?.asImageBitmap()
+                        }
+                    }
                 }
-            }.getOrNull()
+            }
+            checked = true
         }
     }
-    val poster by produceState<ImageBitmap?>(null, uri, pixels) {
-        if (video && uri != null) value = withContext(Dispatchers.IO) {
-            runCatching { context.contentResolver.loadThumbnail(uri, Size(pixels, pixels), null).asImageBitmap() }.getOrNull()
+    if (video) {
+        val frame = local ?: if (checked) attachment.blobId?.let { videoFrame(it, images) } else null
+        val ready = attachment.status is AttachmentStatus.Ready
+        val label = if (ready) stringResource(R.string.play_media, attachment.name) else attachment.name
+        val description = duration?.let { "$label, $it" } ?: label
+        Box(Modifier.size(132.dp, TILE_SIZE).semantics { contentDescription = description }) {
+            VideoThumbnail(frame, Modifier.matchParentSize(), small = true, showPlay = ready)
+            if (ready && frame == null) {
+                Text(
+                    attachment.name, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 8.dp).clearAndSetSemantics {},
+                )
+            } else if (ready && LocalDensity.current.fontScale <= 1.3f) duration?.let {
+                Text(
+                    it, style = MaterialTheme.typography.labelSmall, color = Color.White, maxLines = 1,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(5.dp).clearAndSetSemantics {}
+                        .background(Color.Black.copy(alpha = 0.6f), CircleShape).padding(horizontal = 6.dp),
+                )
+            }
         }
+        return
     }
-    poster?.let { Image(it, null, Modifier.size(132.dp, TILE_SIZE), contentScale = ContentScale.Crop) }
     val background = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.9f)
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Icon(
-            painterResource(if (video) R.drawable.ic_video else R.drawable.ic_audio),
-            contentDescription = stringResource(if (video) R.string.video_file else R.string.audio_file),
+            painterResource(R.drawable.ic_audio),
+            contentDescription = stringResource(R.string.audio_file),
             modifier = Modifier.background(background, CircleShape).padding(4.dp).size(20.dp),
         )
         Text(

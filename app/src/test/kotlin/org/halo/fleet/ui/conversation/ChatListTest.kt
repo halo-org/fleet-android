@@ -107,7 +107,7 @@ class ChatListTest {
     private val steeringTops = mutableListOf<Float>()
 
     // Made once, outside composition, so that it is the same lambda however often the chat recomposes.
-    private val countingItem: @Composable LazyItemScope.(ChatItem, BlobImages, Boolean, Modifier, (OpenedImages) -> Unit) -> Unit =
+    private val countingItem: @Composable LazyItemScope.(ChatItem, BlobImages, Boolean, Modifier, (OpenedGallery) -> Unit) -> Unit =
         { item, images, _, modifier, onOpenImage ->
             counts.merge(item.key, 1, Int::plus)
             val tracked = if (item.key == steer.key) modifier.onGloballyPositioned { steeringTops += it.positionInRoot().y } else modifier

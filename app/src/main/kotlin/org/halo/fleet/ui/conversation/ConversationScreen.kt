@@ -211,7 +211,7 @@ internal fun ChatList(
         images: BlobImages,
         rise: Boolean,
         modifier: Modifier,
-        onOpenImage: (OpenedImages) -> Unit,
+        onOpenImage: (OpenedGallery) -> Unit,
     ) -> Unit = { item, images, rise, modifier, onOpenImage -> ChatItemView(item, images, onOpenImage, modifier.riseIn(rise)) },
 ) {
     val list = rememberLazyListState()
@@ -228,7 +228,7 @@ internal fun ChatList(
         }
     }
     var positioned by remember { mutableStateOf(false) }
-    var viewing by remember { mutableStateOf<OpenedImages?>(null) }
+    var viewing by rememberGallery()
     // Text being selected stays open while the reply it came from gives way to another.
     var selecting by remember { mutableStateOf<List<MarkdownBlock>?>(null) }
     val currentLoadOlder by rememberUpdatedState(onLoadOlder)
@@ -446,7 +446,7 @@ internal fun ChatList(
         }
     }
     PlaybackHost(images, chat)
-    viewing?.let { ImageViewer(it, images, onClose = { viewing = null }) }
+    viewing?.let { GalleryViewer(it, images, onClose = { viewing = null }) }
     selecting?.let { SelectTextDialog(it, onClose = { selecting = null }) }
 }
 
@@ -534,7 +534,7 @@ private fun LazyListState.keepPlace(after: List<ChatItem>, streamed: Map<String,
 
 /** One message or marker. */
 @Composable
-internal fun ChatItemView(item: ChatItem, images: BlobImages, onOpenImage: (OpenedImages) -> Unit, modifier: Modifier = Modifier) {
+internal fun ChatItemView(item: ChatItem, images: BlobImages, onOpenImage: (OpenedGallery) -> Unit, modifier: Modifier = Modifier) {
     when (item) {
         is ChatItem.UserMessage -> UserMessage(item, images, onOpenImage, modifier)
         is ChatItem.TaskMessage -> TaskMessage(item, images, onOpenImage, modifier)
@@ -547,7 +547,7 @@ internal fun ChatItemView(item: ChatItem, images: BlobImages, onOpenImage: (Open
 }
 
 @Composable
-private fun UserMessage(message: ChatItem.UserMessage, images: BlobImages, onOpenImage: (OpenedImages) -> Unit, modifier: Modifier) {
+private fun UserMessage(message: ChatItem.UserMessage, images: BlobImages, onOpenImage: (OpenedGallery) -> Unit, modifier: Modifier) {
     val label = stringResource(R.string.your_message)
     // The images come first and the words under them, the two meeting at tight corners as one message.
     Column(
@@ -558,11 +558,11 @@ private fun UserMessage(message: ChatItem.UserMessage, images: BlobImages, onOpe
         horizontalAlignment = Alignment.End,
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        ImageGroup(message.images, images, UserBubble, onOpenImage)
-        MediaGroup(message.media, images, message.key)
+        Gallery(message.gallery, images, UserBubble, onOpenImage, message.key)
+        AudioGroup(message.audio, images, message.key)
         if (message.text.isNotEmpty()) {
             Surface(
-                shape = if (message.images.isEmpty() && message.media.isEmpty()) UserBubble else UserBubbleUnderImages,
+                shape = if (message.gallery.isEmpty() && message.audio.isEmpty()) UserBubble else UserBubbleUnderImages,
                 color = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
             ) {
@@ -584,7 +584,7 @@ private fun UserMessage(message: ChatItem.UserMessage, images: BlobImages, onOpe
  * user's own, with no call ID. Trace leads to the call that sent it.
  */
 @Composable
-private fun TaskMessage(message: ChatItem.TaskMessage, images: BlobImages, onOpenImage: (OpenedImages) -> Unit, modifier: Modifier) {
+private fun TaskMessage(message: ChatItem.TaskMessage, images: BlobImages, onOpenImage: (OpenedGallery) -> Unit, modifier: Modifier) {
     val label = stringResource(R.string.task_message)
     val rule = MaterialTheme.colorScheme.outlineVariant
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
@@ -609,8 +609,8 @@ private fun TaskMessage(message: ChatItem.TaskMessage, images: BlobImages, onOpe
                 Text(message.text, style = MaterialTheme.typography.bodyMedium, color = quiet)
             }
         }
-        ImageGroup(message.images, images, MaterialTheme.shapes.large, onOpenImage)
-        MediaGroup(message.media, images, message.key)
+        Gallery(message.gallery, images, MaterialTheme.shapes.large, onOpenImage, message.key)
+        AudioGroup(message.audio, images, message.key)
     }
 }
 
@@ -633,15 +633,15 @@ private fun AgentReply(reply: ChatItem.AgentReply, modifier: Modifier) {
 }
 
 @Composable
-private fun ToolImages(item: ChatItem.ToolImages, images: BlobImages, onOpenImage: (OpenedImages) -> Unit, modifier: Modifier) {
+private fun ToolImages(item: ChatItem.ToolImages, images: BlobImages, onOpenImage: (OpenedGallery) -> Unit, modifier: Modifier) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            stringResource(if (item.media.isEmpty()) R.string.tool_images else R.string.tool_attachments),
+            stringResource(if (item.audio.isEmpty() && item.gallery.none { it.video != null }) R.string.tool_images else R.string.tool_attachments),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        ImageGroup(item.images, images, MaterialTheme.shapes.large, onOpenImage)
-        MediaGroup(item.media, images, item.key)
+        Gallery(item.gallery, images, MaterialTheme.shapes.large, onOpenImage, item.key)
+        AudioGroup(item.audio, images, item.key)
     }
 }
 

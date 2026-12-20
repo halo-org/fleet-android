@@ -8,9 +8,10 @@ import org.halo.fleet.sync.ContentBlock
 import org.halo.fleet.sync.Event
 import org.halo.fleet.sync.EventPayload
 import org.halo.fleet.sync.ToolOutput
-import org.halo.fleet.ui.conversation.imageIds
+import org.halo.fleet.ui.conversation.GalleryItem
+import org.halo.fleet.ui.conversation.audioFiles
+import org.halo.fleet.ui.conversation.galleryItems
 import org.halo.fleet.ui.conversation.isMedia
-import org.halo.fleet.ui.conversation.playableMedia
 
 /** What a section of a row's details is about. */
 enum class SectionKind {
@@ -49,8 +50,8 @@ class DetailSection(
     val kind: SectionKind,
     val body: SectionBody,
     copy: (() -> String)? = null,
-    val images: List<String> = emptyList(),
-    val media: List<ContentBlock.Attachment> = emptyList(),
+    val gallery: List<GalleryItem> = emptyList(),
+    val audio: List<ContentBlock.Attachment> = emptyList(),
 ) {
     val copy: Lazy<String>? = copy?.let(::lazy)
 }
@@ -92,7 +93,7 @@ fun detailSections(row: TraceRow): List<DetailSection> {
         TraceKind.Input -> {
             val content = (row.event?.payload as? EventPayload.Input)?.content.orEmpty()
             val text = contentText(content.filterNot { it.isMedia })
-            DetailSection(SectionKind.Content, if (text.isEmpty()) SectionBody.None else SectionBody.Prose(text), text.ifEmpty { null }?.let { found -> { found } }, imageIds(content), playableMedia(content))
+            DetailSection(SectionKind.Content, if (text.isEmpty()) SectionBody.None else SectionBody.Prose(text), text.ifEmpty { null }?.let { found -> { found } }, galleryItems(content), audioFiles(content))
         }
         TraceKind.ProviderTool -> when {
             row.text.isNotEmpty() -> DetailSection(SectionKind.Content, SectionBody.Code(row.text), copy = { row.text })
@@ -110,20 +111,20 @@ fun detailSections(row: TraceRow): List<DetailSection> {
     return listOf(section)
 }
 
-/** A tool's output as text and images, then any structured output. */
+/** A tool's output as text and attachments, then any structured output. */
 private fun outputSections(output: ToolOutput, kind: SectionKind, structuredKind: SectionKind): List<DetailSection> {
     val sections = ArrayList<DetailSection>()
-    val images = imageIds(output.content)
-    val media = playableMedia(output.content)
+    val gallery = galleryItems(output.content)
+    val audio = audioFiles(output.content)
     val text = contentText(output.content.filterNot { it.isMedia })
     val structured = output.structuredContent?.takeUnless { it is JsonNull }
-    if (text.isNotEmpty() || images.isNotEmpty() || media.isNotEmpty() || structured == null) {
+    if (text.isNotEmpty() || gallery.isNotEmpty() || audio.isNotEmpty() || structured == null) {
         val body = when {
             text.isNotEmpty() -> SectionBody.Code(text)
-            images.isNotEmpty() || media.isNotEmpty() -> SectionBody.None
+            gallery.isNotEmpty() || audio.isNotEmpty() -> SectionBody.None
             else -> SectionBody.Note(SectionNote.NoOutput)
         }
-        sections += DetailSection(kind, body, copy = text.ifEmpty { null }?.let { found -> { found } }, images = images, media = media)
+        sections += DetailSection(kind, body, copy = text.ifEmpty { null }?.let { found -> { found } }, gallery = gallery, audio = audio)
     }
     if (structured != null) {
         sections += DetailSection(structuredKind, SectionBody.Value(structured), copy = { prettyJson(structured) })

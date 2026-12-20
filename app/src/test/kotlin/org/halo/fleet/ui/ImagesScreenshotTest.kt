@@ -11,10 +11,11 @@ import androidx.test.core.app.ActivityScenario
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import org.halo.fleet.ui.ScreenshotTest.Appearance
+import org.halo.fleet.ui.conversation.GalleryItem
 import org.halo.fleet.ui.conversation.ChatState
 import org.halo.fleet.ui.conversation.ConversationBody
-import org.halo.fleet.ui.conversation.ImageViewer
-import org.halo.fleet.ui.conversation.OpenedImages
+import org.halo.fleet.ui.conversation.GalleryViewer
+import org.halo.fleet.ui.conversation.OpenedGallery
 import org.halo.fleet.ui.theme.FleetTheme
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -56,10 +57,13 @@ class ImagesScreenshotTest(private val appearance: Appearance) {
     @Test
     fun collage() = capture("chat_collage", Appearance.entries) { Chat(SampleConversation.collage()) }
 
+    @Test
+    fun videos() = capture("chat_videos", Appearance.entries) { Chat(SampleConversation.videos()) }
+
     /** The second of a message's three images, a tall one, fitted below the bar. The viewer is black in either theme. */
     @Test
     fun viewer() = capture("image_viewer", listOf(Appearance.PhoneLight, Appearance.PhoneLargeFont, Appearance.TabletLight)) {
-        ImageViewer(OpenedImages(listOf("1", "5", "3"), start = 1), SampleConversation.images, onClose = {})
+        GalleryViewer(OpenedGallery(listOf("1", "5", "3").map(::GalleryItem), start = 1), SampleConversation.images, onClose = {})
     }
 
     @Composable

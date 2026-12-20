@@ -110,8 +110,8 @@ class TraceRendererTest {
         assertEquals(listOf(SectionKind.Arguments, SectionKind.Result, SectionKind.StructuredOutput), sections.map { it.kind })
         assertEquals("{\n  \"count\": 2\n}", sections[0].copy?.value)
         assertEquals(SectionBody.Code("Two"), sections[1].body)
-        assertEquals(listOf("7"), sections[1].images)
-        assertEquals("9", sections[1].media.single().blobId)
+        assertEquals(listOf("7", "9"), sections[1].gallery.map { it.id })
+        assertEquals("9", sections[1].gallery.last().video?.blobId)
         assertEquals("{\n  \"n\": 2\n}", sections[2].copy?.value)
     }
 
@@ -130,7 +130,7 @@ class TraceRendererTest {
             running.map { it.kind },
         )
         assertEquals(SectionBody.Code("Task 7"), running[1].body)
-        assertEquals(listOf("8"), running[1].images)
+        assertEquals(listOf("8"), running[1].gallery.map { it.id })
         assertEquals("{\n  \"task\": 7\n}", running[2].copy?.value)
         assertEquals(SectionBody.Note(SectionNote.Running), running[3].body)
 

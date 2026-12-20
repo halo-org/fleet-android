@@ -59,6 +59,25 @@ class RequestTest {
     private fun Request.text() = Buffer().also { body!!.writeTo(it) }.readUtf8()
 
     @Test
+    fun `a poster reads only an authenticated range and learns the full length`() = runTest {
+        val api = api { it.reply(206, "abc").newBuilder().header("Content-Range", "bytes 7-9/10").build() }
+        val part = api.videoRange(session, "72", 7, 128)
+        assertEquals("Bearer ${session.token}", sent.single().header("Authorization"))
+        assertEquals("/api/blobs/72", sent.single().url.encodedPath)
+        assertEquals("bytes=7-134", sent.single().header("Range"))
+        assertEquals(10L, part.total)
+        assertEquals("abc", part.bytes.decodeToString())
+    }
+
+    @Test
+    fun `a poster refuses a full response or a different range`() = runTest {
+        for (status in listOf(200, 206)) {
+            val api = api { it.reply(status, "abc").newBuilder().header("Content-Range", "bytes 0-2/10").build() }
+            assertTrue(runCatching { api.videoRange(session, "72", 4, 3) }.exceptionOrNull() is IOException)
+        }
+    }
+
+    @Test
     fun `saving a clip streams the authenticated blob into the chosen file`() = runTest {
         val bytes = java.io.ByteArrayOutputStream()
         api { it.reply(200, "abc") }.saveBlob(session, "72", bytes)
