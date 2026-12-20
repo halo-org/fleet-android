@@ -60,7 +60,8 @@ class SignInViewModelTest {
         form.token.setTextAndPlaceCursorAtEnd(token)
 
         form.signIn()
-        awaitState { it is SessionState.SignedIn }
+        // The store publishes on IO before the form resumes on the main thread.
+        awaitState { it is SessionState.SignedIn && form.status == SignInStatus.Editing }
         assertEquals("", form.token.text.toString())
 
         runBlocking { sessions.clear() }
