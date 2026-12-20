@@ -30,8 +30,10 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.source.SilenceMediaSource
 import org.halo.fleet.sync.ContentBlock
 import org.halo.fleet.ui.SampleConversation
-import org.halo.fleet.ui.SampleMediaCard
 import org.halo.fleet.ui.back.WindowPages
+import org.halo.fleet.ui.composer.Attachment
+import org.halo.fleet.ui.composer.AttachmentStatus
+import org.halo.fleet.ui.composer.AttachmentTiles
 import org.halo.fleet.ui.sampleMedia
 import org.halo.fleet.ui.theme.FleetTheme
 import org.halo.fleet.ui.theme.fleetColorScheme
@@ -117,12 +119,10 @@ class ImageViewerTest {
 
     @Test
     fun `controls hide during playback and a tap shows them again`() {
+        val file = ContentBlock.Attachment("8", "video/mp4", "Clip.mp4")
+        val images = sampleMedia(file, "gallery", playing = true)
         compose.mainClock.autoAdvance = false
-        compose.setContent {
-            FleetTheme(fleetColorScheme(dark = false)) {
-                SampleMediaCard(ContentBlock.Attachment("8", "video/mp4", "Clip.mp4"), playing = true)
-            }
-        }
+        compose.setContent { GalleryVideo(file, images, "gallery") }
         compose.mainClock.advanceTimeBy(100)
         compose.onNodeWithContentDescription("Skip back 5 seconds").assertExists()
         compose.onNodeWithContentDescription("Skip forward 15 seconds").assertExists()
@@ -137,7 +137,7 @@ class ImageViewerTest {
 
     @androidx.annotation.OptIn(UnstableApi::class)
     @Test
-    fun `a lone video starts on tap and keeps its player in full screen`() {
+    fun `a lone video opens the viewer directly and closing it stops playback`() {
         val file = ContentBlock.Attachment("8", "video/mp4", "Clip.mp4")
         val images = BlobImages(
             fetch = { error("Not an image") },
@@ -145,7 +145,10 @@ class ImageViewerTest {
         )
         compose.setContent {
             FleetTheme(fleetColorScheme(dark = false)) {
-                Gallery(listOf(GalleryItem("8", file)), images, MaterialTheme.shapes.large, { error("Not a collage") })
+                WindowPages {
+                    Gallery(listOf(GalleryItem("8", file)), images, MaterialTheme.shapes.large) { opened = it }
+                    opened?.let { GalleryViewer(it, images, onClose = { opened = null }) }
+                }
             }
         }
         compose.runOnIdle { check(images.playback == null) }
@@ -158,13 +161,43 @@ class ImageViewerTest {
         compose.onNodeWithContentDescription("Show playback controls").performClick()
         compose.onNodeWithContentDescription("Seek").assertExists()
         compose.onNodeWithContentDescription("Playback speed").performClick()
-        compose.onNodeWithContentDescription("Full screen").performClick()
         compose.runOnIdle {
-            check(images.playback === playback && playback.expanded)
-            check(playback.player.playbackParameters.speed == 1.25f)
+            assertEquals(opened?.key, playback.owner.host)
+            assertEquals(1.25f, playback.player.playbackParameters.speed)
         }
         compose.onNodeWithContentDescription("Close player").performClick()
-        compose.runOnIdle { check(images.playback === playback && !playback.expanded) }
+        compose.runOnIdle { check(images.playback == null) }
+        compose.onNodeWithContentDescription("Play Clip.mp4").assertExists()
+        compose.onNodeWithContentDescription("Seek").assertDoesNotExist()
+    }
+
+    @androidx.annotation.OptIn(UnstableApi::class)
+    @Test
+    fun `a draft video opens in the same viewer without a save action`() {
+        val file = Attachment("Clip.mp4", 1024, null, null, AttachmentStatus.Ready("8"), "video/mp4")
+        val images = BlobImages(
+            fetch = { error("Not an image") },
+            mediaSource = { SilenceMediaSource.Factory().setDurationUs(60_000_000).createMediaSource() },
+        )
+        compose.setContent {
+            WindowPages { AttachmentTiles(listOf(file), images, enabled = true, onRetry = {}, onRemove = {}) }
+        }
+        compose.onNodeWithContentDescription("Play Clip.mp4").performClick()
+        compose.runOnIdle { assertEquals("8", images.playback?.owner?.blobId) }
+        compose.onNodeWithContentDescription("Save file").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Close player").performClick()
+        compose.runOnIdle { check(images.playback == null) }
+    }
+
+    @Test
+    fun `a video link shows a full size poster and waits for play`() {
+        val images = BlobImages(fetch = { error("Not an image") }, mediaType = { "video/mp4" })
+        val gallery = OpenedGallery(listOf(GalleryItem("8")), 0, link = true)
+        compose.setContent { GalleryViewer(gallery, images, onClose = {}) }
+        compose.onNodeWithContentDescription("Close player").assertExists()
+        compose.onNodeWithContentDescription("Play Video").assertExists()
+        compose.onNodeWithContentDescription("Save file").assertExists()
+        compose.runOnIdle { check(images.playback == null) }
     }
 
     @Test

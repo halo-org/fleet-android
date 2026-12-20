@@ -9,14 +9,19 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
 import androidx.media3.common.SimpleBasePlayer
@@ -26,14 +31,15 @@ import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import org.halo.fleet.sync.ContentBlock
 import org.halo.fleet.ui.ScreenshotTest.Appearance
+import org.halo.fleet.ui.conversation.AudioCard
 import org.halo.fleet.ui.conversation.BlobImages
-import org.halo.fleet.ui.conversation.GalleryItem
 import org.halo.fleet.ui.conversation.ChatState
 import org.halo.fleet.ui.conversation.ConversationBody
+import org.halo.fleet.ui.conversation.Gallery
+import org.halo.fleet.ui.conversation.GalleryItem
 import org.halo.fleet.ui.conversation.GalleryVideo
 import org.halo.fleet.ui.conversation.GalleryViewer
 import org.halo.fleet.ui.conversation.LocalChatPlayback
-import org.halo.fleet.ui.conversation.MediaCard
 import org.halo.fleet.ui.conversation.OpenedGallery
 import org.halo.fleet.ui.conversation.Playback
 import org.halo.fleet.ui.conversation.PlaybackKey
@@ -59,8 +65,12 @@ import org.robolectric.shadows.ShadowLooper
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ImagesScreenshotTest(private val appearance: Appearance) {
 
+    private val motion = object : MotionDurationScale {
+        override var scaleFactor = 0f
+    }
+
     @get:Rule
-    val compose = createEmptyComposeRule()
+    val compose = createEmptyComposeRule(ComposeUiTestConfig(effectContext = motion))
 
     @Before
     fun configure() {
@@ -82,10 +92,21 @@ class ImagesScreenshotTest(private val appearance: Appearance) {
     fun videos() = capture("chat_videos", Appearance.entries) { Chat(SampleConversation.videos()) }
 
     @Test
-    fun players() = capture("media_players", Appearance.entries) {
+    fun players() = capture("media_players", Appearance.entries, animated = true) {
         Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            SampleMediaCard(ContentBlock.Attachment("1", "video/mp4", "Garden.mp4"))
-            SampleMediaCard(ContentBlock.Attachment("2", "audio/mp4", "Birdsong.m4a"))
+            val video = ContentBlock.Attachment("82", "video/mp4", "Garden.mp4")
+            Gallery(listOf(GalleryItem(video.blobId, video)), SampleConversation.images, MaterialTheme.shapes.large) {}
+            SampleAudio(ContentBlock.Attachment("2", "audio/mp4", "Birdsong.m4a"), playing = true)
+            SampleAudio(ContentBlock.Attachment("3", "audio/mp4", "Stream.m4a"), playing = false)
+        }
+    }
+
+    @Test
+    fun rtlAudio() = capture("audio_rtl", listOf(Appearance.PhoneLight), animated = true) {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            Column(Modifier.fillMaxSize().padding(16.dp)) {
+                SampleAudio(ContentBlock.Attachment("2", "audio/mp4", "Birdsong.m4a"), playing = true)
+            }
         }
     }
 
@@ -93,6 +114,13 @@ class ImagesScreenshotTest(private val appearance: Appearance) {
     fun shortVideo() = capture("video_viewer", listOf(Appearance.PhoneWallpaper, Appearance.PhoneLargeFont, Appearance.TabletDark)) {
         val file = ContentBlock.Attachment("3", "video/mp4", "Video.mp4")
         val images = remember { sampleMedia(file, "gallery", short = true) }
+        Surface(color = Color.Black, contentColor = Color.White) { GalleryVideo(file, images, "gallery") }
+    }
+
+    @Test
+    fun longVideo() = capture("video_long", listOf(Appearance.PhoneDark, Appearance.TabletLight)) {
+        val file = ContentBlock.Attachment("1", "video/mp4", "Garden.mp4")
+        val images = remember { sampleMedia(file, "gallery") }
         Surface(color = Color.Black, contentColor = Color.White) { GalleryVideo(file, images, "gallery") }
     }
 
@@ -107,18 +135,28 @@ class ImagesScreenshotTest(private val appearance: Appearance) {
         ConversationBody(chat, SampleConversation.images, connectionDown = false, onRetry = {}, onLoadOlder = {}, onLeave = {})
     }
 
-    private fun capture(screen: String, only: List<Appearance>, content: @Composable () -> Unit) {
+    private fun capture(screen: String, only: List<Appearance>, animated: Boolean = false, content: @Composable () -> Unit) {
         assumeTrue(appearance in only)
         val application = RuntimeEnvironment.getApplication()
+        if (animated) {
+            motion.scaleFactor = 1f
+            compose.mainClock.autoAdvance = false
+        }
         shadowOf(application.packageManager).addActivityIfNotPresent(ComponentName(application, ComponentActivity::class.java))
         ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
             scenario.onActivity {
                 it.setContent { FleetTheme(appearance.colorScheme) { Surface(content = content) } }
             }
+            if (animated) compose.mainClock.advanceTimeBy(320)
             compose.waitForIdle()
             ShadowLooper.idleMainLooper()
             val suffix = appearance.name.replace(Regex("(?<=.)([A-Z])"), "_$1").lowercase()
             captureScreenRoboImage("src/test/screenshots/${screen}_$suffix.png")
+        }
+        if (animated) {
+            // Drain the last frame after disposal so a paused clock cannot stall later captures.
+            compose.mainClock.advanceTimeByFrame()
+            ShadowLooper.idleMainLooper()
         }
     }
 
@@ -130,10 +168,10 @@ class ImagesScreenshotTest(private val appearance: Appearance) {
 }
 
 @Composable
-internal fun SampleMediaCard(file: ContentBlock.Attachment, playing: Boolean = false) {
+internal fun SampleAudio(file: ContentBlock.Attachment, playing: Boolean) {
     val host = remember { ChatState() }
     val images = remember(file, playing) { sampleMedia(file, host, playing) }
-    CompositionLocalProvider(LocalChatPlayback provides host) { MediaCard(file, images) }
+    CompositionLocalProvider(LocalChatPlayback provides host) { AudioCard(file, images) }
 }
 
 /** Exercise the real controls without loading a codec or a network source. */
@@ -160,6 +198,6 @@ internal fun sampleMedia(
         else -> SampleConversation.gradient(640, 360, 0xFF21666C.toInt(), 0xFFBAD875.toInt()).asImageBitmap()
     }
     return BlobImages(fetch = { error("Not an image") }).apply {
-        play(Playback(player, PlaybackKey(host, "", file.blobId), checkNotNull(file.name), poster))
+        play(Playback(player, PlaybackKey(host, "", file.blobId), poster))
     }
 }

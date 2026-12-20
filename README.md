@@ -20,8 +20,9 @@ Android's share sheet. Choose **Browse files** for audio or **Record video**
 to use the camera app. Fleet doesn't need camera or microphone permission.
 Audio and video require Fleet #110. Playback uses AndroidX Media3 with OkHttp
 for seeking through authenticated blobs. Media3's Compose Material 3 player
-provides the video surface and transport buttons. Audio and video share a
-frame-synced timeline and playback speed control.
+provides the video surface and transport buttons. Videos open in the full-screen
+viewer. Audio plays inline. They share a frame-synced timeline and playback
+speed control; only playing audio has a moving wave.
 Media3 depends on Guava, a Java library. Neither requires Google Play services.
 
 ## Install

@@ -52,22 +52,23 @@ import java.util.UUID
 /** A fresh key per tap, stable across rotation, so a closing viewer cannot reclaim a new tap. */
 @Immutable
 @Serializable
-class OpenedGallery(val items: List<GalleryItem>, val start: Int, val link: Boolean = false) {
+class OpenedGallery(val items: List<GalleryItem>, val start: Int, val link: Boolean = false, val preview: Boolean = false) {
     val key: String = UUID.randomUUID().toString()
 }
 
 @Composable
 internal fun rememberGallery() = rememberSerializable { mutableStateOf<OpenedGallery?>(null) }
 
-/** One image or inline video, or a collage opening at the tile tapped. */
+/** One image or video, or a collage opening at the tile tapped. */
 @Composable
-internal fun Gallery(items: List<GalleryItem>, images: BlobImages, shape: Shape, onOpen: (OpenedGallery) -> Unit, message: String = "") {
+internal fun Gallery(items: List<GalleryItem>, images: BlobImages, shape: Shape, onOpen: (OpenedGallery) -> Unit) {
     when (items.size) {
         0 -> Unit
         1 -> {
             val item = items.single()
-            if (item.video != null) MediaCard(item.video, images, message = message, shape = shape)
-            else LoneImage(item.id, images, shape, onClick = { onOpen(OpenedGallery(items, 0)) })
+            val open = { onOpen(OpenedGallery(items, 0)) }
+            if (item.video != null) LoneVideo(item.video, images, shape, open)
+            else LoneImage(item.id, images, shape, onClick = open)
         }
         else -> Collage(items, images, shape, onOpen)
     }

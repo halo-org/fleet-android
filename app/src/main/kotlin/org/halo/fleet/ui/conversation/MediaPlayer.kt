@@ -13,9 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
@@ -66,26 +64,43 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.halo.fleet.R
 import org.halo.fleet.sync.ContentBlock
-import org.halo.fleet.ui.back.WindowPage
 import java.util.UUID
 
 @Composable
 internal fun AudioGroup(files: List<ContentBlock.Attachment>, images: BlobImages, message: String = "") {
-    for (file in files) key(file.blobId) { MediaCard(file, images, message = message) }
+    for (file in files) key(file.blobId) { AudioCard(file, images, message = message) }
 }
 
-/** Inline audio and video. Only a preview opened explicitly from the composer starts immediately. */
+/** Keep the thumbnail in place while the viewer owns playback. */
+@Composable
+internal fun LoneVideo(file: ContentBlock.Attachment, images: BlobImages, shape: Shape, onClick: () -> Unit) {
+    val frame = videoFrame(file.blobId, images)
+    val aspect = frame?.let { (it.width.toFloat() / it.height).coerceIn(0.6f, 2f) } ?: (16f / 9f)
+    val description = stringResource(R.string.play_media, file.name ?: stringResource(R.string.video_file))
+    Box(
+        Modifier.widthIn(max = minOf(264.dp, 260.dp * aspect)).fillMaxWidth().aspectRatio(aspect)
+            .clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh),
+    ) {
+        VideoThumbnail(
+            frame,
+            Modifier.matchParentSize().clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = description },
+        )
+        Row(Modifier.align(Alignment.BottomEnd), verticalAlignment = Alignment.CenterVertically) {
+            SaveMedia(file, images, overlay = true)
+        }
+    }
+}
+
+/** Only a preview opened explicitly from the composer starts immediately. */
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
-internal fun MediaCard(
+internal fun AudioCard(
     file: ContentBlock.Attachment,
     images: BlobImages,
     preview: Boolean = false,
     message: String = "",
-    shape: Shape = MaterialTheme.shapes.large,
 ) {
-    val video = file.mediaType == "video/mp4"
-    val label = file.name ?: stringResource(if (video) R.string.video_file else R.string.audio_file)
+    val label = file.name ?: stringResource(R.string.audio_file)
     val context = LocalContext.current.applicationContext
     val chat = LocalChatPlayback.current
     val host = chat ?: rememberSaveable { UUID.randomUUID().toString() }
@@ -94,74 +109,43 @@ internal fun MediaCard(
     val current = images.playback?.takeIf { it.owner == owner }
     val playback = current?.takeUnless { it.failed }
     val failed = current?.failed == true
-    val expanded = playback?.expanded == true
-    val play = { startPlayback(context, images, owner, label) }
+    val play = { startPlayback(context, images, owner) }
     if (preview) LaunchedEffect(owner) { if (current == null) play() }
-    if (video && current == null && !preview) {
-        val frame = videoFrame(file.blobId, images)
-        val aspect = frame?.let { (it.width.toFloat() / it.height).coerceIn(0.6f, 2f) } ?: (16f / 9f)
-        val description = stringResource(R.string.play_media, label)
-        Box(
-            Modifier.widthIn(max = minOf(264.dp, 260.dp * aspect)).fillMaxWidth().aspectRatio(aspect)
-                .clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh),
-        ) {
-            VideoThumbnail(
-                frame,
-                Modifier.matchParentSize().clickable(role = Role.Button, onClick = play).semantics { contentDescription = description },
-            )
-            Row(
-                Modifier.align(Alignment.BottomEnd),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                SaveMedia(file, images, overlay = true)
-            }
-        }
-        return
-    }
     Surface(
         modifier = Modifier.widthIn(max = 336.dp).fillMaxWidth(),
-        shape = shape,
+        shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
         Column(Modifier.padding(6.dp)) {
-            if (video && playback != null && !expanded) {
-                Video(playback, Modifier.fillMaxWidth().height(184.dp).clip(MaterialTheme.shapes.medium))
-            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (playback == null) {
                     IconButton(onClick = play) {
                         Icon(painterResource(R.drawable.ic_play), stringResource(R.string.play_media, label))
                     }
-                } else if (!video) {
+                } else {
                     PlayPauseButton(playback.player, contentDescription = {
                         stringResource(if (showPlay) R.string.play_media else R.string.pause_media, label)
                     })
                 }
                 Column(Modifier.weight(1f).padding(horizontal = 6.dp)) {
                     Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-                    val description = if (failed) R.string.media_error else if (video) R.string.video_file else R.string.audio_file
                     if (failed || file.name != null) Text(
-                        stringResource(description),
+                        stringResource(if (failed) R.string.media_error else R.string.audio_file),
                         style = MaterialTheme.typography.bodySmall,
                         color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                if (playback != null && !expanded) Speed(playback)
-                if (video && playback != null) {
-                    IconButton(onClick = { playback.expanded = true }) {
-                        Icon(painterResource(R.drawable.ic_fullscreen), stringResource(R.string.media_fullscreen))
-                    }
-                }
+                if (playback != null) Speed(playback)
                 if (!preview) SaveMedia(file, images)
             }
-            if (!video && playback != null) Timeline(playback)
+            if (playback != null) Timeline(playback, wave = playback.playing)
         }
     }
 }
 
 /** A video reached by swiping waits for a tap. Only tapping its tile starts playback directly. */
 @Composable
-internal fun GalleryVideo(file: ContentBlock.Attachment, images: BlobImages, host: String) {
+internal fun GalleryVideo(file: ContentBlock.Attachment, images: BlobImages, host: String, preview: Boolean = false) {
     val context = LocalContext.current.applicationContext
     val label = file.name ?: stringResource(R.string.video_file)
     val owner = PlaybackKey(host, "", file.blobId)
@@ -173,7 +157,7 @@ internal fun GalleryVideo(file: ContentBlock.Attachment, images: BlobImages, hos
             val description = stringResource(R.string.play_media, label)
             VideoThumbnail(
                 videoFrame(file.blobId, images),
-                viewport.clickable(role = Role.Button) { startPlayback(context, images, owner, label) }
+                viewport.clickable(role = Role.Button) { startPlayback(context, images, owner) }
                     .semantics { contentDescription = description },
                 scale = ContentScale.Fit,
             )
@@ -184,7 +168,7 @@ internal fun GalleryVideo(file: ContentBlock.Attachment, images: BlobImages, hos
                 Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall,
             )
             if (playback != null) Speed(playback, Color.White)
-            SaveMedia(file, images)
+            if (!preview) SaveMedia(file, images)
         }
     }
 }
@@ -192,7 +176,7 @@ internal fun GalleryVideo(file: ContentBlock.Attachment, images: BlobImages, hos
 internal val LocalChatPlayback = staticCompositionLocalOf<ChatState?> { null }
 internal data class PlaybackKey(val host: Any, val message: String, val blobId: String)
 
-/** The conversation owns playback across scrolling and rotation. A preview owns it until dismissal. */
+/** Chat audio survives scrolling. A gallery or draft owns playback until dismissal. */
 @Composable
 internal fun PlaybackHost(images: BlobImages, host: Any) {
     val activity = LocalActivity.current
@@ -207,30 +191,17 @@ internal fun PlaybackHost(images: BlobImages, host: Any) {
             if (images.playback === playback && activity?.isChangingConfigurations != true) playback.player.pause()
         }
     }
-    if (playback.expanded) WindowPage(key = playback.owner, onBack = { playback.expanded = false }) {
-        LightSystemBarIcons()
-        Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
-            Row(Modifier.padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { playback.expanded = false }) {
-                    Icon(painterResource(R.drawable.ic_close), stringResource(R.string.media_close), tint = Color.White)
-                }
-                Text(playback.label, Modifier.weight(1f), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Speed(playback, Color.White)
-            }
-            Video(playback, Modifier.weight(1f).fillMaxWidth())
-        }
-    }
 }
 
-/** One player follows the item between inline and full-screen views. */
-internal class Playback(val player: Player, val owner: PlaybackKey, val label: String, poster: ImageBitmap?) : Player.Listener {
+internal class Playback(val player: Player, val owner: PlaybackKey, poster: ImageBitmap?) : Player.Listener {
     var poster by mutableStateOf(poster)
         private set
     var seekable by mutableStateOf(player.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM))
         private set
     var showSkips by mutableStateOf(canSkip())
         private set
-    var expanded by mutableStateOf(false)
+    var playing by mutableStateOf(player.isPlaying)
+        private set
     var failed by mutableStateOf(false)
     var loading by mutableStateOf(player.playbackState == Player.STATE_BUFFERING)
 
@@ -242,10 +213,10 @@ internal class Playback(val player: Player, val owner: PlaybackKey, val label: S
 
     override fun onPlayerError(error: PlaybackException) {
         failed = true
-        expanded = false
     }
 
     override fun onEvents(player: Player, events: Player.Events) {
+        playing = player.isPlaying
         loading = player.playbackState == Player.STATE_BUFFERING
         seekable = player.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
         showSkips = canSkip()
@@ -253,9 +224,9 @@ internal class Playback(val player: Player, val owner: PlaybackKey, val label: S
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)
-internal fun startPlayback(context: Context, images: BlobImages, owner: PlaybackKey, label: String) {
+internal fun startPlayback(context: Context, images: BlobImages, owner: PlaybackKey) {
     val player = ExoPlayer.Builder(context).build()
-    val playback = Playback(player, owner, label, images.cachedVideoFrame(owner.blobId))
+    val playback = Playback(player, owner, images.cachedVideoFrame(owner.blobId))
     images.play(playback)
     player.addListener(playback)
     player.setAudioAttributes(AudioAttributes.DEFAULT, true)

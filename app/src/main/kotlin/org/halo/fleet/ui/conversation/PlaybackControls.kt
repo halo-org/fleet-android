@@ -1,10 +1,8 @@
 package org.halo.fleet.ui.conversation
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -14,7 +12,6 @@ import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,13 +22,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -43,21 +41,30 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalAccessibilityManager
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.util.ExperimentalApi
@@ -75,6 +82,7 @@ import androidx.media3.ui.compose.state.rememberProgressStateWithTickInterval
 import kotlinx.coroutines.delay
 import org.halo.fleet.R
 
+private val handleSize = DpSize(4.dp, 26.dp)
 private val speeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
 private val scrim = Color.Black.copy(alpha = 0.60f)
 private val timelineShade = Brush.verticalGradient(
@@ -118,7 +126,7 @@ internal fun Video(playback: Playback, modifier: Modifier) {
         MaterialPlayer(
             player = playback.player,
             modifier = modifier.background(Color.Black).onFocusChanged { focused = it.hasFocus }.focusGroup(),
-            // Keep the video clipped to its card and moving with pager and back gestures.
+            // Keep the video moving with pager and back gestures.
             surfaceType = SURFACE_TYPE_TEXTURE_VIEW,
             shutter = { playback.poster?.let { Image(it, null, Modifier.fillMaxSize()) } },
             showControls = visible,
@@ -161,7 +169,7 @@ internal fun Video(playback: Playback, modifier: Modifier) {
             },
             bottomControls = { _, show ->
                 AnimatedVisibility(show, enter = fadeIn(), exit = fadeOut()) {
-                    Timeline(playback, Modifier.background(timelineShade).padding(top = 48.dp), Color.White, interactions)
+                    Timeline(playback, Modifier.background(timelineShade).padding(top = 48.dp), Color.White, interactions = interactions)
                 }
             },
             errorOverlay = null,
@@ -169,13 +177,14 @@ internal fun Video(playback: Playback, modifier: Modifier) {
     }
 }
 
-/** The same scrubber in chat, the gallery and full screen. Only its colors change. */
+/** Audio and video share a Material slider. Only the played part of active audio moves in a wave. */
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 internal fun Timeline(
     playback: Playback,
     modifier: Modifier = Modifier,
     tint: Color = MaterialTheme.colorScheme.primary,
+    wave: Boolean = false,
     interactions: MutableInteractionSource = remember { MutableInteractionSource() },
 ) {
     val player = playback.player
@@ -220,30 +229,49 @@ internal fun Timeline(
                 .semantics { contentDescription = seek; stateDescription = "$elapsed / $total" },
             enabled = enabled,
             interactionSource = interactions,
-            // Leave room for the handle at each endpoint, including in the slider's hit testing.
-            thumb = { Spacer(Modifier.width(12.dp)) },
-            track = { SeekTrack(it, interactions, enabled, tint) },
+            // Reserve the same space for hit testing even before seeking is available.
+            thumb = { Spacer(Modifier.size(handleSize)) },
+            track = { SeekTrack(it, interactions, tint, enabled, wave && !scrubbing) },
         )
         Text(total, style = style, maxLines = 1)
     }
 }
 
-/** Draw both on a single centerline, without rounding the handle's position to whole pixels. */
 @Composable
-private fun SeekTrack(slider: SliderState, interactions: MutableInteractionSource, enabled: Boolean, tint: Color) {
+private fun SeekTrack(slider: SliderState, interactions: MutableInteractionSource, tint: Color, enabled: Boolean, wave: Boolean) {
     val pressed by interactions.collectIsPressedAsState()
     val dragged by interactions.collectIsDraggedAsState()
-    val focused by interactions.collectIsFocusedAsState()
-    val scale by animateFloatAsState(if (pressed || dragged || focused) 1.4f else 1f, label = "Seek thumb")
-    Canvas(Modifier.fillMaxWidth().height(48.dp)) {
-        val rtl = layoutDirection == LayoutDirection.Rtl
-        val start = center.copy(x = if (rtl) size.width else 0f)
-        val end = center.copy(x = if (rtl) 0f else size.width)
-        val stroke = 3.dp.toPx()
-        drawLine(tint.copy(alpha = 0.36f), start, end, stroke, StrokeCap.Round)
-        val handle = start + (end - start) * slider.value
-        if (slider.value > 0f) drawLine(tint, start, handle, stroke, StrokeCap.Round)
-        if (enabled) drawCircle(tint, 6.dp.toPx() * scale, handle)
+    val motion = rememberCoroutineScope().coroutineContext[MotionDurationScale]
+    val moving = wave && !pressed && !dragged && motion?.scaleFactor != 0f
+    val stroke = with(LocalDensity.current) { Stroke(3.dp.toPx(), cap = StrokeCap.Round) }
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    var trackWidth by remember { mutableIntStateOf(0) }
+    Box(Modifier.fillMaxWidth().height(48.dp).onSizeChanged { trackWidth = it.width }, contentAlignment = Alignment.Center) {
+        // The slider already exposes the position and seek action to accessibility services.
+        LinearWavyProgressIndicator(
+            progress = { slider.value },
+            modifier = Modifier.fillMaxWidth().height(10.dp).clearAndSetSemantics {},
+            color = tint,
+            trackColor = tint.copy(alpha = 0.36f),
+            stroke = stroke,
+            trackStroke = stroke,
+            gapSize = 0.dp,
+            stopSize = 0.dp,
+            amplitude = { if (moving) 1f else 0f },
+            wavelength = 22.dp,
+            waveSpeed = if (moving) 18.dp else 0.dp,
+        )
+        // Slider rounds its thumb slot to whole pixels. Move the Material thumb with the
+        // track instead, using the same unrounded fraction without animating the clock.
+        if (enabled) SliderDefaults.Thumb(
+            interactionSource = interactions,
+            modifier = Modifier.align(Alignment.CenterStart).graphicsLayer {
+                val offset = slider.value * trackWidth - size.width / 2f
+                translationX = if (rtl) -offset else offset
+            },
+            colors = SliderDefaults.colors(thumbColor = tint),
+            thumbSize = handleSize,
+        )
     }
 }
 

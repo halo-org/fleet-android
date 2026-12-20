@@ -558,7 +558,7 @@ private fun UserMessage(message: ChatItem.UserMessage, images: BlobImages, onOpe
         horizontalAlignment = Alignment.End,
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Gallery(message.gallery, images, UserBubble, onOpenImage, message.key)
+        Gallery(message.gallery, images, UserBubble, onOpenImage)
         AudioGroup(message.audio, images, message.key)
         if (message.text.isNotEmpty()) {
             Surface(
@@ -609,7 +609,7 @@ private fun TaskMessage(message: ChatItem.TaskMessage, images: BlobImages, onOpe
                 Text(message.text, style = MaterialTheme.typography.bodyMedium, color = quiet)
             }
         }
-        Gallery(message.gallery, images, MaterialTheme.shapes.large, onOpenImage, message.key)
+        Gallery(message.gallery, images, MaterialTheme.shapes.large, onOpenImage)
         AudioGroup(message.audio, images, message.key)
     }
 }
@@ -640,7 +640,7 @@ private fun ToolImages(item: ChatItem.ToolImages, images: BlobImages, onOpenImag
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Gallery(item.gallery, images, MaterialTheme.shapes.large, onOpenImage, item.key)
+        Gallery(item.gallery, images, MaterialTheme.shapes.large, onOpenImage)
         AudioGroup(item.audio, images, item.key)
     }
 }

@@ -142,7 +142,6 @@
     <string name="media_show_controls">Show playback controls</string>
     <string name="media_hide_controls">Hide playback controls</string>
     <string name="media_seek">Seek</string>
-    <string name="media_fullscreen">Full screen</string>
     <string name="media_close">Close player</string>
     <string name="audio_file">Audio</string>
     <string name="video_file">Video</string>

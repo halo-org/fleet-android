@@ -98,19 +98,20 @@ private fun GalleryWindow(opened: OpenedGallery, images: BlobImages, onClose: ()
     val pager = rememberPagerState(initialPage = opened.start) { count }
     val context = LocalContext.current.applicationContext
     val initial = opened.items[opened.start].video
-    val label = initial?.name ?: stringResource(R.string.video_file)
     var firstOpen by rememberSaveable { mutableStateOf(true) }
     LaunchedEffect(pager.settledPage) {
         val visible = opened.items[pager.settledPage]
         val owner = images.playback?.owner
         if (owner?.host == host && owner.blobId != visible.id) images.play(null)
         if (firstOpen && initial != null && pager.settledPage == opened.start) {
-            startPlayback(context, images, PlaybackKey(host, "", initial.blobId), label)
+            startPlayback(context, images, PlaybackKey(host, "", initial.blobId))
         }
         firstOpen = false
     }
     WindowPage(key = host, onBack = onClose) {
         LightSystemBarIcons()
+        // A Markdown blob link carries no type. Resolve it only once the reader opens it.
+        val linkType = if (opened.link) linkedType(opened.items[opened.start].id, images) else ""
         Scaffold(
             containerColor = Color.Black,
             contentColor = Color.White,
@@ -119,7 +120,7 @@ private fun GalleryWindow(opened: OpenedGallery, images: BlobImages, onClose: ()
                     title = { if (count > 1) Text(stringResource(R.string.image_position_title, pager.currentPage + 1, count)) },
                     navigationIcon = {
                         IconButton(onClick = onClose) {
-                            val video = opened.items[pager.currentPage].video != null
+                            val video = opened.items[pager.currentPage].video != null || linkType == "video/mp4"
                             Icon(painterResource(R.drawable.ic_arrow_back), stringResource(if (video) R.string.media_close else R.string.close_image))
                         }
                     },
@@ -137,8 +138,9 @@ private fun GalleryWindow(opened: OpenedGallery, images: BlobImages, onClose: ()
                 pageSpacing = PAGE_GAP,
             ) { page ->
                 val item = opened.items[page]
-                if (item.video != null) GalleryVideo(item.video, images, host)
-                else ViewerPage(item.id, images, opened.link, resting = pager.settledPage == page)
+                val video = item.video ?: if (linkType == "video/mp4") ContentBlock.Attachment(item.id, linkType) else null
+                if (video != null) GalleryVideo(video, images, host, opened.preview)
+                else ViewerPage(item.id, images, linkType, resting = pager.settledPage == page)
             }
         }
     }
@@ -146,7 +148,7 @@ private fun GalleryWindow(opened: OpenedGallery, images: BlobImages, onClose: ()
 
 /** Light icons on the system bars over the viewer's black, in either theme. */
 @Composable
-internal fun LightSystemBarIcons() {
+private fun LightSystemBarIcons() {
     val view = LocalView.current
     DisposableEffect(view) {
         val light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
@@ -155,31 +157,31 @@ internal fun LightSystemBarIcons() {
     }
 }
 
+@Composable
+private fun linkedType(id: String, images: BlobImages): String? = produceState<String?>(null, id) {
+    value = try {
+        images.mediaType(id).orEmpty()
+    } catch (error: CancellationException) {
+        throw error
+    } catch (_: Exception) {
+        ""
+    }
+}.value
+
 /** One image, fitted to its page. It goes back to fit once another page has [resting] in its place. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ViewerPage(id: String, images: BlobImages, link: Boolean, resting: Boolean) {
+private fun ViewerPage(id: String, images: BlobImages, linkType: String?, resting: Boolean) {
     val zoom = remember { Zoom() }
     LaunchedEffect(resting) { if (!resting) zoom.reset() }
     BoxWithConstraints(Modifier.fillMaxSize().clipToBounds(), contentAlignment = Alignment.Center) {
-        if (link) {
-            val type by produceState<String?>(null, id) {
-                value = try {
-                    images.mediaType(id).orEmpty()
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (_: Exception) {
-                    ""
-                }
-            }
-            if (type == null) {
-                LoadingIndicator(color = Color.White)
-                return@BoxWithConstraints
-            }
-            if (type in AttachmentLimits.media) {
-                MediaCard(ContentBlock.Attachment(id, checkNotNull(type)), images)
-                return@BoxWithConstraints
-            }
+        if (linkType == null) {
+            LoadingIndicator(color = Color.White)
+            return@BoxWithConstraints
+        }
+        if (linkType in AttachmentLimits.media) {
+            AudioCard(ContentBlock.Attachment(id, linkType), images)
+            return@BoxWithConstraints
         }
         // Twice the page keeps detail when zoomed in, within what one bitmap should hold.
         val width = (constraints.maxWidth * 2).coerceAtMost(MAX_VIEWER_PIXELS)

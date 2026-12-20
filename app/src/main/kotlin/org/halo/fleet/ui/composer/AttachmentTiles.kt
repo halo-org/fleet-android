@@ -27,6 +27,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSerializable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,10 +57,10 @@ import kotlinx.coroutines.withContext
 import org.halo.fleet.R
 import org.halo.fleet.api.AttachmentLimits
 import org.halo.fleet.sync.ContentBlock
+import org.halo.fleet.ui.conversation.AudioCard
 import org.halo.fleet.ui.conversation.BlobImages
 import org.halo.fleet.ui.conversation.GalleryItem
 import org.halo.fleet.ui.conversation.GalleryViewer
-import org.halo.fleet.ui.conversation.MediaCard
 import org.halo.fleet.ui.conversation.OpenedGallery
 import org.halo.fleet.ui.conversation.VideoThumbnail
 import org.halo.fleet.ui.conversation.mediaTime
@@ -124,14 +125,19 @@ private fun AttachmentTile(
     }
     val type = attachment.mediaType
     val media = type in AttachmentLimits.media
+    val video = type == "video/mp4"
     var open by rememberSaveable { mutableStateOf(false) }
     if (open && status is AttachmentStatus.Ready) {
-        if (media) {
+        if (media && !video) {
             Dialog(onDismissRequest = { open = false }) {
-                MediaCard(ContentBlock.Attachment(status.blobId, checkNotNull(type), attachment.name), images, preview = true)
+                AudioCard(ContentBlock.Attachment(status.blobId, checkNotNull(type), attachment.name), images, preview = true)
             }
         } else {
-            GalleryViewer(remember { OpenedGallery(listOf(GalleryItem(status.blobId)), 0) }, images) { open = false }
+            val gallery = rememberSerializable(status.blobId, serializer = OpenedGallery.serializer()) {
+                val clip = if (video) ContentBlock.Attachment(status.blobId, type, attachment.name) else null
+                OpenedGallery(listOf(GalleryItem(status.blobId, clip)), 0, preview = true)
+            }
+            GalleryViewer(gallery, images) { open = false }
         }
     }
     // The corner's remove button reaches past the thumbnail, into the room kept above and beside it.
