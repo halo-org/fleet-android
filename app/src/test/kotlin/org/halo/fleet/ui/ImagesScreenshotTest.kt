@@ -14,6 +14,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
@@ -28,6 +30,7 @@ import org.halo.fleet.ui.conversation.BlobImages
 import org.halo.fleet.ui.conversation.GalleryItem
 import org.halo.fleet.ui.conversation.ChatState
 import org.halo.fleet.ui.conversation.ConversationBody
+import org.halo.fleet.ui.conversation.GalleryVideo
 import org.halo.fleet.ui.conversation.GalleryViewer
 import org.halo.fleet.ui.conversation.LocalChatPlayback
 import org.halo.fleet.ui.conversation.MediaCard
@@ -86,6 +89,13 @@ class ImagesScreenshotTest(private val appearance: Appearance) {
         }
     }
 
+    @Test
+    fun shortVideo() = capture("video_viewer", listOf(Appearance.PhoneWallpaper, Appearance.PhoneLargeFont, Appearance.TabletDark)) {
+        val file = ContentBlock.Attachment("3", "video/mp4", "Video.mp4")
+        val images = remember { sampleMedia(file, "gallery", short = true) }
+        Surface(color = Color.Black, contentColor = Color.White) { GalleryVideo(file, images, "gallery") }
+    }
+
     /** The second of a message's three images, a tall one, fitted below the bar. The viewer is black in either theme. */
     @Test
     fun viewer() = capture("image_viewer", listOf(Appearance.PhoneLight, Appearance.PhoneLargeFont, Appearance.TabletLight)) {
@@ -119,24 +129,37 @@ class ImagesScreenshotTest(private val appearance: Appearance) {
     }
 }
 
-/** Exercise the real controls without loading a codec or a network source. */
-@androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 internal fun SampleMediaCard(file: ContentBlock.Attachment, playing: Boolean = false) {
     val host = remember { ChatState() }
-    val images = remember(file, playing) {
-        val player = object : SimpleBasePlayer(Looper.getMainLooper()) {
-            override fun getState() = State.Builder()
-                .setAvailableCommands(Player.Commands.Builder().addAllCommands().remove(Player.COMMAND_SET_VIDEO_SURFACE).build())
-                .setPlaylist(listOf(MediaItemData.Builder(file.blobId).setIsSeekable(true).setDurationUs(130_000_000).build()))
-                .setPlaybackState(Player.STATE_READY)
-                .setPlayWhenReady(playing, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
-                .setContentPositionMs(32_000)
-                .build()
-        }
-        BlobImages(fetch = { error("Not an image") }).apply {
-            play(Playback(player, PlaybackKey(host, "", file.blobId), checkNotNull(file.name)))
-        }
-    }
+    val images = remember(file, playing) { sampleMedia(file, host, playing) }
     CompositionLocalProvider(LocalChatPlayback provides host) { MediaCard(file, images) }
+}
+
+/** Exercise the real controls without loading a codec or a network source. */
+@androidx.annotation.OptIn(UnstableApi::class)
+internal fun sampleMedia(
+    file: ContentBlock.Attachment,
+    host: Any,
+    playing: Boolean = false,
+    short: Boolean = false,
+    positionMs: () -> Long = { if (short) 200L else 32_000L },
+): BlobImages {
+    val player = object : SimpleBasePlayer(Looper.getMainLooper()) {
+        override fun getState() = State.Builder()
+            .setAvailableCommands(Player.Commands.Builder().addAllCommands().remove(Player.COMMAND_SET_VIDEO_SURFACE).build())
+            .setPlaylist(listOf(MediaItemData.Builder(file.blobId).setIsSeekable(true).setDurationUs(if (short) 1_000_000 else 130_000_000).build()))
+            .setPlaybackState(Player.STATE_READY)
+            .setPlayWhenReady(playing, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+            .setContentPositionMs { positionMs() }
+            .build()
+    }
+    val poster = when {
+        file.mediaType != "video/mp4" -> null
+        short -> SampleConversation.gradient(360, 660, 0xFFB66078.toInt(), 0xFFFFD495.toInt()).asImageBitmap()
+        else -> SampleConversation.gradient(640, 360, 0xFF21666C.toInt(), 0xFFBAD875.toInt()).asImageBitmap()
+    }
+    return BlobImages(fetch = { error("Not an image") }).apply {
+        play(Playback(player, PlaybackKey(host, "", file.blobId), checkNotNull(file.name), poster))
+    }
 }

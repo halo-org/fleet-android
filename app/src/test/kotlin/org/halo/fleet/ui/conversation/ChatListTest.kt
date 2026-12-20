@@ -81,12 +81,21 @@ class ChatListTest {
         compose.setContent {
             if (showing.value) ChatList(chat, media, {}, {})
         }
+        // A visible playing timeline requests a frame continuously, so drive these frames ourselves.
+        compose.mainClock.autoAdvance = false
         compose.onNodeWithContentDescription("Play Voice.m4a").performClick()
+        compose.mainClock.advanceTimeBy(500)
         val playback = compose.runOnIdle { checkNotNull(media.playback) }
         compose.onNodeWithContentDescription("Seek").assertExists()
+        compose.onNodeWithText("1×").assertExists()
         compose.onNodeWithContentDescription("Playback speed").performClick()
+        compose.mainClock.advanceTimeBy(100)
         compose.runOnIdle { assertEquals(1.25f, playback.player.playbackParameters.speed) }
+        compose.mainClock.advanceTimeByFrame()
+        compose.onNodeWithText("1.25×").assertExists()
         compose.onNode(hasScrollAction()).performTouchInput { swipeDown() }
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.mainClock.autoAdvance = true
         compose.onNode(hasScrollAction()).performScrollToNode(hasText("Message 1"))
         compose.onNodeWithText("Voice.m4a").assertDoesNotExist()
         compose.runOnIdle {

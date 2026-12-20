@@ -265,7 +265,7 @@ Close the tracking issue and post a short summary in the release channel, with a
         return ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
     }
 
-    private fun gradient(width: Int, height: Int, from: Int, to: Int): Bitmap {
+    internal fun gradient(width: Int, height: Int, from: Int, to: Int): Bitmap {
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val paint = Paint().apply {
             shader = LinearGradient(0f, 0f, width.toFloat(), height.toFloat(), from, to, Shader.TileMode.CLAMP)

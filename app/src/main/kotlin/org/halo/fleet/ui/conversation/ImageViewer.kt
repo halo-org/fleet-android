@@ -146,7 +146,7 @@ private fun GalleryWindow(opened: OpenedGallery, images: BlobImages, onClose: ()
 
 /** Light icons on the system bars over the viewer's black, in either theme. */
 @Composable
-private fun LightSystemBarIcons() {
+internal fun LightSystemBarIcons() {
     val view = LocalView.current
     DisposableEffect(view) {
         val light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS

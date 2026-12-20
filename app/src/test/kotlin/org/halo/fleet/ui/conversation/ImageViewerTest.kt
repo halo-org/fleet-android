@@ -9,8 +9,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -28,8 +32,11 @@ import org.halo.fleet.sync.ContentBlock
 import org.halo.fleet.ui.SampleConversation
 import org.halo.fleet.ui.SampleMediaCard
 import org.halo.fleet.ui.back.WindowPages
+import org.halo.fleet.ui.sampleMedia
 import org.halo.fleet.ui.theme.FleetTheme
 import org.halo.fleet.ui.theme.fleetColorScheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -88,15 +95,43 @@ class ImageViewerTest {
     }
 
     @Test
+    fun `short clips have no skip buttons and progress follows successive frames within a second`() {
+        val file = ContentBlock.Attachment("8", "video/mp4", "Clip.mp4")
+        var position = 200L
+        val images = sampleMedia(file, "gallery", playing = true, short = true) { position }
+        compose.mainClock.autoAdvance = false
+        compose.setContent { GalleryVideo(file, images, "gallery") }
+        compose.mainClock.advanceTimeBy(100)
+        compose.onNodeWithContentDescription("Skip", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("0:01").assertExists()
+        val seek = compose.onNodeWithContentDescription("Seek")
+        // Each frame presents the position sampled on the preceding one.
+        repeat(5) {
+            val expected = position / 1000f
+            position += 16L
+            compose.mainClock.advanceTimeByFrame()
+            val value = seek.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current
+            assertEquals(expected, value, 0.001f)
+        }
+    }
+
+    @Test
     fun `controls hide during playback and a tap shows them again`() {
+        compose.mainClock.autoAdvance = false
         compose.setContent {
             FleetTheme(fleetColorScheme(dark = false)) {
                 SampleMediaCard(ContentBlock.Attachment("8", "video/mp4", "Clip.mp4"), playing = true)
             }
         }
+        compose.mainClock.advanceTimeBy(100)
+        compose.onNodeWithContentDescription("Skip back 5 seconds").assertExists()
+        compose.onNodeWithContentDescription("Skip forward 15 seconds").assertExists()
         compose.onNodeWithContentDescription("Seek").assertExists()
         compose.mainClock.advanceTimeBy(4_000)
+        compose.onNodeWithContentDescription("Seek").assertDoesNotExist()
         compose.onNodeWithContentDescription("Show playback controls").performClick()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(500)
         compose.onNodeWithContentDescription("Seek").assertExists()
     }
 
@@ -174,6 +209,7 @@ class ImageViewerTest {
     }
 
     @androidx.annotation.OptIn(UnstableApi::class)
+    @OptIn(ExperimentalTestApi::class)
     @Test
     fun `a tap plays the chosen video and swiping away stops it without playing its neighbour`() {
         val items = listOf("7", "8").map { GalleryItem(it, ContentBlock.Attachment(it, "video/mp4", "$it.mp4")) }
@@ -191,7 +227,23 @@ class ImageViewerTest {
         }
         compose.onNodeWithContentDescription("Video 2 of 2").performClick()
         compose.onNodeWithText("2 of 2").assertExists()
-        compose.runOnIdle { check(images.playback?.owner?.blobId == "8") }
+        val player = compose.runOnIdle {
+            val playback = checkNotNull(images.playback)
+            assertEquals("8", playback.owner.blobId)
+            playback.player.also { it.pause() }
+        }
+        compose.waitUntilExactlyOneExists(hasContentDescription("Seek") and isEnabled(), 5_000)
+        val before = compose.runOnIdle { player.currentPosition }
+        val seek = compose.onNodeWithContentDescription("Seek")
+        seek.performTouchInput {
+            down(Offset(width * 0.15f, centerY))
+            moveTo(center)
+            moveTo(Offset(width * 0.8f, centerY))
+        }
+        compose.runOnIdle { assertEquals(before, player.currentPosition) }
+        seek.performTouchInput { up() }
+        compose.runOnIdle { assertTrue(player.currentPosition in 40_000L..55_000L) }
+        compose.onNodeWithText("2 of 2").assertExists()
         compose.onNodeWithText("8.mp4").performTouchInput { swipeRight(startX = centerX, endX = 1400f) }
         compose.onNodeWithText("1 of 2").assertExists()
         compose.runOnIdle { check(images.playback == null) }

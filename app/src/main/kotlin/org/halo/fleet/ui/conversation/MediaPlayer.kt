@@ -7,9 +7,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -22,7 +19,6 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -31,7 +27,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,39 +40,28 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import androidx.media3.common.util.ExperimentalApi
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
-import androidx.media3.ui.compose.material3.Player as MaterialPlayer
-import androidx.media3.ui.compose.material3.PlayerDefaults
 import androidx.media3.ui.compose.material3.buttons.PlayPauseButton
-import androidx.media3.ui.compose.material3.buttons.PlaybackSpeedToggleButton
-import androidx.media3.ui.compose.material3.indicator.ProgressSlider
-import androidx.media3.ui.compose.state.rememberPlayPauseButtonState
-import androidx.media3.ui.compose.state.rememberPlaybackSpeedState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.halo.fleet.R
@@ -170,7 +154,7 @@ internal fun MediaCard(
                 }
                 if (!preview) SaveMedia(file, images)
             }
-            if (!video && playback != null) Timeline(playback.player, visible = true, background = MaterialTheme.colorScheme.surfaceContainerHigh)
+            if (!video && playback != null) Timeline(playback)
         }
     }
 }
@@ -224,6 +208,7 @@ internal fun PlaybackHost(images: BlobImages, host: Any) {
         }
     }
     if (playback.expanded) WindowPage(key = playback.owner, onBack = { playback.expanded = false }) {
+        LightSystemBarIcons()
         Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
             Row(Modifier.padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { playback.expanded = false }) {
@@ -238,10 +223,22 @@ internal fun PlaybackHost(images: BlobImages, host: Any) {
 }
 
 /** One player follows the item between inline and full-screen views. */
-internal class Playback(val player: Player, val owner: PlaybackKey, val label: String) : Player.Listener {
+internal class Playback(val player: Player, val owner: PlaybackKey, val label: String, poster: ImageBitmap?) : Player.Listener {
+    var poster by mutableStateOf(poster)
+        private set
+    var seekable by mutableStateOf(player.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM))
+        private set
+    var showSkips by mutableStateOf(canSkip())
+        private set
     var expanded by mutableStateOf(false)
     var failed by mutableStateOf(false)
     var loading by mutableStateOf(player.playbackState == Player.STATE_BUFFERING)
+
+    private fun canSkip() = seekable && player.duration > maxOf(player.seekBackIncrement, player.seekForwardIncrement)
+
+    override fun onRenderedFirstFrame() {
+        poster = null
+    }
 
     override fun onPlayerError(error: PlaybackException) {
         failed = true
@@ -250,13 +247,15 @@ internal class Playback(val player: Player, val owner: PlaybackKey, val label: S
 
     override fun onEvents(player: Player, events: Player.Events) {
         loading = player.playbackState == Player.STATE_BUFFERING
+        seekable = player.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
+        showSkips = canSkip()
     }
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)
 internal fun startPlayback(context: Context, images: BlobImages, owner: PlaybackKey, label: String) {
     val player = ExoPlayer.Builder(context).build()
-    val playback = Playback(player, owner, label)
+    val playback = Playback(player, owner, label, images.cachedVideoFrame(owner.blobId))
     images.play(playback)
     player.addListener(playback)
     player.setAudioAttributes(AudioAttributes.DEFAULT, true)
@@ -264,87 +263,6 @@ internal fun startPlayback(context: Context, images: BlobImages, owner: Playback
     player.setMediaSource(images.mediaSource(owner.blobId))
     player.prepare()
     player.play()
-}
-
-@androidx.annotation.OptIn(UnstableApi::class)
-@Composable
-private fun Speed(playback: Playback, tint: Color = MaterialTheme.colorScheme.primary) {
-    if (playback.loading) CircularProgressIndicator(Modifier.size(18.dp), color = tint, strokeWidth = 2.dp)
-    val speed = stringResource(R.string.media_speed)
-    val state = rememberPlaybackSpeedState(playback.player)
-    PlaybackSpeedToggleButton(
-        playback.player,
-        Modifier.semantics {
-            contentDescription = speed
-            stateDescription = "${state.playbackSpeed}×"
-        },
-        colors = ButtonDefaults.textButtonColors(contentColor = tint),
-    )
-}
-
-/** Media3 supplies the player and controls. Its Compose host decides when to show them. */
-@androidx.annotation.OptIn(UnstableApi::class, ExperimentalApi::class)
-@Composable
-private fun Video(playback: Playback, modifier: Modifier) {
-    val showPlay = rememberPlayPauseButtonState(playback.player).showPlay
-    var visible by remember(playback, showPlay) { mutableStateOf(true) }
-    val interactions = remember { MutableInteractionSource() }
-    val dragging by interactions.collectIsDraggedAsState()
-    var focused by remember { mutableStateOf(false) }
-    val accessibility = LocalAccessibilityManager.current
-    LaunchedEffect(playback, showPlay, visible, dragging, focused) {
-        if (!showPlay && visible && !dragging && !focused) {
-            delay(accessibility?.calculateRecommendedTimeoutMillis(3_000, containsIcons = true, containsText = true, containsControls = true) ?: 3_000)
-            visible = false
-        }
-    }
-    val toggle = stringResource(if (visible) R.string.media_hide_controls else R.string.media_show_controls)
-    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSecondaryContainer) {
-        MaterialPlayer(
-            player = playback.player,
-            modifier = modifier.background(Color.Black).onFocusChanged { focused = it.hasFocus }.focusGroup(),
-            // Keep the video clipped to its card and moving with pager and back gestures.
-            surfaceType = SURFACE_TYPE_TEXTURE_VIEW,
-            showControls = visible,
-            // A sibling behind the controls keeps their time labels separate for TalkBack.
-            topControls = { _, _ ->
-                Box(
-                    Modifier.fillMaxSize()
-                        .clickable(interactionSource = null, indication = null, role = Role.Button) { visible = !visible }
-                        .semantics { contentDescription = toggle },
-                )
-            },
-            centerControls = { player, show ->
-                // A Fleet attachment is one clip, not a playlist.
-                PlayerDefaults.CenterControls(player, show, Modifier.padding(bottom = 40.dp), backSecondary = {}, forwardSecondary = {})
-            },
-            bottomControls = { player, show -> Timeline(player, show, interactions) },
-            errorOverlay = null,
-        )
-    }
-}
-
-@androidx.annotation.OptIn(UnstableApi::class, ExperimentalApi::class)
-@Composable
-private fun Timeline(
-    player: Player?,
-    visible: Boolean,
-    interactions: MutableInteractionSource = remember { MutableInteractionSource() },
-    background: Color = MaterialTheme.colorScheme.background.copy(alpha = 0.85f),
-) {
-    val seek = stringResource(R.string.media_seek)
-    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
-        PlayerDefaults.BottomControls(
-            player, visible,
-            modifier = Modifier.background(background),
-            progressSlider = { ProgressSlider(it, Modifier.semantics { contentDescription = seek }, interactionSource = interactions) },
-        )
-    }
-}
-
-internal fun mediaTime(milliseconds: Long): String {
-    val seconds = milliseconds.coerceAtLeast(0) / 1000
-    return "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
 }
 
 internal enum class SaveStatus { Saving, Failed }
