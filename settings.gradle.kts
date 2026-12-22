@@ -28,3 +28,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "fleet-android"
 include(":app")
+include(":native-lab")
