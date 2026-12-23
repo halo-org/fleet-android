@@ -23,6 +23,7 @@ class AccessTest {
                 "Read and create attachments",
                 "Send requests to https://api.openai.com",
                 "Send requests to https://*.example.com",
+                "Open WebSockets to wss://api.example.com",
                 "Mount a directory at /state",
                 "Mount ./files read-only at /files",
                 "Keep private workers between calls",
@@ -38,6 +39,7 @@ class AccessTest {
                 """{
                   "blobs": true,
                   "http": ["https://api.openai.com", "https://*.example.com"],
+                  "websockets": ["wss://api.example.com"],
                   "filesystem": [
                     {"guest_path": "/state", "read_only": false},
                     {"host_path": "./files", "guest_path": "/files", "read_only": true}
@@ -78,13 +80,14 @@ class AccessTest {
     fun `sums up access in a few words, keeping high-risk ones marked`() {
         val capabilities = json(
             """{"http": ["https://mcp.linear.app"], "credentials": true, "process": [{"program": "git"}, {"program": "gh"}],
-                "roles": true, "filesystem": [{"guest_path": "/a"}, {"guest_path": "/b"}], "workers": false, "gpu": 1}""",
+                "websockets": ["wss://api.example.com"], "roles": true, "filesystem": [{"guest_path": "/a"}, {"guest_path": "/b"}], "workers": false, "gpu": 1}""",
         )
         assertEquals(
             listOf(
                 AccessPart("1 web address"),
                 AccessPart("Sign-ins"),
                 AccessPart("Runs programs"),
+                AccessPart("1 WebSocket address"),
                 AccessPart("Writes roles", risk = true),
                 AccessPart("2 directories"),
                 AccessPart("gpu"),

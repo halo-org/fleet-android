@@ -31,6 +31,7 @@ private fun access(key: String, value: JsonElement): List<AccessLine> {
     if (key in flags && value == TRUE) return listOf(AccessLine(flags.getValue(key)))
     if (value is JsonArray) {
         if (key == "http" && value.all { it.isString }) return value.map { AccessLine("Send requests to ${it.string}") }
+        if (key == "websockets" && value.all { it.isString }) return value.map { AccessLine("Open WebSockets to ${it.string}") }
         if (key == "filesystem" && value.all { it is JsonObject }) return value.map { mount(it as JsonObject) }
         if (key == "process" && value.all { it is JsonObject }) return value.map { command(it as JsonObject) }
         if (key == "workspaces" && value.all { it.isString }) return value.map { AccessLine("Use workspaces from ${it.string}") }
@@ -68,6 +69,7 @@ private fun summaryPart(key: String, value: JsonElement): AccessPart {
         key == "process" && value == TRUE -> AccessPart("Runs any program", risk = true)
         key == "process" -> AccessPart(if (count == 1) "Runs a program" else "Runs programs")
         key == "http" && count != null -> AccessPart(if (count == 1) "1 web address" else "$count web addresses")
+        key == "websockets" && count != null -> AccessPart(if (count == 1) "1 WebSocket address" else "$count WebSocket addresses")
         key == "filesystem" && count != null -> AccessPart(if (count == 1) "1 directory" else "$count directories")
         key == "workspaces" -> AccessPart("Workspaces")
         key == "roles" && value == READ -> AccessPart("Reads roles")

@@ -914,6 +914,7 @@ These items follow Fleet Web's Subagents page, at `#agent/<id>/subagents`, as ha
 - [x] `agents` reads “Create agents, message them and read their history” (tested)
 - [x] `tool_calls` reads “Read and cancel the agent’s other tool calls” (tested)
 - [x] `http` origins read “Send requests to <origin>” (tested)
+- [x] `websockets` origins read “Open WebSockets to <origin>”, separately from HTTP (tested)
 - [x] `filesystem` mounts read “Mount <host_path or ‘a directory’>[ read-only] at <guest_path>” (tested)
 - [x] `process` entries read “Run: <program args…>” with “(in <cwd>, setting <env>, with Fleet’s environment)” and shell-style quoting, and `process: true` reads “Run any program on the server” (high risk) (tested)
 - [x] `workspaces` read “Use workspaces from <name>”, or “Use workspaces” (tested)
