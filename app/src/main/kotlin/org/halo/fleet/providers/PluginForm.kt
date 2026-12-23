@@ -17,7 +17,7 @@ import org.halo.fleet.form.FocusRequest
  * The new access keeps the directories and workspace providers it has.
  */
 @Stable
-class ProviderChange(val entry: UpgradeEntry, private val stored: ProviderRecord?, names: List<String>) {
+class ProviderChange(val entry: UpgradeEntry, private val stored: ProviderRecord?, names: List<String>, list: WorkspaceList = { emptyList() }) {
     /** Whether its access can be updated with the upgrade. */
     val offersUpdate: Boolean = changesGrant(entry, stored)
 
@@ -36,8 +36,12 @@ class ProviderChange(val entry: UpgradeEntry, private val stored: ProviderRecord
         private set
 
     val choiceFields: ChoiceFields? = if (offersUpdate) {
-        ChoiceFields(entry.proposed, next, names) { patch ->
-            choices = choices.copy(mounts = choices.mounts + patch.mounts, workspaces = patch.workspaces ?: choices.workspaces)
+        ChoiceFields(entry.proposed, next, names, list) { patch ->
+            choices = choices.copy(
+                mounts = choices.mounts + patch.mounts,
+                workspaces = patch.workspaces ?: choices.workspaces,
+                workspace = patch.workspace ?: choices.workspace,
+            )
             next = grant(entry.proposed, choices)
         }
     } else {
@@ -49,6 +53,7 @@ class ProviderChange(val entry: UpgradeEntry, private val stored: ProviderRecord
 
     /** The access to give it, unless a mount still needs a directory, which takes focus. */
     fun toGrant(): JsonObject {
+        choiceFields?.checkWorkspace()
         val missing = missingMounts(next).firstOrNull() ?: return next
         val field = choiceFields?.mount(missing)
         val problem = "Choose a server directory for $missing in ${entry.name}."
@@ -178,7 +183,9 @@ class PluginForm(val plugin: PluginRecord?, message: String? = null) {
         val preview = previewPlugin(send, address, plugin?.name)
         if (edits != this.edits) return null
         val names = providers.map { it.name }
-        val changes = preview.providers.orEmpty().map { entry -> ProviderChange(entry, providers.find { it.name == entry.name }, names) }
+        val changes = preview.providers.orEmpty().map { entry ->
+            ProviderChange(entry, providers.find { it.name == entry.name }, names) { listWorkspaces(send) }
+        }
         checked = PluginCheck(address, preview, providers, changes)
         reviewing = true
         armed = false

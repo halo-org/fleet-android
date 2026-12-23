@@ -149,3 +149,15 @@ private val PREVIEW_TIMEOUT = 1.minutes
 
 // Fleet downloads and compiles a component.
 private val DOWNLOAD_TIMEOUT = 3.minutes
+
+/** A loaded backend's concrete default workspace, without opening it. */
+@Serializable
+data class WorkspaceOption(val name: String, val extensions: JsonObject)
+
+typealias WorkspaceList = suspend () -> List<WorkspaceOption>
+
+suspend fun listWorkspaces(send: Send): List<WorkspaceOption> = try {
+    decode(ListSerializer(WorkspaceOption.serializer()), send(FleetRequest("/workspaces")))
+} catch (e: ApiError) {
+    if (e.status == 404) emptyList() else throw e
+}

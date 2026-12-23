@@ -10,6 +10,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.halo.fleet.form.FieldDefinition
 import org.halo.fleet.form.FieldForm
+import org.halo.fleet.form.WorkspaceDraft
+import org.halo.fleet.providers.WorkspaceList
 import org.halo.fleet.form.FormRead
 
 /**
@@ -20,7 +22,9 @@ import org.halo.fleet.form.FormRead
  * see: [keep] and [check] give it from whichever view is shown.
  */
 @Stable
-class RoleSettings(settings: String) {
+class RoleSettings(settings: String, val workspaces: WorkspaceList = { emptyList() }) {
+    val workspaceDraft = WorkspaceDraft()
+
     /** The fields, while they are shown rather than the JSON. */
     var form: FieldForm? by mutableStateOf(null)
         private set

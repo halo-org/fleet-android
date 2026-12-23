@@ -25,6 +25,17 @@ viewer. Audio plays inline. They share a frame-synced timeline and playback
 speed control; only playing audio has a moving wave.
 Media3 depends on Guava, a Java library. Neither requires Google Play services.
 
+## Workspaces
+
+When a provider preview requests `workspace: true`, choose **Provider workspace**
+in Review access. Fleet lists concrete defaults at `GET /workspaces`. Their
+`fleet.schema` fields include any setup script. **Other…** takes a name and JSON.
+`capabilities.workspace` holds the chosen `name` and `config`, never an ID.
+It lets the model and its workers run commands and access credentials there.
+It stays fixed through edits and upgrades. Deletion releases it and may delete
+its files. **Workspaces from** (`workspaces`) is separate: tools follow the role,
+whose workspace editor also supports shared IDs and resolvers.
+
 ## Install
 
 Once the signing secrets are set (see [Release signing](#release-signing)),

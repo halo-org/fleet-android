@@ -47,6 +47,8 @@ import org.halo.fleet.providers.ConfigForm
 import org.halo.fleet.providers.MountField
 import org.halo.fleet.providers.ProviderForm
 import org.halo.fleet.providers.accessLines
+import org.halo.fleet.roles.string
+import org.halo.fleet.ui.form.WorkspaceEditor
 import org.halo.fleet.ui.form.FactRow
 import org.halo.fleet.ui.form.FieldSettingRows
 import org.halo.fleet.ui.form.FocusedPage
@@ -253,10 +255,29 @@ private fun AccessSection(review: AccessReview, onOpenJson: () -> Unit) {
 fun ChoiceRows(choices: ChoiceFields, enabled: Boolean) {
     val workspaces = choices.workspaces
     val count = choices.mounts.size + if (workspaces != null) 1 else 0
-    if (count == 0) return
+    if (count == 0 && !choices.needsWorkspace) return
     var mount by rememberSaveable { mutableStateOf<String?>(null) }
     var choosing by rememberSaveable { mutableStateOf(false) }
     SectionHeading(stringResource(R.string.access_choices))
+    if (choices.needsWorkspace) {
+        var open by rememberSaveable { mutableStateOf(false) }
+        Note(stringResource(R.string.workspace_authority), Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+        SummaryRow(
+            label = stringResource(R.string.provider_workspace),
+            summary = choices.workspace?.string("name") ?: stringResource(R.string.not_set),
+            index = 0,
+            count = 1,
+            onClick = { open = true },
+            enabled = enabled,
+        )
+        if (open) {
+            if (choices.fixed != null) ConfigurationPage(choices.fixed, emptyMap()) { open = false }
+            else WorkspaceEditor(choices.workspaceDraft, choices.list, choices.workspace, role = false, onClose = { open = false }) {
+                if (it != null) choices.select(it)
+                open = false
+            }
+        }
+    }
     Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
         choices.mounts.forEachIndexed { index, field ->
             SummaryRow(

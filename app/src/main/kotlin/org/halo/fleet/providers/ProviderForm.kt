@@ -267,7 +267,7 @@ class ProviderForm(
         val stamp = stamp
         val requirements = previewProvider(send, plugin, config, provider?.name)
         if (stamp != this.stamp) return null
-        review = AccessReview(requirements, provider?.capabilities, editing, providerNames)
+        review = AccessReview(requirements, provider?.capabilities, editing, providerNames) { listWorkspaces(send) }
         reviewedConfig = config
         reviewStamp = stamp
         reviewing = true

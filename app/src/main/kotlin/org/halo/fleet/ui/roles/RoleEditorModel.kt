@@ -13,6 +13,7 @@ import org.halo.fleet.api.ApiError
 import org.halo.fleet.api.ApiResponse
 import org.halo.fleet.api.WriteOperation
 import org.halo.fleet.api.failureMessage
+import org.halo.fleet.providers.listWorkspaces
 import org.halo.fleet.roles.RoleDrafts
 import org.halo.fleet.roles.RoleEdit
 import org.halo.fleet.roles.RoleEditProblem
@@ -64,7 +65,7 @@ class RoleEditorModel(
         val role = name?.let { read("/roles/${pathSegment(it)}").data as JsonObject }
         val draft = drafts[name.orEmpty()]
         val edit = RoleEdit(role, draft, write, read)
-        RoleEditing(role, edit, RoleSettings(edit.fields.settings), restored = draft != null)
+        RoleEditing(role, edit, RoleSettings(edit.fields.settings) { listWorkspaces { read(it.path) } }, restored = draft != null)
     }
 
     val state: PageLoad<RoleEditing> get() = loader.state

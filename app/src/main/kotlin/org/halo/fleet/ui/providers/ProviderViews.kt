@@ -255,6 +255,7 @@ fun RemovalDialog(removal: Removal, onConfirm: () -> Unit, onDismiss: () -> Unit
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (removal.workspace) Text(stringResource(R.string.release_workspace))
                 Text(stringResource(if (removal.plugin) R.string.remove_plugin_text else R.string.delete_provider_text))
                 removal.message?.let {
                     Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive })

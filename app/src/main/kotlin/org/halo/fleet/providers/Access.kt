@@ -28,6 +28,10 @@ fun accessLines(capabilities: JsonObject?): List<AccessLine> =
     capabilities.orEmpty().flatMap { (key, value) -> if (value.isNothing()) emptyList() else access(key, value) }
 
 private fun access(key: String, value: JsonElement): List<AccessLine> {
+    if (key == "workspace" && (value == TRUE || value is JsonObject)) {
+        val target = (value as? JsonObject)?.get("name")?.let(::words) ?: "a provider workspace"
+        return listOf(AccessLine("Run commands and access files and credentials in $target", risk = true))
+    }
     if (key in flags && value == TRUE) return listOf(AccessLine(flags.getValue(key)))
     if (value is JsonArray) {
         if (key == "http" && value.all { it.isString }) return value.map { AccessLine("Send requests to ${it.string}") }
@@ -71,6 +75,7 @@ private fun summaryPart(key: String, value: JsonElement): AccessPart {
         key == "http" && count != null -> AccessPart(if (count == 1) "1 web address" else "$count web addresses")
         key == "websockets" && count != null -> AccessPart(if (count == 1) "1 WebSocket address" else "$count WebSocket addresses")
         key == "filesystem" && count != null -> AccessPart(if (count == 1) "1 directory" else "$count directories")
+        key == "workspace" -> AccessPart("Provider workspace", risk = true)
         key == "workspaces" -> AccessPart("Workspaces")
         key == "roles" && value == READ -> AccessPart("Reads roles")
         key == "roles" && value == TRUE -> AccessPart("Writes roles", risk = true)
@@ -132,20 +137,22 @@ fun <T> listChanges(before: List<T>, after: List<T>): Pair<List<T>, List<T>> =
  * The parts of a grant only the user chooses: host directories by guest path,
  * and the providers whose workspaces may be used.
  */
-data class Choices(val mounts: Map<String, String> = emptyMap(), val workspaces: List<String> = emptyList())
+data class Choices(val mounts: Map<String, String> = emptyMap(), val workspaces: List<String> = emptyList(), val workspace: JsonObject? = null)
 
 fun bindings(capabilities: JsonObject?): Choices {
     val mounts = (capabilities?.get("filesystem") as? JsonArray).orEmpty()
         .filter { it is JsonObject && it["host_path"].truthy }
         .associate { entry -> words((entry as JsonObject)["guest_path"] ?: JsonNull) to words(entry.getValue("host_path")) }
     val workspaces = (capabilities?.get("workspaces") as? JsonArray).orEmpty().map(::words)
-    return Choices(mounts, workspaces)
+    return Choices(mounts, workspaces, capabilities?.get("workspace") as? JsonObject)
 }
 
 /** Capabilities filling in a plugin's requirements with the user's choices, without empty grants. */
 fun grant(requirements: JsonObject? = null, choices: Choices = Choices()): JsonObject {
     val required = requirements.orEmpty()
     val capabilities = applyChoices(required, choices.mounts).toMutableMap()
+    if (required["workspace"].isBoolean) capabilities.remove("workspace")
+    choices.workspace?.let { capabilities["workspace"] = it }
     val workspaces = required["workspaces"]
     if (workspaces.isBoolean) {
         capabilities["workspaces"] = if (workspaces == TRUE) JsonArray(choices.workspaces.map(::JsonPrimitive)) else JsonArray(emptyList())
@@ -154,7 +161,7 @@ fun grant(requirements: JsonObject? = null, choices: Choices = Choices()): JsonO
 }
 
 /** Sets chosen host directories by guest path and, when given, the workspace providers. */
-fun applyChoices(capabilities: JsonObject, mounts: Map<String, String> = emptyMap(), workspaces: List<String>? = null): JsonObject {
+fun applyChoices(capabilities: JsonObject, mounts: Map<String, String> = emptyMap(), workspaces: List<String>? = null, workspace: JsonObject? = null): JsonObject {
     val result = capabilities.toMutableMap()
     val filesystem = capabilities["filesystem"]
     if (filesystem is JsonArray) {
@@ -170,6 +177,7 @@ fun applyChoices(capabilities: JsonObject, mounts: Map<String, String> = emptyMa
             },
         )
     }
+    if (workspace != null) result["workspace"] = workspace
     if (workspaces != null) result["workspaces"] = JsonArray(workspaces.map(::JsonPrimitive))
     return JsonObject(result)
 }
@@ -197,7 +205,8 @@ fun changesGrant(entry: UpgradeEntry, stored: ProviderRecord?): Boolean {
     val proposed = entry.proposed
     if (stored == null || !stored.readable || entry.error != null || proposed == null) return false
     val choices = bindings(stored.capabilities)
-    val unchosen = proposed["workspaces"] == TRUE && choices.workspaces.isEmpty()
+    val unchosen = (proposed["workspaces"] == TRUE && choices.workspaces.isEmpty()) ||
+        (proposed["workspace"] == TRUE && choices.workspace == null)
     return unchosen || !sameGrant(stored.capabilities, grant(proposed, choices))
 }
 

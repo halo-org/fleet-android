@@ -28,6 +28,11 @@ and detailed only where you ask for detail.
 - **Problems lead to their place.** A row with a problem says it in the
   error color, and the editor it opens focuses the field at fault.
 
+The workspace row opens a backend picker, then that backend's configuration
+as settings rows. **Done** applies the selection. Roles also offer a shared
+ID and **No workspace**. Provider access is a high-risk choice, read-only
+after creation, separate from the checklist of backends for role tools.
+
 # Long lists
 
 Some lists can hold thousands of things, such as an agent's subagents.

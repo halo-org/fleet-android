@@ -218,6 +218,11 @@ private fun configTitles(provider: ProviderRecord, lists: RegistryLists?): Map<S
 fun AccessPage(capabilities: JsonObject?, onBack: () -> Unit) {
     FocusedPage(title = stringResource(R.string.provider_section_access), onBack = onBack) { padding ->
         PageColumn(padding) {
+            (capabilities?.get("workspace") as? JsonObject)?.let { workspace ->
+                item(key = "workspace", contentType = "setting") {
+                    ConfigRow(stringResource(R.string.provider_workspace), workspace, 0, 1)
+                }
+            }
             item(key = "lines", contentType = "card") {
                 SectionCard { AccessLines(accessLines(capabilities), stringResource(R.string.no_access)) }
             }
@@ -228,7 +233,7 @@ fun AccessPage(capabilities: JsonObject?, onBack: () -> Unit) {
 /** A provider's configuration, read only, for a provider that can't be edited here. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ConfigurationPage(config: JsonObject, titles: Map<String, String>, onBack: () -> Unit) {
+internal fun ConfigurationPage(config: JsonObject, titles: Map<String, String>, onBack: () -> Unit) {
     FocusedPage(title = stringResource(R.string.provider_section_configuration), onBack = onBack) { padding ->
         val entries = config.entries.toList()
         PageColumn(padding) {

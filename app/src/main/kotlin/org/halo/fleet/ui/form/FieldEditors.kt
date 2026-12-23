@@ -135,6 +135,7 @@ fun FieldSettingRow(
 fun FieldSettingRows(
     form: FieldForm,
     modifier: Modifier = Modifier,
+    editor: @Composable (Field, () -> Unit) -> Unit = { field, close -> FieldEditor(field, close) },
     fields: List<Field> = form.fields,
     enabled: Boolean = true,
     secrets: SavedSecrets? = null,
@@ -171,7 +172,7 @@ fun FieldSettingRows(
         if (secret != null && control is TextControl && !control.multiline) {
             SecretDialog(field, control, secret, onClose = { open = null })
         } else {
-            FieldEditor(field, onClose = { open = null })
+            editor(field) { open = null }
         }
     }
 }

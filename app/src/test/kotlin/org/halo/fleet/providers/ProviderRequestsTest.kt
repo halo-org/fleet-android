@@ -14,6 +14,10 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Buffer
 import org.halo.fleet.api.ApiError
 import org.halo.fleet.api.FleetApi
+import org.halo.fleet.form.FormRead
+import org.halo.fleet.form.GroupControl
+import org.halo.fleet.form.TextControl
+import org.halo.fleet.form.workspaceForm
 import org.halo.fleet.session.ServerAddress
 import org.halo.fleet.session.Session
 import org.junit.Assert.assertEquals
@@ -24,6 +28,39 @@ import java.util.Collections
 
 /** Fleet Web's providers.test.mjs cases on requests, sent through the app's own client. */
 class ProviderRequestsTest {
+
+    @Test
+    fun `workspace metadata gives both editors the backend setup fields`() = runTest {
+        val options = listWorkspaces(send {
+            200 to """[{"name":"compute:default","extensions":{"fleet.schema":{
+                "type":"object", "additionalProperties":false,
+                "properties":{"setup":{"type":"string","contentMediaType":"text/plain"}}
+            }}}]"""
+        })
+        assertEquals("/workspaces", seen.single().path)
+        val option = options.single()
+        assertEquals("compute:default", option.name)
+        val provider = workspaceForm(option, null, role = false)
+        val role = workspaceForm(option, null, role = true)
+        assertEquals(listOf("id", "config"), role.fields.map { it.name })
+        val setup = (provider.fields.single().control as GroupControl).fields.single().control as TextControl
+        assertEquals(true, setup.multiline)
+        setup.edit("first\nsecond")
+        val values = (provider.read() as FormRead.Values).values
+        assertEquals(Json.parseToJsonElement("""{"config":{"setup":"first\nsecond"}}"""), values)
+    }
+
+    @Test
+    fun `roles can leave workspace fields for parameters but providers cannot`() {
+        val backend = WorkspaceOption("host:default", json("""{"fleet.schema":{
+            "type":"object", "additionalProperties":false,
+            "properties":{"cwd":{"type":"string"}}, "required":["cwd"]
+        }}"""))
+        val role = workspaceForm(backend, null, role = true)
+        assertEquals(json("{}"), (role.read() as FormRead.Values).values)
+        val provider = workspaceForm(backend, null, role = false)
+        assertEquals(true, provider.read() is FormRead.Problem)
+    }
 
     private val session = Session(
         (ServerAddress.parse("https://fleet.example.com/api") as ServerAddress.Parsed.Valid).address,

@@ -17,6 +17,26 @@ class AccessTest {
     private fun texts(capabilities: String) = accessLines(json(capabilities)).map { it.text }
 
     @Test
+    fun `only the administrator selects the model workspace and edits keep it`() {
+        val requested = json("""{"workspace":true,"workspaces":true}""")
+        val workspace = json("""{"name":"compute:default","config":{"setup":"first\nsecond"}}""")
+        val review = AccessReview(requested, null, false, listOf("tools"))
+        assertEquals(json("{}"), review.capabilities)
+        assertThrows(FormProblem::class.java) { review.toGrant() }
+        review.choices.select(workspace)
+        review.choices.choose("tools", true)
+        val granted = review.toGrant()
+        assertEquals(workspace, granted["workspace"])
+        assertEquals(listOf("Run commands and access files and credentials in compute:default", "Use workspaces from tools"), accessLines(granted).map { it.text })
+        assertTrue(accessLines(granted).first().risk)
+        assertEquals(granted, grant(requested, bindings(granted)))
+        val edit = AccessReview(json("""{"workspace":false}"""), granted, true, emptyList())
+        assertEquals(workspace, edit.toGrant()["workspace"])
+        edit.editJson("{}")
+        assertThrows(FormProblem::class.java) { edit.toGrant() }
+    }
+
+    @Test
     fun `describes each capability in plain words`() {
         assertEquals(
             listOf(

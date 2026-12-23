@@ -53,6 +53,13 @@
     <string name="mount_directory">Directory for %1$s</string>
     <string name="mount_help">A path on the server, relative to Fleet’s config directory.</string>
     <string name="mount_help_read_only">Read-only. A path on the server, relative to Fleet’s config directory.</string>
+    <string name="provider_workspace">Provider workspace</string>
+    <string name="workspace_authority">The model and its workers can run commands and use credentials here. A shared machine or home is not isolated. The workspace is fixed until you delete this provider.</string>
+    <string name="release_workspace">This releases its workspace and may delete its files.</string>
+    <string name="workspace_editor">Workspace</string>
+    <string name="workspace_other">Other…</string>
+    <string name="workspace_clear">No workspace</string>
+    <string name="workspace_list_failed">Could not list workspaces. %1$s</string>
     <string name="workspaces_from">Workspaces from</string>
     <string name="no_workspace_providers">No providers to choose from.</string>
     <string name="access_as_json">Access as JSON</string>

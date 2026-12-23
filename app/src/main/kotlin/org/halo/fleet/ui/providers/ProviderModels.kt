@@ -108,7 +108,7 @@ class ListsLoad(
 
 /** A delete or removal awaiting confirmation, and how it went. */
 @Stable
-class Removal(val name: String, val version: String?, val plugin: Boolean) {
+class Removal(val name: String, val version: String?, val plugin: Boolean, val workspace: Boolean = false) {
     var busy by mutableStateOf(false)
         internal set
 
@@ -137,7 +137,7 @@ class RegistryPageModel(private val registry: ProviderRegistry, provider: String
         keyFields.getOrPut(connection.id to method.name) { TextFieldState() }
 
     fun confirmDelete(provider: ProviderRecord) {
-        removal = Removal(provider.name, provider.version, plugin = false)
+        removal = Removal(provider.name, provider.version, plugin = false, workspace = provider.capabilities?.get("workspace") != null)
     }
 
     fun confirmRemove(plugin: PluginRecord) {

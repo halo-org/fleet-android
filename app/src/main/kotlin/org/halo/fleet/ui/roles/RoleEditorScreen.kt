@@ -64,6 +64,11 @@ import org.halo.fleet.roles.RoleFields
 import org.halo.fleet.roles.RoleSettings
 import org.halo.fleet.sync.MAX_TITLE_LENGTH
 import org.halo.fleet.ui.DeleteButton
+import kotlinx.serialization.json.JsonObject
+import org.halo.fleet.form.FieldProblem
+import org.halo.fleet.form.GroupControl
+import org.halo.fleet.ui.form.FieldEditor
+import org.halo.fleet.ui.form.WorkspaceEditor
 import org.halo.fleet.ui.form.FieldSettingRows
 import org.halo.fleet.ui.form.PreviewRow
 import org.halo.fleet.form.preview
@@ -428,7 +433,24 @@ private fun SettingsRows(settings: RoleSettings, enabled: Boolean, actions: Role
         )
     }
     if (form != null) {
-        FieldSettingRows(form, Modifier.fillMaxWidth(), enabled = enabled)
+        FieldSettingRows(form, Modifier.fillMaxWidth(), enabled = enabled, editor = { field, close ->
+            val control = field.control
+            if (field.name == "workspace" && control is GroupControl) {
+                val saved = try {
+                    field.read() as? JsonObject
+                } catch (_: FieldProblem) {
+                    null
+                }
+                WorkspaceEditor(settings.workspaceDraft, settings.workspaces, saved, role = true, onClose = close) { value ->
+                    if (value == null) field.reset() else {
+                        control.set(value, explicit = true)
+                        field.input()
+                    }
+                    actions.onSettingsChanged()
+                    close()
+                }
+            } else FieldEditor(field, close)
+        })
     } else {
         SummaryRow(
             label = stringResource(R.string.role_settings_json),

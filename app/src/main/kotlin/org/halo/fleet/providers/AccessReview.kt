@@ -10,6 +10,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import org.halo.fleet.form.WorkspaceDraft
 import org.halo.fleet.form.FocusRequest
 
 /** A mount that needs a directory on the server, by its [guest] path. */
@@ -26,7 +27,7 @@ class MountField(val guest: String, val readOnly: Boolean) {
 }
 
 /** A change to the choices: directories by guest path, and the chosen workspace providers when they changed. */
-data class ChoicePatch(val mounts: Map<String, String> = emptyMap(), val workspaces: List<String>? = null)
+data class ChoicePatch(val mounts: Map<String, String> = emptyMap(), val workspaces: List<String>? = null, val workspace: JsonObject? = null)
 
 /**
  * Fields for the parts of a grant only the user chooses: a directory for
@@ -34,7 +35,7 @@ data class ChoicePatch(val mounts: Map<String, String> = emptyMap(), val workspa
  * may be used when they ask for workspaces. [onChange] hears each edit.
  */
 @Stable
-class ChoiceFields(requirements: JsonObject?, capabilities: JsonObject, names: List<String>, private val onChange: (ChoicePatch) -> Unit) {
+class ChoiceFields(requirements: JsonObject?, capabilities: JsonObject, names: List<String>, val list: WorkspaceList = { emptyList() }, private val onChange: (ChoicePatch) -> Unit) {
     val mounts: List<MountField> = (requirements?.get("filesystem") as? JsonArray).orEmpty()
         .filterIsInstance<JsonObject>()
         .map { MountField((it["guest_path"] as? JsonPrimitive)?.content.orEmpty(), (it["read_only"] as? JsonPrimitive)?.content == "true") }
@@ -44,6 +45,23 @@ class ChoiceFields(requirements: JsonObject?, capabilities: JsonObject, names: L
         (names + bindings(capabilities).workspaces).distinct()
     } else {
         null
+    }
+
+    val workspaceDraft = WorkspaceDraft()
+
+    val fixed = capabilities["workspace"] as? JsonObject
+    val needsWorkspace = requirements?.get("workspace") == JsonPrimitive(true) || fixed != null
+    var workspace by mutableStateOf<JsonObject?>(null)
+        private set
+
+    fun select(value: JsonObject) {
+        workspace = value
+        onChange(ChoicePatch(workspace = value))
+    }
+
+    fun checkWorkspace() {
+        if (needsWorkspace && workspace == null) throw FormProblem("Choose a provider workspace.")
+        if (fixed != null && fixed != workspace) throw FormProblem("The workspace is fixed until this provider is deleted.")
     }
 
     private val chosen = mutableStateListOf<String>()
@@ -68,6 +86,7 @@ class ChoiceFields(requirements: JsonObject?, capabilities: JsonObject, names: L
     /** Shows the choices [capabilities] make. */
     fun sync(capabilities: JsonObject) {
         val choices = bindings(capabilities)
+        workspace = choices.workspace
         for (mount in mounts) mount.text = choices.mounts[mount.guest].orEmpty()
         chosen.clear()
         chosen += workspaces.orEmpty().filter { it in choices.workspaces }
@@ -83,7 +102,7 @@ class ChoiceFields(requirements: JsonObject?, capabilities: JsonObject, names: L
  * capabilities to grant, and stays in step with the choice fields both ways.
  */
 @Stable
-class AccessReview(val requirements: JsonObject?, val current: JsonObject?, private val editing: Boolean, names: List<String>) {
+class AccessReview(val requirements: JsonObject?, val current: JsonObject?, private val editing: Boolean, names: List<String>, list: WorkspaceList = { emptyList() }) {
     private val initial: JsonObject = when {
         requirements != null -> grant(requirements, if (editing) bindings(current) else Choices())
         editing -> grant(current)
@@ -114,9 +133,9 @@ class AccessReview(val requirements: JsonObject?, val current: JsonObject?, priv
     var touched by mutableStateOf(false)
         private set
 
-    val choices = ChoiceFields(requirements, initial, names) { patch ->
+    val choices = ChoiceFields(requirements, initial, names, list) { patch ->
         touched = true
-        read()?.let { json = pretty(applyChoices(it, patch.mounts, patch.workspaces)) }
+        read()?.let { json = pretty(applyChoices(it, patch.mounts, patch.workspaces, patch.workspace)) }
         read()
     }
 
@@ -146,6 +165,7 @@ class AccessReview(val requirements: JsonObject?, val current: JsonObject?, priv
      */
     fun toGrant(): JsonObject {
         val capabilities = parseCapabilities(json)
+        choices.checkWorkspace()
         val missing = missingMounts(capabilities).firstOrNull() ?: return capabilities
         val field = choices.mount(missing)
         if (field == null) showJson = true

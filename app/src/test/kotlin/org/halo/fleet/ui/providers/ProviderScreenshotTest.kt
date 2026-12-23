@@ -228,6 +228,18 @@ class ProviderScreenshotTest(private val appearance: Appearance) {
         ProviderFormScreen("Edit linear", form, null, load(), {}, {}, {})
     }
 
+    @Test
+    fun providerWorkspaceReview() = captureScreen("provider_workspace_review") {
+        val form = remember {
+            ProviderForm(Samples.linear, Samples.plugins, Samples.providers.map { it.name }, null).apply {
+                runBlocking { submit(answer(Samples.json("""{"workspace":true,"workers":true}"""))) }
+                reviewed!!.choices.select(Samples.json("""{"name":"compute:default","config":{"setup":"echo ready"}}"""))
+                arm()
+            }
+        }
+        ProviderFormScreen("Edit linear", form, null, load(), {}, {}, {})
+    }
+
     /** A save stopped by a directory still to choose, which its row says. */
     @Test
     fun providerFormReviewMissing() = captureScreen("provider_form_review_missing") {
