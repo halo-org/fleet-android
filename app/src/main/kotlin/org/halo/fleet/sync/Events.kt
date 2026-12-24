@@ -137,10 +137,20 @@ sealed interface EventPayload {
         override val type: String get() = COMPACTION
     }
 
-    /** A turn ended, with a [reason] of `completed` or `interrupted`. */
+    /** A turn boundary. A refusal carries the provider's message and model. */
     @Serializable
-    data class TurnEnd(val reason: String = "") : EventPayload {
+    data class TurnEnd(
+        val reason: String = "",
+        val message: String = "",
+        val provenance: Provenance? = null,
+    ) : EventPayload {
         override val type: String get() = TURN_END
+
+        companion object {
+            const val COMPLETED = "completed"
+            const val INTERRUPTED = "interrupted"
+            const val REFUSED = "refused"
+        }
     }
 
     data class Unknown(override val type: String) : EventPayload

@@ -215,7 +215,7 @@ class ChatRendererTest {
     }
 
     @Test
-    fun `compactions and interruptions are markers, and other turn ends show nothing`() {
+    fun `compactions and interruptions are markers, and completed turns show nothing`() {
         assertEquals(listOf(ChatItem.Marker("event:5", MarkerKind.Compacted)), chatItems(event("5", "compaction")))
         val interrupted = payload("6") {
             put("type", "turn_end")
@@ -229,6 +229,24 @@ class ChatRendererTest {
         for (event in listOf(completed, deleted("8"), event("9", "something_new"))) {
             assertEquals(emptyList<ChatItem>(), chatItems(event))
         }
+    }
+
+    @Test
+    fun `a refusal replaces the preview and stays outside the fold on the next turn`() {
+        val refusal = payload("3") {
+            put("type", "turn_end")
+            put("reason", "refused")
+            put("message", "Request declined.")
+        }
+        val events = listOf(input("1", text("Check this")), reply("2", text("Checking."), call), refusal)
+        val renderer = ChatRenderer()
+        val chat = renderer.render(state(events), streaming("2", "Partial"))
+        assertTrue(chat.preview.isEmpty())
+        assertEquals(ChatItem.Refusal("event:3", "Request declined."), chat.history.last())
+        assertEquals(listOf("event:1", "event:2", "event:3"), keys(chat.history))
+
+        val next = renderer.render(state(events + input("4", text("Something else"))), null)
+        assertEquals(listOf("event:1", "fold:3" to listOf("event:2"), "event:3", "event:4"), keys(next.history))
     }
 
     private fun turnEnd(cursor: String, reason: String = "completed") = payload(cursor) {

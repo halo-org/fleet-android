@@ -53,6 +53,8 @@ sealed interface ChatItem {
 
     data class Marker(override val key: String, val kind: MarkerKind) : ChatItem
 
+    data class Refusal(override val key: String, val message: String) : ChatItem
+
     /**
      * The agent's messages before a completed turn's final reply, folded
      * under one line. Keyed `fold:<cursor>` by the event after it.
@@ -218,7 +220,11 @@ fun chatItems(event: Event): List<ChatItem> {
         // The interim output is for the model. Trace shows it with its call.
         is EventPayload.ToolCallDetached -> null
         is EventPayload.Compaction -> ChatItem.Marker(key, MarkerKind.Compacted)
-        is EventPayload.TurnEnd -> if (payload.reason == INTERRUPTED) ChatItem.Marker(key, MarkerKind.Interrupted) else null
+        is EventPayload.TurnEnd -> when (payload.reason) {
+            EventPayload.TurnEnd.INTERRUPTED -> ChatItem.Marker(key, MarkerKind.Interrupted)
+            EventPayload.TurnEnd.REFUSED -> ChatItem.Refusal(key, payload.message)
+            else -> null
+        }
         else -> null
     }
     return listOfNotNull(item)
@@ -240,8 +246,8 @@ private fun <T> textRuns(blocks: List<T>, text: (T) -> String?): List<List<Strin
 /**
  * The chat items of [entries], events with their items, oldest first. A
  * completed turn folds the agent's messages before its final reply, the
- * last run of text of its last response, and an interrupted turn those
- * before its marker once another turn has begun, as Fleet Web's
+ * last run of text of its last response. Interrupted and refused turns fold
+ * up to their marker once another turn has begun, as Fleet Web's
  * `chatItems` does. Messages the agent received, the user's or a
  * background task's, and compaction markers stay outside folds and split
  * them. Events before [from], where the history loaded in pages starts,
@@ -269,10 +275,9 @@ private val EventPayload?.begins: Boolean
 private fun foldTurn(turn: List<Pair<Event, List<ChatItem>>>, items: MutableList<ChatItem>, superseded: Boolean) {
     val response = turn.indexOfLast { it.first.payload is EventPayload.ModelResponse }
     val end = turn.last().first.payload as EventPayload.TurnEnd
-    // The fold ends at the final reply, or at an interrupted turn's marker once another turn has begun, which stay.
     val final = when {
-        end.reason == INTERRUPTED && superseded -> turn.lastIndex
-        end.reason == COMPLETED && response >= 0 && turn[response].second.isNotEmpty() -> response
+        superseded && (end.reason == EventPayload.TurnEnd.INTERRUPTED || end.reason == EventPayload.TurnEnd.REFUSED) -> turn.lastIndex
+        end.reason == EventPayload.TurnEnd.COMPLETED && response >= 0 && turn[response].second.isNotEmpty() -> response
         else -> {
             turn.flatMapTo(items) { it.second }
             return
@@ -383,7 +388,5 @@ private fun Preview.isCommittedBy(events: List<Event>): Boolean {
 }
 
 private val committingTypes = setOf(EventPayload.MODEL_RESPONSE, EventPayload.COMPACTION, EventPayload.TURN_END)
-private const val INTERRUPTED = "interrupted"
-private const val COMPLETED = "completed"
 private const val TEXT = "text"
 private const val EVENT = "event:"

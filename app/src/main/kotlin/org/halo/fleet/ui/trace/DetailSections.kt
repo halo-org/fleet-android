@@ -99,14 +99,14 @@ fun detailSections(row: TraceRow): List<DetailSection> {
             row.text.isNotEmpty() -> DetailSection(SectionKind.Content, SectionBody.Code(row.text), copy = { row.text })
             else -> DetailSection(SectionKind.Content, SectionBody.Note(if (row.streaming) SectionNote.ProviderRunning else SectionNote.ProviderNoContent))
         }
-        TraceKind.Text, TraceKind.Reasoning ->
+        TraceKind.Text, TraceKind.Reasoning, TraceKind.TurnEnd ->
             if (row.text.isNotEmpty()) {
                 DetailSection(SectionKind.Content, SectionBody.Prose(row.text), copy = { row.text })
             } else {
                 DetailSection(SectionKind.Content, SectionBody.RowSummary(row))
             }
         TraceKind.Unknown -> DetailSection(SectionKind.Content, SectionBody.Code(row.text), copy = { row.text })
-        TraceKind.Compaction, TraceKind.TurnEnd, TraceKind.Tool -> DetailSection(SectionKind.Content, SectionBody.RowSummary(row))
+        TraceKind.Compaction, TraceKind.Tool -> DetailSection(SectionKind.Content, SectionBody.RowSummary(row))
     }
     return listOf(section)
 }

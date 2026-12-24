@@ -231,6 +231,14 @@ Close the tracking issue and post a short summary in the release channel, with a
         pending = listOf(ChatItem.UserMessage("message:9", "And the cron jobs, please.", emptyList())),
     )
 
+    fun refused() = ChatState(
+        load = LoadState.Ready,
+        history = listOf(
+            user("1", "Can you check this file?"),
+            ChatItem.Refusal("event:2", "The model declined this request. Try asking about a different file."),
+        ),
+    )
+
     /** Compaction under way after an earlier one finished. */
     fun compacting() = ChatState(
         load = LoadState.Ready,

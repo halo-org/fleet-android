@@ -49,7 +49,7 @@ enum class TraceStatus {
 /** Fixed wording for a row whose content gives no summary. */
 enum class RowNote {
     Writing, EmptyResponse, NoVisibleOutput, Thinking, ReasoningHidden, NoReasoningText,
-    EmptyMessage, EarlierCallNotLoaded, TurnCompleted, Interrupted, ContextCompacted,
+    EmptyMessage, EarlierCallNotLoaded, TurnCompleted, Interrupted, Refused, ContextCompacted,
 }
 
 /** A tool call's arguments: as sent, as they stream in, or outside the loaded history. */
@@ -89,7 +89,7 @@ data class TraceRow(
     val name: String? = null,
     val status: TraceStatus? = null,
     val streaming: Boolean = false,
-    /** The full content of a text, reasoning, provider tool or unknown row, or the compaction's line. */
+    /** The full content of a text, reasoning, provider tool, refusal or unknown row. */
     val text: String = "",
     val event: Event? = null,
     /** A tool call's detach, whose interim output stands until [result]. */
@@ -107,8 +107,6 @@ data class TraceRow(
 ) {
     /** The cursor of the event this row stands at, for keeping a place across views. */
     val cursor: String? get() = event?.cursor ?: detach?.cursor ?: result?.cursor
-
-    val interrupted: Boolean get() = note == RowNote.Interrupted
 
     /** The same for a preview row and the committed row that replaces it. */
     val identity: String get() = previewKey ?: key
@@ -349,7 +347,12 @@ class TraceProjection(
                 is EventPayload.TurnEnd -> rows += TraceRow(
                     key,
                     TraceKind.TurnEnd,
-                    note = if (payload.reason == INTERRUPTED) RowNote.Interrupted else RowNote.TurnCompleted,
+                    note = when (payload.reason) {
+                        EventPayload.TurnEnd.INTERRUPTED -> RowNote.Interrupted
+                        EventPayload.TurnEnd.REFUSED -> RowNote.Refused
+                        else -> RowNote.TurnCompleted
+                    },
+                    text = if (payload.reason == EventPayload.TurnEnd.REFUSED) payload.message else "",
                     event = event,
                 )
                 is EventPayload.Compaction -> rows += TraceRow(
@@ -518,7 +521,6 @@ class TraceProjection(
 
     private companion object {
         val COMMITTING = setOf(EventPayload.MODEL_RESPONSE, EventPayload.COMPACTION, EventPayload.TURN_END)
-        const val INTERRUPTED = "interrupted"
         const val TEXT = "text"
         const val REASONING = "reasoning"
         const val TOOL_CALL = "tool_call"

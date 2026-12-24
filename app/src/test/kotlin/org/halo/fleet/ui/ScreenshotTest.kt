@@ -219,6 +219,9 @@ class ScreenshotTest(private val appearance: Appearance) {
     fun conversationStreaming() = captureConversation("conversation_streaming", SampleConversation.streaming())
 
     @Test
+    fun conversationRefused() = captureConversation("conversation_refused", SampleConversation.refused())
+
+    @Test
     fun conversationWorking() = captureConversation("conversation_working", SampleConversation.working())
 
     @Test

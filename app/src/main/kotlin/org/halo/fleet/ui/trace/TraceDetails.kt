@@ -595,7 +595,12 @@ private fun Footer(row: TraceRow, onRawEvents: (TraceRow) -> Unit) {
         }
         row.providerCall?.let { add(stringResource(R.string.trace_provider_call, it)) }
         row.sentBy?.let { add(stringResource(R.string.trace_from_call, it.id)) }
-        (row.event?.payload as? EventPayload.ModelResponse)?.provenance?.modelId?.takeIf { it.isNotEmpty() }?.let(::add)
+        val provenance = when (val payload = row.event?.payload) {
+            is EventPayload.ModelResponse -> payload.provenance
+            is EventPayload.TurnEnd -> payload.provenance
+            else -> null
+        }
+        provenance?.modelId?.takeIf { it.isNotEmpty() }?.let(::add)
         row.rawEvents().takeIf { it.isNotEmpty() }?.let { events -> add(stringResource(R.string.trace_events, events.joinToString(", ") { it.cursor })) }
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

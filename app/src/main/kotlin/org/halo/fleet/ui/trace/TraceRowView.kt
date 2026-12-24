@@ -138,7 +138,7 @@ private fun MarkerLine(row: TraceRow, selected: Boolean, onSelect: (String) -> U
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         HorizontalDivider(Modifier.weight(1f), color = MaterialTheme.colorScheme.outlineVariant)
-        if (row.interrupted || row.kind == TraceKind.Compaction) {
+        if (row.note != RowNote.TurnCompleted) {
             Icon(painterResource(rowIcon(row)), contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -239,6 +239,7 @@ internal fun rowSummary(row: TraceRow): String {
         RowNote.EarlierCallNotLoaded -> stringResource(R.string.trace_earlier_call, row.call?.id.orEmpty())
         RowNote.TurnCompleted -> stringResource(R.string.trace_turn_completed)
         RowNote.Interrupted -> stringResource(R.string.interrupted)
+        RowNote.Refused -> stringResource(R.string.request_refused)
         RowNote.ContextCompacted -> stringResource(R.string.context_compacted)
     }
 }
@@ -296,7 +297,8 @@ private fun Tone.color(): Color = when (this) {
 }
 
 internal fun rowIcon(row: TraceRow): Int = when {
-    row.interrupted -> R.drawable.ic_stop
+    row.note == RowNote.Interrupted -> R.drawable.ic_stop
+    row.note == RowNote.Refused -> R.drawable.ic_close
     row.status == TraceStatus.Generating || row.status == TraceStatus.Pending -> R.drawable.ic_schedule
     row.status == TraceStatus.Stopping -> R.drawable.ic_stop
     row.status == TraceStatus.Complete || row.status == TraceStatus.Provider -> R.drawable.ic_check

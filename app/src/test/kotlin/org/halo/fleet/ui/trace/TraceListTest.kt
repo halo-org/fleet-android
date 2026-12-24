@@ -18,6 +18,9 @@ import androidx.compose.ui.test.performClick
 import kotlinx.coroutines.Dispatchers
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 import org.halo.fleet.sync.Activity
 import org.halo.fleet.sync.AgentParent
 import org.halo.fleet.sync.AgentSummary
@@ -316,6 +319,25 @@ class TraceListTest {
 
         compose.onNodeWithContentDescription("read · public/render.js · 2 subagents · Show call").assertIsDisplayed()
         compose.onNodeWithContentDescription("Subagents").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a refusal replaces the preview and opens to the provider message and model`() {
+        val refusal = event("2", buildJsonObject {
+            put("type", "turn_end")
+            put("reason", "refused")
+            put("message", "Request declined.")
+            putJsonObject("provenance") { put("provider_id", "sandbox"); put("model_id", "scripted") }
+            putJsonObject("usage") { put("input", 42); put("output", 0) }
+        })
+        val trace = TraceState()
+        trace.rows = traceRows(listOf(refusal), preview = preview("1", PreviewBlock(0, "text", text = "Partial")))
+        show(trace)
+
+        assertEquals(listOf(refusal), trace.rows.single().rawEvents())
+        compose.onNodeWithContentDescription("Turn ended · Request refused").performClick()
+        compose.onNodeWithText("Request declined.").assertIsDisplayed()
+        compose.onNodeWithText("scripted · Events 2").assertIsDisplayed()
     }
 
     @Test

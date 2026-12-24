@@ -541,6 +541,7 @@ internal fun ChatItemView(item: ChatItem, images: BlobImages, onOpenImage: (Open
         is ChatItem.AgentReply -> AgentReply(item, modifier)
         is ChatItem.ToolImages -> ToolImages(item, images, onOpenImage, modifier)
         is ChatItem.Marker -> Marker(item.kind, modifier)
+        is ChatItem.Refusal -> Refusal(item.message, modifier)
         // The list draws folds, since opening one changes its items.
         is ChatItem.Fold -> Unit
     }
@@ -645,7 +646,18 @@ private fun ToolImages(item: ChatItem.ToolImages, images: BlobImages, onOpenImag
     }
 }
 
-/** A turn that ended early or a compaction, as a quiet line of its own in the middle. */
+@Composable
+private fun Refusal(message: String, modifier: Modifier) {
+    val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(stringResource(R.string.request_refused), style = MaterialTheme.typography.labelMedium, color = quiet)
+        if (message.isNotBlank()) {
+            SelectionContainer { Text(message, style = MaterialTheme.typography.bodyMedium, color = quiet) }
+        }
+    }
+}
+
+/** An interruption or a compaction, as a quiet line of its own in the middle. */
 @Composable
 private fun Marker(kind: MarkerKind, modifier: Modifier) {
     Box(modifier.fillMaxWidth().heightIn(min = STATUS_HEIGHT), contentAlignment = Alignment.Center) {
@@ -968,6 +980,7 @@ private val ChatItem.contentType: String
         is ChatItem.AgentReply -> REPLY
         is ChatItem.ToolImages -> TOOL_IMAGES
         is ChatItem.Marker -> MARKER
+        is ChatItem.Refusal -> REFUSAL
         is ChatItem.Fold -> FOLD
     }
 
@@ -977,6 +990,7 @@ private const val TASK = "task"
 private const val REPLY = "reply"
 private const val TOOL_IMAGES = "tool-images"
 private const val MARKER = "marker"
+private const val REFUSAL = "refusal"
 private const val FOLD = "fold"
 private const val INDICATOR = "indicator"
 private const val BACKGROUND = "background"
