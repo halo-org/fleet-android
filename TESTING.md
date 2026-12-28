@@ -147,9 +147,8 @@ These need a Fleet with halo-org/fleet#95.
 
 ## Messages from background tasks
 
-These need a Fleet tool that sends messages to its agent, which none does yet.
-
-- [ ] When a background task sends a message, look at chat, the queue and Trace. → Chat shows a quiet note marked “Background task”, not your bubble; a queued one has a dot rather than a clock; Trace's row names the call, and its details lead to the call.
+- [ ] Have a tool send messages to its own agent. → Chat and the queue above the composer show none of them. The agent's replies still appear. In Trace, a queued message has a dot rather than a clock and offers the usual actions. Once consumed, its row names the call and its details lead to the call.
+- [ ] Queue two messages ahead of a tool's message. Move the first below the second in chat, then open Trace. → Both still come before the tool's message. Move the tool's message between them in Trace. Return to chat. → Only your two messages show, in their new order.
 
 ## Images, audio and video
 

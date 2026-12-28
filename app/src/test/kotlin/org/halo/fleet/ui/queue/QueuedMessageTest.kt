@@ -8,7 +8,6 @@ import org.halo.fleet.sync.MessageRecord
 import org.halo.fleet.sync.RecordStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -61,9 +60,9 @@ class QueuedMessageTest {
             ),
         )
         assertEquals(listOf("1", "3", "4"), queue.map { it.id })
-        assertEquals("watch", queue[0].call)
+        assertEquals("watch", queue[0].origin?.callId)
         assertTrue(queue[0].fromTask)
-        assertNull(queue[1].call)
+        assertFalse(queue[1].fromTask)
         // An older Fleet sends no origin.
         assertFalse(queue[2].fromTask)
     }

@@ -70,6 +70,7 @@ private val ContentBlock.isOther: Boolean get() = this !is ContentBlock.Text && 
 @Stable
 class QueueEdit(val agent: String, original: QueuedMessage, private val uploads: Attachments) {
     val id = original.id
+    val fromTask = original.fromTask
     private val initial = messageText(original.content)
     private val originalFiles = original.content.filter { it.isMedia }
     private val images = mutableStateListOf<Attachment>().apply {

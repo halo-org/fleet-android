@@ -5,11 +5,11 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import org.halo.fleet.sync.call
 import org.halo.fleet.sync.ConversationState
 import org.halo.fleet.sync.Preview
 import org.halo.fleet.sync.Turn
 import org.halo.fleet.sync.compareDecimal
+import org.halo.fleet.sync.fromTask
 import org.halo.fleet.sync.isStalled
 import org.halo.fleet.ui.conversation.ReadingPosition
 
@@ -176,7 +176,7 @@ class TraceRenderer {
                     PendingLine(
                         "message:${message.id}",
                         contentText(message.content).replace(WHITESPACE, " ").take(PENDING_LENGTH),
-                        fromTask = message.origin.call != null,
+                        fromTask = message.origin.fromTask,
                     )
                 }
             }

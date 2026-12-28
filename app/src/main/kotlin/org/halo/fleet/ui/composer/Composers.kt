@@ -19,6 +19,7 @@ import org.halo.fleet.ui.conversation.ChatState
 import org.halo.fleet.ui.conversation.LoadState
 import org.halo.fleet.ui.newagent.NewAgentPage
 import org.halo.fleet.ui.queue.MessageQueues
+import org.halo.fleet.ui.queue.QueueView
 import org.halo.fleet.ui.queue.WithQueue
 import org.halo.fleet.ui.queue.step
 import org.halo.fleet.ui.newagent.NewAgentViewModel
@@ -40,12 +41,14 @@ fun AgentComposer(
     images: BlobImages,
     queues: MessageQueues,
     modifier: Modifier = Modifier,
+    trace: Boolean = false,
     onOpenRole: (() -> Unit)? = null,
     onTop: Boolean = true,
 ) {
     val draft = remember(composer, agent) { composer.draft(agent) }
     val queued by remember(queues, agent, chat) { derivedStateOf { queues.shown(agent, chat.queued) } }
-    WithQueue(agent, queued, editable = known, queues, composer, images, modifier, onTop) { sheet ->
+    val queue = remember(queued, trace) { QueueView(queued, trace) }
+    WithQueue(agent, queue, editable = known, queues, composer, images, modifier, onTop) { sheet ->
         val focus = remember { FocusRequester() }
         val action by remember(draft, chat) {
             derivedStateOf {
@@ -75,7 +78,7 @@ fun AgentComposer(
             sending = composer.sending,
             role = role,
             onOpenRole = onOpenRole,
-            queued = queued,
+            queued = queue.visible,
             messages = composer.messages,
             images = images,
             onSend = { delivery, _ ->
@@ -89,7 +92,7 @@ fun AgentComposer(
             focusRequester = focus,
             onOpenQueued = sheet::show,
             // Until Fleet says the agent is a root, its queue may be a subagent's, which can't be changed.
-            onStepQueued = if (known) ({ id, by -> queues.step(agent, queued, id, by) }) else null,
+            onStepQueued = if (known) ({ id, by -> queues.step(agent, queue, id, by) }) else null,
             showMessages = !sheet.open,
         )
     }

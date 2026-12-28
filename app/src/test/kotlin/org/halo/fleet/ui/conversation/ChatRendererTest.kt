@@ -137,8 +137,8 @@ class ChatRendererTest {
     }
 
     @Test
-    fun `a message from a background task is its note, and a client's or an older Fleet's is the user's`() {
-        assertEquals(listOf(ChatItem.TaskMessage("event:1", "Build failed", listOf(GalleryItem("42")))), chatItems(task("1", "watch", text("Build failed"), image("42"))))
+    fun `tool inputs including attachments stay in Trace but client and legacy messages show in chat`() {
+        assertTrue(chatItems(task("1", "watch", text("Build failed"), image("42"))).isEmpty())
         val client = payload("2") {
             put("type", "input")
             putJsonArray("content") { add(text("Mine")) }
@@ -149,22 +149,21 @@ class ChatRendererTest {
     }
 
     @Test
-    fun `a message from a background task starts its own place and stays out of folds`() {
+    fun `tool inputs neither split a fold nor hide replies`() {
         val events = listOf(
             task("1", "watch", text("Build failed")),
             reply("2", text("Looking."), call),
-            event("3", "tool_result"),
+            task("3", "watch", text("Build restarted")),
             reply("4", text("Fixed.")),
             turnEnd("5"),
             task("6", "watch", text("Build passed")),
         )
         val history = ChatRenderer().render(state(events), null).history
-        assertEquals(listOf("event:1", "fold:4" to listOf("event:2"), "event:4", "event:6"), keys(history))
-        assertTrue(history.first() is ChatItem.TaskMessage)
+        assertEquals(listOf("fold:4" to listOf("event:2"), "event:4"), keys(history))
     }
 
     @Test
-    fun `a steering message from a background task waits in chat as its note`() {
+    fun `chat stays empty until a visible message arrives`() {
         val steer = MessageRecord(
             RecordStatus.PENDING,
             "m1",
@@ -173,8 +172,15 @@ class ChatRendererTest {
             content = listOf(org.halo.fleet.sync.ContentBlock.Text("Deploy finished")),
             origin = org.halo.fleet.sync.MessageOrigin(org.halo.fleet.sync.MessageOrigin.TOOL_CALL, "watch"),
         )
-        val chat = ChatRenderer().render(state(messages = listOf(steer)), null)
-        assertEquals(listOf(ChatItem.TaskMessage("message:m1", "Deploy finished", emptyList())), chat.pending)
+        val renderer = ChatRenderer()
+        val messages = listOf(steer, steer.copy(id = "m2", mode = "queue"))
+        val chat = renderer.render(state(listOf(task("1", "watch", text("Deploy started"))), messages = messages), null)
+        assertTrue(chat.pending.isEmpty())
+        assertTrue(chat.status.empty)
+
+        val mixed = renderer.render(state(messages = messages + steer.copy(id = "m3", origin = null)), null)
+        assertEquals(listOf(ChatItem.UserMessage("message:m3", "Deploy finished", emptyList())), mixed.pending)
+        assertFalse(mixed.status.empty)
     }
 
     @Test

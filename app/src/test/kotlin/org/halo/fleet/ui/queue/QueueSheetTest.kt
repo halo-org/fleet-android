@@ -2,6 +2,7 @@ package org.halo.fleet.ui.queue
 
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
@@ -135,10 +136,13 @@ class QueueSheetTest {
         }
     }
 
-    private fun show(editable: Boolean = true) {
+    private val showingTrace = mutableStateOf(false)
+
+    private fun show(editable: Boolean = true, trace: Boolean = false) {
+        showingTrace.value = trace
         compose.setContent {
             FleetTheme(lightColorScheme()) {
-                AgentComposer(composer, "7", chat, known = editable, role = null, SampleConversation.images, queues)
+                AgentComposer(composer, "7", chat, known = editable, role = null, SampleConversation.images, queues, trace = showingTrace.value)
             }
         }
         compose.waitForIdle()
@@ -154,8 +158,71 @@ class QueueSheetTest {
     private val moves get() = writes.filter { it.path.endsWith("/moves") }.map { it.path.split("/")[4] to (it.body as JsonObject)["before"].let { before -> if (before is JsonNull) null else before?.jsonPrimitive?.content } }
 
     @Test
-    fun `each line says whose it is, and one from a background task says so`() {
+    fun `chat moves past a visible message but not the task behind it`() {
+        fleet = listOf(fleet[0], queued("4", "Build started", call = "watch"), fleet[1], fleet[2])
         show()
+        stackLine("Queued from a background task").assertDoesNotExist()
+        open("Queued: Then update")
+        compose.onNodeWithText("Background task").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Move down").performClick()
+        compose.onNodeWithContentDescription("Move down").assertIsNotEnabled()
+        assertEquals(listOf("1" to "3"), moves)
+        assertEquals(listOf("4", "2", "1", "3"), fleet.map { it.id })
+
+        fleet = fleet.filter { it.fromTask }
+        compose.onNodeWithText("Queued messages").assertDoesNotExist()
+        stackLine("Queued from a background task").assertDoesNotExist()
+    }
+
+    @Test
+    fun `moving the top line from the keyboard stops before hidden messages`() {
+        show()
+        val line = stackLine("Queued: Then update")
+        line.requestFocus()
+        line.performKeyInput { withKeyDown(Key.AltLeft) { pressKey(Key.DirectionDown) } }
+        compose.waitForIdle()
+        assertEquals(listOf("1" to "3"), moves)
+    }
+
+    @Test
+    fun `Trace keeps a tool-only queue editable`() {
+        fleet = fleet.takeLast(1)
+        show(trace = true)
+        open("Queued from a background task: The nightly build failed")
+        compose.onNodeWithText("Edit").assertExists()
+        compose.onNodeWithText("Remove").performClick()
+        compose.waitForIdle()
+        assertEquals("/agents/7/messages/3", writes.single().path)
+        assertTrue(fleet.isEmpty())
+    }
+
+    @Test
+    fun `a tool edit waits in Trace and a failed save is recoverable there`() {
+        val gate = CompletableDeferred<ApiResponse>()
+        answer = { gate.await() }
+        show(trace = true)
+        open("Queued from a background task")
+        compose.onNodeWithText("Edit").performClick()
+        compose.onNode(hasSetTextAction()).performTextReplacement("Edited task")
+        compose.onNodeWithText("Save").performClick()
+        showingTrace.value = false
+        compose.onNodeWithText("Edited task").assertDoesNotExist()
+        compose.onNodeWithText("Edit queued message").assertDoesNotExist()
+        gate.completeExceptionally(IOException("Connection lost"))
+        compose.onNodeWithText("Review the edit in Trace.", substring = true).assertExists()
+
+        showingTrace.value = true
+        compose.onNodeWithText("Edited task").assertExists()
+        answer = { ApiResponse(null, null) }
+        compose.onNodeWithText("Retry").performClick()
+        compose.waitForIdle()
+        assertEquals(2, writes.size)
+        assertEquals(writes.first(), writes.last())
+    }
+
+    @Test
+    fun `each line in Trace says whose it is`() {
+        show(trace = true)
         stackLine("Queued: Then update the changelog").assertExists()
         stackLine("Queued: Compare these, 2 images").assertExists()
         stackLine("Queued from a background task: The nightly build failed").assertExists()
@@ -163,7 +230,7 @@ class QueueSheetTest {
 
     @Test
     fun `a line opens the queue with its message whole and its actions`() {
-        show()
+        show(trace = true)
         open("Queued: Compare these")
         compose.onNodeWithText("Queued messages").assertExists()
         compose.onNodeWithText("Edit").assertExists()
@@ -176,7 +243,7 @@ class QueueSheetTest {
 
     @Test
     fun `move buttons move a message one place, at once, and stop at the ends`() {
-        show()
+        show(trace = true)
         open("Queued: Then update")
         compose.onNodeWithContentDescription("Move up").assertIsNotEnabled()
         compose.onNodeWithContentDescription("Move down").performClick()
@@ -190,7 +257,7 @@ class QueueSheetTest {
 
     @Test
     fun `screen readers move a message with actions, without dragging`() {
-        show()
+        show(trace = true)
         open("Queued: Compare these")
         val row = compose.onNodeWithText("Compare these").fetchSemanticsNode().let { node ->
             generateSequence(node) { it.parent }.first { it.config.getOrNull(SemanticsActions.CustomActions) != null }
@@ -223,7 +290,7 @@ class QueueSheetTest {
     @Test
     fun `dragging a message by its handle moves it before the message it was dropped above`() {
         fleet = fleet + queued("4", "Then tag the release")
-        show()
+        show(trace = true)
         open("Queued: Then update")
         // Closed again, so that every row is one line high.
         compose.onNodeWithText("Then update the changelog").performClick()
@@ -241,9 +308,24 @@ class QueueSheetTest {
     }
 
     @Test
+    fun `a chat drag uses the full queue when a task arrives during the drag`() {
+        fleet = fleet.take(2) + queued("4", "Then tag the release")
+        show()
+        open("Queued: Then update")
+        compose.onNodeWithText("Then update the changelog").performClick()
+        compose.waitForIdle()
+        val distance = passing("Then update the changelog", "Compare these", "Then tag the release")
+        drag("Then update the changelog", distance) {
+            fleet = fleet.take(2) + queued("3", "Build started", call = "watch") + fleet.last()
+        }
+        assertEquals(listOf("1" to "3"), moves)
+        assertEquals(listOf("2", "1", "3", "4"), fleet.map { it.id })
+    }
+
+    @Test
     fun `one quick drag past several messages moves it past them all`() {
         fleet = fleet + queued("4", "Then tag the release")
-        show()
+        show(trace = true)
         open("Queued: Then update")
         compose.onNodeWithText("Then update the changelog").performClick()
         compose.waitForIdle()
@@ -253,7 +335,7 @@ class QueueSheetTest {
 
     @Test
     fun `a message that arrives during a drag can be passed, and the move names it`() {
-        show()
+        show(trace = true)
         open("Queued: Then update")
         compose.onNodeWithText("Then update the changelog").performClick()
         compose.waitForIdle()
@@ -433,7 +515,7 @@ class QueueSheetTest {
     fun `a focused message being removed keeps focus until it leaves, and then its neighbour takes it`() {
         val gate = CompletableDeferred<ApiResponse>()
         answer = { gate.await() }
-        show()
+        show(trace = true)
         open("Queued: Compare these")
         val remove = compose.onNodeWithText("Remove")
         remove.requestFocus()

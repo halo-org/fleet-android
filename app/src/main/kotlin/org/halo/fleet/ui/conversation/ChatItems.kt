@@ -13,8 +13,8 @@ import org.halo.fleet.sync.MessageRecord
 import org.halo.fleet.sync.OutputBlock
 import org.halo.fleet.sync.Preview
 import org.halo.fleet.sync.Turn
-import org.halo.fleet.sync.call
 import org.halo.fleet.sync.compareDecimal
+import org.halo.fleet.sync.fromTask
 import org.halo.fleet.sync.isStalled
 
 /**
@@ -32,12 +32,6 @@ sealed interface ChatItem {
 
     /** The user's message, with its attachments. */
     data class UserMessage(override val key: String, val text: String, val gallery: List<GalleryItem>, val audio: List<ContentBlock.Attachment> = emptyList()) : ChatItem
-
-    /**
-     * A message one of the agent's tool calls sent, such as a monitor
-     * reporting a failed build: a quiet note rather than the user's own.
-     */
-    data class TaskMessage(override val key: String, val text: String, val gallery: List<GalleryItem>, val audio: List<ContentBlock.Attachment> = emptyList()) : ChatItem
 
     /**
      * A run of the agent's text as Markdown, with [copyText] once it is
@@ -138,7 +132,7 @@ class ChatRenderer {
         }
         if (state.pendingMessages !== lastPending) {
             lastPending = state.pendingMessages
-            pending = state.pendingMessages.filter { it.mode != QUEUE }.map { message ->
+            pending = state.pendingMessages.filter { it.mode != QUEUE }.mapNotNull { message ->
                 inputMessage("message:${message.id}", message.content, message.origin)
             }
         }
@@ -146,7 +140,7 @@ class ChatRenderer {
         val current = preview?.takeUnless { it.isCommittedBy(state.events) }
         val shown = current ?: ended?.takeUnless { it.isCommittedBy(state.events) }
         val previewItems = shown?.let(::previewReplies).orEmpty()
-        val status = status(state, current, previewItems.lastOrNull()?.streaming == true)
+        val status = status(state, current, previewItems)
         val rising = if (previous == null || previous.preview.isNotEmpty() || previous.pending.isNotEmpty()) {
             emptySet()
         } else {
@@ -167,8 +161,8 @@ class ChatRenderer {
         return RenderedChat(history, previewItems, pending, status, rising, turn, shown?.inputCursor).also { rendered = it }
     }
 
-    /** The working indicator shows unless text streams at the end of the response, as [streaming] says. */
-    private fun status(state: ConversationState, preview: Preview?, streaming: Boolean): ChatStatus {
+    /** The working indicator shows unless text streams at the end of the response. */
+    private fun status(state: ConversationState, preview: Preview?, replies: List<ChatItem.AgentReply>): ChatStatus {
         val activity = state.activity
         val compacting = preview?.status == Preview.COMPACTING
         // Async calls can outlive the turn, so they do not count as work.
@@ -179,7 +173,7 @@ class ChatRenderer {
         val stalled = activity.isStalled
         val indicator = when {
             !working || stalled -> null
-            streaming && !activity.interruptPending && !compacting -> null
+            replies.lastOrNull()?.streaming == true && !activity.interruptPending && !compacting -> null
             activity.interruptPending -> Indicator.Interrupting
             compacting -> Indicator.Compacting
             else -> Indicator.Working
@@ -189,7 +183,7 @@ class ChatRenderer {
         return ChatStatus(
             indicator = indicator,
             background = background && !working,
-            empty = state.events.isEmpty() && state.pendingMessages.isEmpty() && !working && !background && !stalled,
+            empty = history.isEmpty() && replies.isEmpty() && !working && !background && !stalled && state.pendingMessages.all { it.origin.fromTask },
         )
     }
 
@@ -248,10 +242,9 @@ private fun <T> textRuns(blocks: List<T>, text: (T) -> String?): List<List<Strin
  * completed turn folds the agent's messages before its final reply, the
  * last run of text of its last response. Interrupted and refused turns fold
  * up to their marker once another turn has begun, as Fleet Web's
- * `chatItems` does. Messages the agent received, the user's or a
- * background task's, and compaction markers stay outside folds and split
- * them. Events before [from], where the history loaded in pages starts,
- * belong to no known turn.
+ * `chatItems` does. User messages and compaction markers stay outside
+ * folds and split them. Events before [from], where the history loaded
+ * in pages starts, belong to no known turn.
  */
 fun foldTurns(entries: List<Pair<Event, List<ChatItem>>>, from: String = "0"): List<ChatItem> {
     val items = ArrayList<ChatItem>(entries.size)
@@ -285,7 +278,7 @@ private fun foldTurn(turn: List<Pair<Event, List<ChatItem>>>, items: MutableList
     }
     var run = ArrayList<ChatItem>()
     turn.forEachIndexed { index, (event, eventItems) ->
-        val stays = event.payload is EventPayload.Input || event.payload is EventPayload.Compaction
+        val stays = eventItems.isNotEmpty() && (event.payload is EventPayload.Input || event.payload is EventPayload.Compaction)
         if (index < final && !stays) {
             run += eventItems
             return@forEachIndexed
@@ -344,15 +337,14 @@ private fun agentReply(key: String, texts: List<String>, copyText: String?): Cha
     return if (blocks.isEmpty()) null else ChatItem.AgentReply(key, blocks, copyText)
 }
 
-/** A message the agent received: the user's own, or one from a background task. */
-private fun inputMessage(key: String, content: List<ContentBlock>, origin: MessageOrigin?): ChatItem {
+/** Only Trace shows messages from the agent's own tool calls. */
+private fun inputMessage(key: String, content: List<ContentBlock>, origin: MessageOrigin?): ChatItem.UserMessage? {
+    if (origin.fromTask) return null
     // Blocks the chat cannot show are named, as in “[document]”.
     val text = content.filterNot { it.isMedia }.joinToString("\n\n") { block ->
         if (block is ContentBlock.Text) block.text else "[${block.type}]"
     }
-    val gallery = galleryItems(content)
-    val audio = audioFiles(content)
-    return if (origin.call != null) ChatItem.TaskMessage(key, text, gallery, audio) else ChatItem.UserMessage(key, text, gallery, audio)
+    return ChatItem.UserMessage(key, text, galleryItems(content), audioFiles(content))
 }
 
 /** A photo or a playable video in the order it appeared in the message. */

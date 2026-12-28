@@ -176,6 +176,7 @@ private fun QueueList(
     val scope = rememberCoroutineScope()
     val focus = remember { QueueFocus() }
     val currentQueued by rememberUpdatedState(queued)
+    val currentMove by rememberUpdatedState(onMove)
     val shown = reorder.arrange(queued)
     focus.ids = queued.map { it.id }
     // A message whose turn started, or that was withdrawn, ends a drag of it.
@@ -262,7 +263,7 @@ private fun QueueList(
                             },
                             onDragEnd = {
                                 if (reorder.key == message.id) haptics.performHapticFeedback(HapticFeedbackType.GestureEnd)
-                                reorder.drop()?.let { (id, before) -> onMove(id, before) }
+                                reorder.drop()?.let { (id, before) -> currentMove(id, before) }
                             },
                             onDragCancel = reorder::cancel,
                         )

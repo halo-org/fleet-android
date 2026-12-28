@@ -180,8 +180,11 @@ data class MessageOrigin(
     }
 }
 
+/** Whether one of the agent's own tool calls sent the message. Older Fleets omit the origin. */
+val MessageOrigin?.fromTask: Boolean get() = this?.type == MessageOrigin.TOOL_CALL
+
 /** The call that sent a message, or null for a message from a client or from an older Fleet. */
-val MessageOrigin?.call: String? get() = this?.callId?.takeIf { type == MessageOrigin.TOOL_CALL }
+val MessageOrigin?.call: String? get() = this?.callId?.takeIf { fromTask }
 
 /** A block of message or tool result content. */
 @Serializable(with = ContentBlockSerializer::class)

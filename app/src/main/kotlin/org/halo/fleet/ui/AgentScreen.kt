@@ -83,7 +83,7 @@ import org.halo.fleet.ui.back.rememberViewBackState
 import org.halo.fleet.ui.conversation.StallNoticeBar
 import org.halo.fleet.ui.composer.QueuedStack
 import org.halo.fleet.ui.queue.WithQueue
-import org.halo.fleet.ui.queue.QueuedMessage
+import org.halo.fleet.ui.queue.QueueView
 import org.halo.fleet.ui.composer.AgentComposer
 import org.halo.fleet.ui.connection.ConnectionPillState
 import org.halo.fleet.ui.conversation.BottomOverlay
@@ -249,17 +249,19 @@ fun AgentScreen(
             )
             val stallFocus = rememberStallFocus(chat)
             val role = newestMetadata(agents[agent.id], chat.metadata)?.role?.ifEmpty { null }
-            val subagent = isSubagent(agents, chat, agent.id)
+            val subagentQueue = if (isSubagent(agents, chat, agent.id)) {
+                remember(chat.queued, trace.showing) { QueueView(chat.queued, trace.showing) }
+            } else null
             // Subagents take no messages, so their role stands in the composer's place, under any queued for them. A deleted
             // agent has neither. Both stay in Trace.
             WithComposer(
-                showComposer = chat.load != LoadState.Deleted && (!subagent || role != null || chat.queued.isNotEmpty()),
+                showComposer = chat.load != LoadState.Deleted && (subagentQueue == null || role != null || subagentQueue.visible.isNotEmpty()),
                 notice = chat.stall?.takeIf { it.notice != null }?.let { stall ->
                     { StallNoticeBar(stall, model::retryStall, stallFocus.modifier, stallFocus.retry) }
                 },
                 composer = {
-                    if (subagent) {
-                        SubagentQueue(agent.id, chat.queued, signedIn)
+                    if (subagentQueue != null) {
+                        SubagentQueue(agent.id, subagentQueue, signedIn)
                         role?.let { SubagentRole(roleTitles.roleTitle(it)) { chrome.onOpenRole(it) } }
                     } else {
                         AgentComposer(
@@ -270,6 +272,7 @@ fun AgentScreen(
                             role = role?.let(roleTitles::roleTitle),
                             images = signedIn.images,
                             queues = signedIn.queues,
+                            trace = trace.showing,
                             onTop = chrome.onTop,
                             onOpenRole = role?.let { { chrome.onOpenRole(it) } },
                         )
@@ -408,9 +411,9 @@ fun WithComposer(
 
 /** A subagent's queued messages, which open but can't be changed, above its role. */
 @Composable
-private fun SubagentQueue(agent: String, queued: List<QueuedMessage>, signedIn: SignedInSession) {
-    WithQueue(agent, queued, editable = false, signedIn.queues, signedIn.composer, signedIn.images) { sheet ->
-        QueuedStack(queued, Modifier.padding(horizontal = 32.dp).padding(top = 8.dp), onOpen = sheet::show)
+private fun SubagentQueue(agent: String, queue: QueueView, signedIn: SignedInSession) {
+    WithQueue(agent, queue, editable = false, signedIn.queues, signedIn.composer, signedIn.images) { sheet ->
+        QueuedStack(queue.visible, Modifier.padding(horizontal = 32.dp).padding(top = 8.dp), onOpen = sheet::show)
     }
 }
 

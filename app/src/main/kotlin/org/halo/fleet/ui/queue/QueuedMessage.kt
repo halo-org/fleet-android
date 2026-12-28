@@ -3,8 +3,9 @@ package org.halo.fleet.ui.queue
 import androidx.compose.runtime.Immutable
 import org.halo.fleet.api.AttachmentLimits
 import org.halo.fleet.sync.ContentBlock
+import org.halo.fleet.sync.MessageOrigin
 import org.halo.fleet.sync.MessageRecord
-import org.halo.fleet.sync.call
+import org.halo.fleet.sync.fromTask
 
 /**
  * A message queued for the next turn. By the composer it is one line: up
@@ -16,8 +17,7 @@ import org.halo.fleet.sync.call
 data class QueuedMessage(
     val id: String,
     val content: List<ContentBlock>,
-    /** The tool call that sent it, or null for the person's own. */
-    val call: String? = null,
+    val origin: MessageOrigin? = null,
     /** Removing it has started, and Fleet has not answered yet. */
     val removing: Boolean = false,
 ) {
@@ -26,7 +26,7 @@ data class QueuedMessage(
     val others: Int = content.count { it !is ContentBlock.Text } - images
 
     /** Sent by one of the agent's own tool calls, a background task. */
-    val fromTask: Boolean get() = call != null
+    val fromTask: Boolean get() = origin.fromTask
 
     /** This message with its content as an edit leaves it. */
     fun edited(content: List<ContentBlock>): QueuedMessage = copy(content = content)
@@ -40,9 +40,24 @@ data class QueuedMessage(
 fun queuedMessages(pending: List<MessageRecord>, previous: List<QueuedMessage> = emptyList()): List<QueuedMessage> {
     val known = previous.associateBy { it.id }
     return pending.filter { it.mode == QUEUE }.map { record ->
-        val call = record.origin.call
-        known[record.id]?.takeIf { it.content === record.content && it.call == call && !it.removing }
-            ?: QueuedMessage(record.id, record.content, call)
+        known[record.id]?.takeIf { it.content === record.content && it.origin == record.origin && !it.removing }
+            ?: QueuedMessage(record.id, record.content, record.origin)
+    }
+}
+
+/** Trace shows the full queue. Chat shows only the user's messages. */
+@Immutable
+class QueueView(val all: List<QueuedMessage>, val trace: Boolean) {
+    val visible = if (trace) all else all.filterNot { it.fromTask }
+
+    /** Moving down stops just after the last row passed, before any hidden messages that follow it. */
+    fun moveTarget(id: String, before: String?): String? {
+        if (visible.size == all.size) return before
+        val from = visible.indexOfFirst { it.id == id }
+        val end = if (before == null) visible.size else visible.indexOfFirst { it.id == before }
+        if (from < 0 || end <= from + 1) return before
+        val passed = visible[end - 1]
+        return all.getOrNull(all.indexOf(passed) + 1)?.id
     }
 }
 

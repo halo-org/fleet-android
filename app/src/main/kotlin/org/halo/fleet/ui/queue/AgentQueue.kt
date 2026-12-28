@@ -47,14 +47,13 @@ private fun rememberQueueSheet(): QueueSheetState = rememberSaveable(saver = Que
 
 /**
  * Opens [agent]'s queue over [composer]. Edit closes the sheet and takes
- * the place of the draft until the edit ends. [queued] is the queue as
- * the stack shows it, with the reader's changes, and [editable] is false for
- * a subagent, whose queue can't be changed.
+ * the place of the draft until the edit ends. [queue] includes the reader's
+ * changes, and [editable] is false for a subagent, whose queue can't be changed.
  */
 @Composable
 fun WithQueue(
     agent: String,
-    queued: List<QueuedMessage>,
+    queue: QueueView,
     editable: Boolean,
     queues: MessageQueues,
     composer: Composer,
@@ -66,21 +65,25 @@ fun WithQueue(
     val sheet = rememberQueueSheet()
     val messages = composer.messages
     val editor = viewModel(key = "queue-editor:$agent") { QueueEditor(queues, composer.attachments) }
-    LaunchedEffect(queued, editable) { editor.follow(queued, editable) }
-    val empty = queued.isEmpty()
+    LaunchedEffect(queue.all, editable) { editor.follow(queue.all, editable) }
+    val empty = queue.visible.isEmpty()
     LaunchedEffect(empty) { if (empty) sheet.close() }
     val edit = editor.edit?.takeIf { editable && it.agent == agent }
-    if (edit == null) {
+    val hidden = edit?.fromTask == true && !queue.trace
+    LaunchedEffect(edit?.message) {
+        if (hidden) edit?.message?.let { messages.show("$it Review the edit in Trace.", agent = agent) }
+    }
+    if (edit == null || hidden) {
         content(sheet)
     } else {
-        val message = queued.find { it.id == edit.id }
+        val message = queue.visible.find { it.id == edit.id }
         QueueEditBar(edit, message, messages, images, onSave = { editor.save(message) }, onCancel = editor::cancel, modifier, onTop)
     }
     if (sheet.open && !empty) {
         val window = LocalWindowInfo.current.containerSize.width
         val wide = with(LocalDensity.current) { window.toDp() } >= WIDE_QUEUE
         QueueSheet(
-            queued = queued,
+            queued = queue.visible,
             editable = editable,
             expanded = sheet.expanded,
             wide = wide,
@@ -88,21 +91,22 @@ fun WithQueue(
             onExpand = { sheet.expanded = it },
             onEdit = {
                 sheet.close()
-                editor.start(agent, it)
+                if (edit == null) editor.start(agent, it)
+                else messages.show("Finish editing the queued message in Trace first.", agent = agent)
             },
             onRemove = { queues.remove(agent, it) },
-            onMove = { id, before -> queues.move(agent, id, before) },
+            onMove = { id, before -> queues.move(agent, id, queue.moveTarget(id, before)) },
             onDismiss = sheet::close,
         )
     }
 }
 
-/** Moves message [id] of [queued] one place up (-1) or down (1), as Alt with an arrow key does. */
-fun MessageQueues.step(agent: String, queued: List<QueuedMessage>, id: String, by: Int) {
-    val ids = queued.map { it.id }
+/** Moves message [id] one visible place up (-1) or down (1), as Alt with an arrow key does. */
+fun MessageQueues.step(agent: String, queue: QueueView, id: String, by: Int) {
+    val ids = queue.visible.map { it.id }
     val index = ids.indexOf(id)
     val to = index + by
-    if (index >= 0 && to in ids.indices) move(agent, id, moveBefore(ids, id, to))
+    if (index >= 0 && to in ids.indices) move(agent, id, queue.moveTarget(id, moveBefore(ids, id, to)))
 }
 
 /** How wide a window must be for the queue to open as a dialog rather than a sheet. */

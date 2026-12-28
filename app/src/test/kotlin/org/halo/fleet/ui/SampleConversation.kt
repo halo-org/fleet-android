@@ -16,6 +16,7 @@ import org.halo.fleet.ui.conversation.Indicator
 import org.halo.fleet.ui.conversation.LoadState
 import org.halo.fleet.ui.conversation.MarkerKind
 import org.halo.fleet.ui.conversation.ReadingPosition
+import org.halo.fleet.ui.conversation.chatItems
 import org.halo.fleet.ui.conversation.parseMarkdown
 import java.io.ByteArrayOutputStream
 
@@ -129,15 +130,13 @@ Close the tracking issue and post a short summary in the release channel, with a
         restore = ReadingPosition(end = false, key = "event:1"),
     )
 
-    /** A background task's message among the user's, and the agent's answer to it. */
+    /** The agent answers a message that only Trace shows. */
     fun task() = ChatState(
         load = LoadState.Ready,
         history = listOf(
             user("1", "Watch the nightly build and tell me if it fails."),
             reply("2", "I'm watching it, and I'll tell you if it fails."),
-            ChatItem.TaskMessage("event:5", "The nightly build failed: :app:lintDebug found 2 unused strings.", emptyList()),
-            reply("6", "The nightly build failed on lint: two strings are unused. Shall I remove them?"),
-        ),
+        ) + chatItems(SampleTrace.taskMessage) + reply("18", "The nightly build failed on lint: two strings are unused. Shall I remove them?"),
     )
 
     /** Messages with one, two and three images, the latest in view. */

@@ -8,8 +8,10 @@ conversation as chat with Markdown and media and the tool calls, models and
 subagents in Trace, and sends, steers, queues and interrupts. Queued messages
 can be reordered, removed or edited until their turn. **Edit** opens the
 message in the composer, where you can change its text and attachments. Saving or
-cancelling brings your unsent draft back. Messages from an agent's background
-tasks show as theirs rather than yours. It also renames,
+cancelling brings your unsent draft back. Messages from the agent's own tool
+calls appear only in Trace. Its queue includes them while pending, and once
+the agent receives them their details lead to the sending call. The agent's
+replies still appear in chat. The app also renames,
 pins, snoozes, settles and deletes agents, edits roles and skills, manages
 providers, plugins and their sign-ins, charts the tokens Fleet has used,
 and notifies you when an agent finishes.

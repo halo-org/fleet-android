@@ -48,6 +48,7 @@ import org.halo.fleet.ui.queue.QueuedMessage
 import org.halo.fleet.ui.queue.QueueEdit
 import org.halo.fleet.ui.queue.QueueEditBar
 import org.halo.fleet.ui.queue.QueueSheet
+import org.halo.fleet.ui.queue.QueueView
 import org.halo.fleet.ui.queue.queued
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import org.halo.fleet.ui.newagent.NewAgentContent
@@ -218,7 +219,7 @@ class ComposerScreenshotTest(private val appearance: Appearance) {
      */
     @Test
     fun queueSheet() = capture("queue_sheet") {
-        AgentWithComposer(quiet(), draft(""), ComposerAction.Interrupt(pending = false, enabled = true), queued = sheetQueue)
+        AgentWithComposer(quiet(), draft(""), ComposerAction.Interrupt(pending = false, enabled = true), queued = sheetQueue, trace = SampleTrace.end())
         QueueSheet(sheetQueue, editable = true, expanded = "2", wide = wide, messages = remember { ShortMessages() }, {}, {}, {}, { _, _ -> }, {})
     }
 
@@ -371,7 +372,7 @@ class ComposerScreenshotTest(private val appearance: Appearance) {
                                     enabled = true,
                                     sending = false,
                                     role = "Assistant",
-                                    queued = queued,
+                                    queued = QueueView(queued, trace != null).visible,
                                     messages = messages,
                                     images = SampleConversation.images,
                                     onSend = { _, _ -> },
