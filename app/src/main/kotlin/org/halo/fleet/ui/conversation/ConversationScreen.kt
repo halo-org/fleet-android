@@ -63,6 +63,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -179,7 +180,23 @@ fun ConversationBody(
                     val dimming = traceBack?.let { Modifier.viewBack(it) } ?: Modifier
                     Box(dimming) { shownTrace?.invoke() }
                 } else {
-                    ChatList(chat, images, onLoadOlder, onLeave)
+                    val navigation = LocalMessageNavigation.current
+                    val window = navigation?.window
+                    // The composer belongs to the live chat, even over a page of historical events.
+                    LaunchedEffect(navigation) {
+                        snapshotFlow { chat.latestRequests }.drop(1).collect {
+                            if (navigation?.window != null) chat.restore = ReadingPosition(end = true)
+                            navigation?.reset()
+                        }
+                    }
+                    if (window != null) {
+                        key(window) {
+                            val page = remember { window.chat() }
+                            ChatList(page, images, {}, {}, navigation = navigation)
+                        }
+                    } else {
+                        ChatList(chat, images, onLoadOlder, onLeave, navigation = navigation)
+                    }
                 }
             }
         }
@@ -204,6 +221,7 @@ internal fun ChatList(
     onLoadOlder: () -> Unit,
     onLeave: (ReadingPosition) -> Unit,
     modifier: Modifier = Modifier,
+    navigation: MessageNavigation? = null,
     // It captures nothing: a composable lambda that did would recompose every item whenever the chat does.
     itemContent: @Composable LazyItemScope.(
         item: ChatItem,
@@ -266,6 +284,13 @@ internal fun ChatList(
             } else {
                 streamedKeys(chat.history, placedPreview[0], placedAfter[0]).entries.associate { (key, previewKey) -> previewKey to key }
             }
+            navigation?.origin?.let { saved ->
+                streamed[saved.key]?.let { key ->
+                    SideEffect {
+                        if (navigation.origin == saved) navigation.origin = saved.copy(key = key, cursor = eventCursor(key))
+                    }
+                }
+            }
             closing += list.closedFolds(history, streamed, motions.keys)
             list.keepPlace(history, streamed)
         }
@@ -278,7 +303,7 @@ internal fun ChatList(
     val restore = remember { chat.restore?.takeUnless { it.end } }
     val restoreIndex = remember {
         restore?.let { position ->
-            previewKeys.indexOf(position.key).takeIf { it >= 0 }?.let { history.size + it } ?: history.indexOfPosition(position, chat.folds)
+            history.indexOfPosition(position, chat.folds, previewKeys)
         }
     }
     val itemCount = history.size + previewKeys.size + pending.size +
@@ -324,7 +349,8 @@ internal fun ChatList(
         }
     }
 
-    val insets = rememberListInsets()
+    val reserve = if (navigation != null) RulerHeight else 0.dp
+    val insets = rememberListInsets(reserve)
     val background = MaterialTheme.colorScheme.background
     // Focus that moves the view, as keys do, is the reader moving.
     val bringIntoView = LocalBringIntoViewSpec.current
@@ -431,18 +457,21 @@ internal fun ChatList(
         }
         OlderHistoryStatus(chat.older, onLoadOlder, Modifier.align(Alignment.TopCenter))
         AnimatedVisibility(
-            visible = positioned && scroll.showLatest,
+            visible = positioned && scroll.showLatest && navigation?.panel == null && navigation?.window == null,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End))
-                .offset { IntOffset(0, -insets.covered) }
+                .offset { IntOffset(0, reserve.roundToPx() - insets.covered) }
                 .padding(16.dp),
             enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) + scaleIn(MaterialTheme.motionScheme.fastSpatialSpec()),
             exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) + scaleOut(MaterialTheme.motionScheme.fastSpatialSpec()),
         ) {
-            SmallFloatingActionButton(onClick = { scope.launch { scroll.toLatest(smooth = true) } }) {
+            SmallFloatingActionButton(onClick = { navigation?.reset(); scope.launch { scroll.toLatest(smooth = true) } }) {
                 Icon(painterResource(R.drawable.ic_arrow_downward), contentDescription = stringResource(R.string.scroll_to_latest))
             }
+        }
+        if (navigation != null) {
+            MessageDock(navigation, chat, scroll, history, onLoadOlder)
         }
     }
     PlaybackHost(images, chat)
@@ -454,8 +483,9 @@ internal fun ChatList(
  * Where the reader was, or the first item from that point on when it is
  * gone or was in Trace. A fold that is not in [open] stands for its events.
  */
-private fun List<ChatItem>.indexOfPosition(position: ReadingPosition, open: Set<String>): Int? {
+internal fun List<ChatItem>.indexOfPosition(position: ReadingPosition, open: Set<String>, previewKeys: List<String>): Int? {
     val key = position.key
+    previewKeys.indexOf(key).takeIf { it >= 0 }?.let { return size + it }
     if (key != null) indexOfFirst { it.key == key }.takeIf { it >= 0 }?.let { return it }
     val cursor = position.cursor ?: cursorOf(key) ?: return null
     return indexOfFirst { item ->
@@ -466,8 +496,9 @@ private fun List<ChatItem>.indexOfPosition(position: ReadingPosition, open: Set<
 
 /** The cursor of the event an item's key names, or of a fold's first event. */
 private fun List<ChatItem>.cursorOf(key: String?): String? {
+    if (key == null || !key.startsWith("fold:")) return key?.let(::eventCursor)
     val event = (find { it.key == key } as? ChatItem.Fold)?.items?.first()?.key ?: key
-    return event?.let(::eventCursor)
+    return eventCursor(event)
 }
 
 

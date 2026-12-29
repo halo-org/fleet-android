@@ -148,3 +148,13 @@ secrets it skips signing and uploads nothing.
 - **The token is encrypted at rest** with an AES-GCM key in Android
   Keystore. App data is excluded from backup and device transfer, since the
   key does not leave the device.
+
+## Finding your messages
+
+Tap the magnifier above the composer or press Ctrl+K. Drag along the ruler
+and slide upwards for finer control. Green ticks mark matches; scrubbing can
+also select the messages between them. Only **Go to** or Enter jumps.
+
+With a partial conversation and no [message index](MESSAGE_INDEX.md),
+search and positions cover loaded messages only. Load earlier history to
+expand the range. A complete conversation is searched locally.

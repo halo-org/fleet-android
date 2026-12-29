@@ -77,6 +77,9 @@ class ChatState(
     older: OlderHistory = OlderHistory.None,
     restore: ReadingPosition? = null,
 ) {
+    /** Supplied by an open agent, not by a separate page of its history. */
+    internal var navigation: MessageNavigation? = null
+
     var load: LoadState by mutableStateOf(load)
         internal set
     var metadata: AgentDetails? by mutableStateOf(metadata)
