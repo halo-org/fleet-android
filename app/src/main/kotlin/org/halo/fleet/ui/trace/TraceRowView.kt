@@ -238,6 +238,7 @@ internal fun rowSummary(row: TraceRow): String {
         RowNote.EmptyMessage -> stringResource(R.string.trace_empty_message)
         RowNote.EarlierCallNotLoaded -> stringResource(R.string.trace_earlier_call, row.call?.id.orEmpty())
         RowNote.TurnCompleted -> stringResource(R.string.trace_turn_completed)
+        RowNote.ToolRequested -> stringResource(R.string.trace_tool_requested)
         RowNote.Interrupted -> stringResource(R.string.interrupted)
         RowNote.Refused -> stringResource(R.string.request_refused)
         RowNote.ContextCompacted -> stringResource(R.string.context_compacted)

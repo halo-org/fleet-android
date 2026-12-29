@@ -257,6 +257,7 @@
     <string name="trace_empty_message">Empty message</string>
     <string name="trace_earlier_call">Call %1$s · earlier call not loaded</string>
     <string name="trace_turn_completed">Turn completed</string>
+    <string name="trace_tool_requested">Ended at tool’s request</string>
     <plurals name="trace_compaction_detail">
         <item quantity="one">Through event %1$s · %2$d retained input</item>
         <item quantity="other">Through event %1$s · %2$d retained inputs</item>

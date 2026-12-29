@@ -11,7 +11,9 @@ message in the composer, where you can change its text and attachments. Saving o
 cancelling brings your unsent draft back. Messages from the agent's own tool
 calls appear only in Trace. Its queue includes them while pending, and once
 the agent receives them their details lead to the sending call. The agent's
-replies still appear in chat. The app also renames,
+replies appear in chat unless a tool ends the turn silently. Then the agent's
+messages and tool attachments for that turn appear only in Trace, marked
+**Ended at tool’s request**. Your messages stay in chat. The app also renames,
 pins, snoozes, settles and deletes agents, edits roles and skills, manages
 providers, plugins and their sign-ins, charts the tokens Fleet has used,
 and notifies you when an agent finishes.

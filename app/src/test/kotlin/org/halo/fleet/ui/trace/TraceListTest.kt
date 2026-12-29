@@ -322,6 +322,21 @@ class TraceListTest {
     }
 
     @Test
+    fun `a silent turn keeps the response and tool result and names the reason in Trace`() {
+        val trace = TraceState()
+        val response = response("1", text("Checking."), call("a"))
+        val result = result("2", "a")
+        val end = end("3", "tool_requested")
+        trace.rows = traceRows(listOf(response, result, end))
+        show(trace)
+
+        assertEquals("Checking.", trace.rows.first().text)
+        assertEquals(listOf(response, result), trace.rows[1].rawEvents())
+        assertEquals(listOf(end), trace.rows.last().rawEvents())
+        compose.onNodeWithContentDescription("Turn ended · Ended at tool’s request").assertIsDisplayed()
+    }
+
+    @Test
     fun `a refusal replaces the preview and opens to the provider message and model`() {
         val refusal = event("2", buildJsonObject {
             put("type", "turn_end")

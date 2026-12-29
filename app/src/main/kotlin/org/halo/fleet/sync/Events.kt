@@ -148,6 +148,7 @@ sealed interface EventPayload {
 
         companion object {
             const val COMPLETED = "completed"
+            const val TOOL_REQUESTED = "tool_requested"
             const val INTERRUPTED = "interrupted"
             const val REFUSED = "refused"
         }

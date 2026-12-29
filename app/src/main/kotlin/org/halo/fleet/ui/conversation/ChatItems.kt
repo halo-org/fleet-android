@@ -248,12 +248,18 @@ private fun <T> textRuns(blocks: List<T>, text: (T) -> String?): List<List<Strin
  */
 fun foldTurns(entries: List<Pair<Event, List<ChatItem>>>, from: String = "0"): List<ChatItem> {
     val items = ArrayList<ChatItem>(entries.size)
-    var start = entries.indexOfFirst { compareDecimal(it.first.cursor, from) >= 0 }.takeIf { it >= 0 } ?: entries.size
-    entries.subList(0, start).flatMapTo(items) { it.second }
+    val first = entries.indexOfFirst { compareDecimal(it.first.cursor, from) >= 0 }.takeIf { it >= 0 } ?: entries.size
+    entries.subList(0, first).flatMapTo(items) { it.second }
+    var start = first
     val last = entries.indexOfLast { (event, _) -> event.payload.begins }
     entries.forEachIndexed { index, (event, _) ->
         if (index >= start && event.payload is EventPayload.TurnEnd) {
-            foldTurn(entries.subList(start, index + 1), items, superseded = last > index)
+            val turn = entries.subList(start, index + 1)
+            if (event.payload.reason == EventPayload.TurnEnd.TOOL_REQUESTED) {
+                silentTurn(turn, items, hasPreviousEnd = start > first)
+            } else {
+                foldTurn(turn, items, superseded = last > index)
+            }
             start = index + 1
         }
     }
@@ -264,6 +270,19 @@ fun foldTurns(entries: List<Pair<Event, List<ChatItem>>>, from: String = "0"): L
 /** Whether this begins a turn, unlike the result of a call that outlived the turn before. */
 private val EventPayload?.begins: Boolean
     get() = this is EventPayload.Input || this is EventPayload.ModelResponse || this is EventPayload.Compaction
+
+/** With the whole turn loaded, a result without a call here belongs to an earlier turn. */
+private fun silentTurn(turn: List<Pair<Event, List<ChatItem>>>, items: MutableList<ChatItem>, hasPreviousEnd: Boolean) {
+    val calls = HashSet<String>()
+    for ((event, eventItems) in turn) {
+        when (val payload = event.payload) {
+            is EventPayload.Input, is EventPayload.Compaction -> items += eventItems
+            is EventPayload.ModelResponse -> for (block in payload.output) if (block is OutputBlock.ToolCall) calls += block.id
+            is EventPayload.ToolResult -> if (hasPreviousEnd && payload.callId !in calls) items += eventItems
+            else -> Unit
+        }
+    }
+}
 
 private fun foldTurn(turn: List<Pair<Event, List<ChatItem>>>, items: MutableList<ChatItem>, superseded: Boolean) {
     val response = turn.indexOfLast { it.first.payload is EventPayload.ModelResponse }

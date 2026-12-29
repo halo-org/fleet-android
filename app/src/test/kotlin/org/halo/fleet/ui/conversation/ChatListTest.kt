@@ -105,6 +105,35 @@ class ChatListTest {
         compose.runOnIdle { assertTrue(media.playback == null) }
     }
 
+    @androidx.annotation.OptIn(UnstableApi::class)
+    @Test
+    fun `tool audio survives folding but stops when its message leaves chat`() {
+        val file = ContentBlock.Attachment("8", "audio/mp4", "Voice.m4a")
+        val media = BlobImages(fetch = { error("Not an image") }, mediaSource = { SilenceMediaSource.Factory().setDurationUs(60_000_000).createMediaSource() })
+        val note = ChatItem.ToolImages("event:2", emptyList(), listOf(file))
+        val chat = ChatState(load = LoadState.Ready, history = listOf(note))
+        compose.setContent { ChatList(chat, media, {}, {}) }
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Play Voice.m4a").performClick()
+        compose.mainClock.advanceTimeBy(500)
+        val playback = compose.runOnIdle { checkNotNull(media.playback) }
+        chat.history = listOf(ChatItem.Fold("fold:3", listOf(note)))
+        compose.mainClock.autoAdvance = true
+        compose.onNodeWithText("Voice.m4a").assertDoesNotExist()
+        compose.runOnIdle { assertTrue(media.playback === playback) }
+
+        chat.history = emptyList()
+        compose.runOnIdle { assertTrue(media.playback == null) }
+    }
+
+    @Test
+    fun `a page without visible items loads earlier history before positioning`() {
+        val chat = ChatState(load = LoadState.Ready, older = OlderHistory.Available)
+        var loads = 0
+        compose.setContent { ChatList(chat, images, onLoadOlder = { loads++ }, onLeave = {}) }
+        compose.runOnIdle { assertEquals(1, loads) }
+    }
+
     /** A list scrolled as far down as it goes. */
     private fun hasScrollToEnd() = SemanticsMatcher("is at its end") { node ->
         val range = node.config[SemanticsProperties.VerticalScrollAxisRange]

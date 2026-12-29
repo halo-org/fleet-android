@@ -162,6 +162,56 @@ class ChatRendererTest {
         assertEquals(listOf("fold:4" to listOf("event:2"), "event:4"), keys(history))
     }
 
+    private fun media(cursor: String, callId: String) = payload(cursor) {
+        put("type", "tool_result")
+        put("call_id", callId)
+        putJsonObject("output") { putJsonArray("content") { add(image(cursor)) } }
+    }
+
+    @Test
+    fun `a tool requested end removes narration and media but keeps user messages and compaction`() {
+        val events = listOf(
+            input("1", text("Watch this")),
+            reply("2", text("Checking.")),
+            input("3", image("42")),
+            event("4", "compaction"),
+            reply("5", text("Nothing changed."), call),
+            task("6", "c1", text("Done")),
+            media("7", "c1"),
+        )
+        val renderer = ChatRenderer()
+        val live = renderer.render(state(events), null)
+        assertEquals(listOf("event:1", "event:2", "event:3", "event:4", "event:5", "event:7"), keys(live.history))
+
+        val ended = renderer.render(state(events + turnEnd("8", "tool_requested")), null, streaming("5", "Partial"))
+        assertTrue(ended.preview.isEmpty())
+        assertEquals(listOf("event:1", "event:3", "event:4"), keys(ended.history))
+    }
+
+    @Test
+    fun `paging back through a silent turn keeps it out of chat and leaves adjacent turns alone`() {
+        val older = listOf(reply("1", text("Earlier.")), turnEnd("2"), task("3", "watch", text("Update")), reply("4", text("Checking."), call))
+        val page = listOf(media("5", "c1"), turnEnd("6", "tool_requested"))
+        val renderer = ChatRenderer()
+        assertTrue(renderer.render(state(page), null).status.empty)
+
+        val next = listOf(input("7", text("What changed?")), reply("8", text("Looking.")), reply("9", text("Nothing.")), turnEnd("10"))
+        val chat = renderer.render(state(older + page + next), null)
+        assertEquals(listOf("event:1", "event:7", "fold:9" to listOf("event:8"), "event:9"), keys(chat.history))
+    }
+
+    @Test
+    fun `a silent turn leaves media returned by an earlier call in chat`() {
+        val page = listOf(
+            media("5", "export"), input("6", text("Check")), reply("7", text("Checking."), call),
+            media("8", "c1"), turnEnd("9", "tool_requested"),
+        )
+        val renderer = ChatRenderer()
+        assertEquals(listOf("event:6"), keys(renderer.render(state(page), null).history))
+        val history = renderer.render(state(listOf(turnEnd("4")) + page), null).history
+        assertEquals(listOf("event:5", "event:6"), keys(history))
+    }
+
     @Test
     fun `chat stays empty until a visible message arrives`() {
         val steer = MessageRecord(

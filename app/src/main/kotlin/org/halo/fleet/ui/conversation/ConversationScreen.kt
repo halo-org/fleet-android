@@ -283,6 +283,7 @@ internal fun ChatList(
     }
     val itemCount = history.size + previewKeys.size + pending.size +
         (if (status.indicator != null) 1 else 0) + (if (status.background) 1 else 0) + (if (status.empty) 1 else 0)
+    val empty by rememberUpdatedState(itemCount == 0)
     val requested = remember { BooleanArray(1) }
     SideEffect {
         if (!requested[0] && itemCount > 0) {
@@ -303,7 +304,7 @@ internal fun ChatList(
     }
     LaunchedEffect(scroll) {
         // Earlier history loads as its top comes into view.
-        snapshotFlow { positioned && chat.older == OlderHistory.Available && list.firstVisibleItemIndex < OLDER_AHEAD }
+        snapshotFlow { (positioned || empty) && chat.older == OlderHistory.Available && list.firstVisibleItemIndex < OLDER_AHEAD }
             .collect { if (it) currentLoadOlder() }
     }
     LaunchedEffect(scroll) {

@@ -49,7 +49,7 @@ enum class TraceStatus {
 /** Fixed wording for a row whose content gives no summary. */
 enum class RowNote {
     Writing, EmptyResponse, NoVisibleOutput, Thinking, ReasoningHidden, NoReasoningText,
-    EmptyMessage, EarlierCallNotLoaded, TurnCompleted, Interrupted, Refused, ContextCompacted,
+    EmptyMessage, EarlierCallNotLoaded, TurnCompleted, ToolRequested, Interrupted, Refused, ContextCompacted,
 }
 
 /** A tool call's arguments: as sent, as they stream in, or outside the loaded history. */
@@ -348,6 +348,7 @@ class TraceProjection(
                     key,
                     TraceKind.TurnEnd,
                     note = when (payload.reason) {
+                        EventPayload.TurnEnd.TOOL_REQUESTED -> RowNote.ToolRequested
                         EventPayload.TurnEnd.INTERRUPTED -> RowNote.Interrupted
                         EventPayload.TurnEnd.REFUSED -> RowNote.Refused
                         else -> RowNote.TurnCompleted
