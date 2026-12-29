@@ -15,7 +15,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule as createQueuedComposeRule
 import androidx.navigation3.runtime.NavBackStack
 import androidx.test.core.app.ActivityScenario
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
@@ -41,6 +43,10 @@ import org.halo.fleet.ui.agents.Section
 import org.halo.fleet.ui.conversation.GalleryItem
 import org.halo.fleet.ui.conversation.ChatItem
 import org.halo.fleet.ui.conversation.ChatState
+import org.halo.fleet.ui.conversation.LoadedMessages
+import org.halo.fleet.ui.conversation.MessageIndex
+import org.halo.fleet.ui.conversation.MessageNavigation
+import org.halo.fleet.ui.conversation.MessageSelection
 import org.halo.fleet.ui.conversation.LoadState
 import org.halo.fleet.ui.conversation.parseMarkdown
 import org.halo.fleet.ui.conversation.ConversationBody
@@ -75,18 +81,10 @@ import kotlin.time.Duration
 @OptIn(ExperimentalRoborazziApi::class)
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class ComposerScreenshotTest(private val appearance: Appearance) {
+internal class ComposerScreenshotTest(appearance: Appearance) : ComposerScreens(appearance) {
 
     @get:Rule
-    val compose = createEmptyComposeRule()
-
-    @Before
-    fun configure() {
-        RuntimeEnvironment.setQualifiers(appearance.qualifiers)
-        if (appearance.night) RuntimeEnvironment.setQualifiers("+night")
-        RuntimeEnvironment.setFontScale(appearance.fontScale)
-        Settings.Global.putFloat(RuntimeEnvironment.getApplication().contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
-    }
+    override val compose = createEmptyComposeRule()
 
     private val steerOrQueue = ComposerAction.Send(enabled = true, chooseDelivery = true)
 
@@ -321,8 +319,6 @@ class ComposerScreenshotTest(private val appearance: Appearance) {
 
     private val wide: Boolean get() = appearance.qualifiers == RobolectricDeviceQualifiers.MediumTablet
 
-    private fun draft(text: String) = Draft("7", TextFieldState(text), mutableStateListOf())
-
     private fun attachment(name: String, status: AttachmentStatus) = Attachment(
         name,
         size = 2048,
@@ -331,8 +327,69 @@ class ComposerScreenshotTest(private val appearance: Appearance) {
         status = status,
     )
 
+    companion object {
+        @JvmStatic
+        @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
+        fun appearances() = Appearance.entries.map { arrayOf(it) }
+    }
+}
+
+/** Queue effects so scrolling the chat doesn't interrupt the ruler's first layout. */
+@OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
+@RunWith(ParameterizedRobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+internal class MessageSearchScreenshotTest(appearance: Appearance) : ComposerScreens(appearance) {
+    @get:Rule
+    override val compose = createQueuedComposeRule()
+
+    @Test
+    fun messageSearch() {
+        val chat = SampleConversation.reading()
+        chat.history = chat.history + (3..120).map { number ->
+            val text = when (number) {
+                5, 29, 88 -> "Check the invoice totals."
+                30 -> "How would you preserve new invoices and payments? Please give me a rollback checklist."
+                else -> "Which team owns step $number?"
+            }
+            ChatItem.UserMessage("event:${number + 2}", text, emptyList())
+        }
+        val selection = MessageSelection(LoadedMessages(chat.history), "32", false, null)
+        kotlinx.coroutines.runBlocking {
+            selection.edit("invoice")
+            selection.search()
+            selection.loadPreview()
+        }
+        chat.navigation = MessageNavigation(MessageIndex("7", { error("Local only") })) {}.apply { panel = selection }
+        captureScreen("message_search", beforeCapture = {
+            compose.onNodeWithText("invoice").assertExists()
+        }) {
+            AgentWithComposer(chat, draft("Let’s start with the API."), ComposerAction.Send(enabled = true, chooseDelivery = false))
+        }
+    }
+
+    companion object {
+        @JvmStatic
+        @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
+        fun appearances() = Appearance.entries.map { arrayOf(it) }
+    }
+}
+
+@OptIn(ExperimentalRoborazziApi::class)
+internal abstract class ComposerScreens(protected val appearance: Appearance) {
+    abstract val compose: ComposeTestRule
+
+    @Before
+    fun configure() {
+        RuntimeEnvironment.setQualifiers(appearance.qualifiers)
+        if (appearance.night) RuntimeEnvironment.setQualifiers("+night")
+        RuntimeEnvironment.setFontScale(appearance.fontScale)
+        Settings.Global.putFloat(RuntimeEnvironment.getApplication().contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
+    }
+
+    protected fun draft(text: String) = Draft("7", TextFieldState(text), mutableStateListOf())
+
     @Composable
-    private fun AgentWithComposer(
+    protected fun AgentWithComposer(
         chat: ChatState,
         draft: Draft,
         action: ComposerAction,
@@ -413,7 +470,7 @@ class ComposerScreenshotTest(private val appearance: Appearance) {
         )
     }
 
-    private fun capture(screen: String, only: Appearance? = null, content: @Composable () -> Unit) {
+    protected fun capture(screen: String, only: Appearance? = null, content: @Composable () -> Unit) {
         assumeTrue(only == null || appearance == only)
         captureScreen(screen, content = content)
     }
@@ -423,7 +480,7 @@ class ComposerScreenshotTest(private val appearance: Appearance) {
      * test's own clock. Animations then stand at the same frame on every run,
      * whatever ran before in the same process.
      */
-    private fun captureScreen(screen: String, beforeCapture: () -> Unit = {}, content: @Composable () -> Unit) {
+    protected fun captureScreen(screen: String, beforeCapture: () -> Unit = {}, content: @Composable () -> Unit) {
         val application = RuntimeEnvironment.getApplication()
         shadowOf(application.packageManager).addActivityIfNotPresent(ComponentName(application, ComponentActivity::class.java))
         compose.mainClock.autoAdvance = false
@@ -448,12 +505,6 @@ class ComposerScreenshotTest(private val appearance: Appearance) {
 
     private val Appearance.fileSuffix: String
         get() = name.replace(Regex("(?<=.)([A-Z])"), "_$1").lowercase()
-
-    companion object {
-        @JvmStatic
-        @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
-        fun appearances() = Appearance.entries.map { arrayOf(it) }
-    }
 }
 
 private const val SETTLE_MILLIS = 2_000L

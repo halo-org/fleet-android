@@ -279,7 +279,9 @@ class ChatScroll(
     /** Where the reader is, for opening the conversation there again. */
     fun readingPosition(): ReadingPosition {
         if (following) return ReadingPosition(end = true)
-        val first = list.layoutInfo.visibleItemsInfo.firstOrNull() ?: return ReadingPosition(end = true)
+        // A preceding item can still occupy the top padding. Use the key that owns the offset.
+        val first = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == list.firstVisibleItemIndex }
+            ?: return ReadingPosition(end = true)
         return ReadingPosition(end = false, key = first.key as? String, offset = list.firstVisibleItemScrollOffset)
     }
 

@@ -87,6 +87,7 @@ class CachedConversation internal constructor(val agent: String) {
     internal suspend fun followUpdates(
         follow: (path: String, after: String?) -> Flow<SubscriptionUpdate>,
         decoding: CoroutineDispatcher,
+        onHistoryRemoved: () -> Unit = {},
         onStatus: (SubscriptionStatus) -> Unit,
     ) {
         val log = conversation
@@ -109,6 +110,7 @@ class CachedConversation internal constructor(val agent: String) {
                     is SubscriptionUpdate.Reset -> throw StreamReset(update.status)
                     is Revised -> {
                         log.update(update.update, update.revision)
+                        if (update.update.events.any { it.isDeleted }) onHistoryRemoved()
                         val current = revision
                         if (log === conversation && (current == null || compareDecimal(update.revision, current) > 0)) {
                             revision = update.revision

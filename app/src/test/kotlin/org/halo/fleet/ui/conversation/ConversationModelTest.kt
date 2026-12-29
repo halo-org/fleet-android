@@ -119,6 +119,22 @@ class ConversationModelTest {
     private val ConversationModel.keys get() = chat.history.map { it.key }
 
     @Test
+    fun `Trace uses the saved live position while reading a distant page`() = runTest {
+        val model = model()
+        val saved = ReadingPosition(false, key = "event:150", offset = 13)
+        model.chat.restore = saved
+        model.navigation.window = ReadingWindow(emptyList(), "12", "70")
+        model.showTrace(true)
+        assertEquals("150", model.trace.restore?.cursor)
+        model.trace.position = { ReadingPosition(false, cursor = "150") }
+        model.showTrace(false)
+        assertEquals(saved.copy(cursor = "150"), model.chat.restore)
+        model.navigation.origin = saved
+        model.stop()
+        assertEquals(saved, model.navigation.origin)
+    }
+
+    @Test
     fun `reads five resources at once and follows after the smallest revision`() = runTest {
         fleet.agent(listOf(reply("2", "Hi"), input("1")), revisions = listOf("12", "11", "9", "13", "10"))
         val model = model()

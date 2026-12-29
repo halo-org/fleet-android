@@ -1,0 +1,28 @@
+<resources>
+    <string name="message_ruler">Browse your messages</string>
+    <string name="message_search">Search your messages</string>
+    <string name="message_clear">Clear search</string>
+    <string name="message_number">%1$,d</string>
+    <string name="message_go">Go to %1$s</string>
+    <string name="message_jump">Jump</string>
+    <string name="message_earlier">Previous message</string>
+    <string name="message_later">Next message</string>
+    <string name="match_earlier">Previous match</string>
+    <string name="match_later">Next match</string>
+    <string name="message_match_number">%1$d of %2$d</string>
+    <string name="message_matches_short">%1$d/%2$d</string>
+    <string name="message_no_match">No matches</string>
+    <string name="message_no_inputs">No messages here</string>
+    <string name="message_attachment">Attachment</string>
+    <string name="message_loaded_only">Loaded messages only</string>
+    <string name="message_load_earlier">Load earlier</string>
+    <string name="message_window_before">Earlier history</string>
+    <string name="message_window_after">Later history</string>
+    <string name="message_window_empty">No visible messages on this page</string>
+    <string name="message_return">Back to reading</string>
+    <string name="message_failed">Couldn’t load messages</string>
+    <plurals name="message_match_count">
+        <item quantity="one">%1$d match</item>
+        <item quantity="other">%1$d matches</item>
+    </plurals>
+</resources>

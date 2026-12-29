@@ -1,0 +1,83 @@
+# Message index for chat navigation
+
+**Proposed Fleet API**, not a dependency of sign-in or opening an agent. When
+older events are available, Android probes the endpoint on opening the ruler.
+A 404 means this screen will use the already loaded messages instead. With
+all history loaded it needs no extra endpoint. Neither path walks the event
+log to populate the ruler.
+
+## Server work needed
+
+Expose `GET /agents/{id}/message-index` under the same authentication,
+agent visibility and `Read-Revision` rules as `GET /agents/{id}/events`.
+An event cursor orders history; it is **not** a user message number or a
+revision. Count one settled `input` event with client origin (including a
+legacy input without an origin) as one message. Include attachment-only
+inputs. Exclude tool-origin inputs, queued or pending messages, deleted
+events, agent replies, summaries and tools. Use the same order as chat,
+oldest first.
+
+Maintain the mapping from position to cursor and searchable text alongside
+history. Backfill existing agents, keep changes and deletions consistent
+with the event log, and remove the index on agent deletion. An offset seek
+should not deserialize all preceding events. Search only the user's text,
+not tool arguments, attachment bodies or model responses. No changes to the
+events or subscription protocols are needed.
+
+### Page
+
+```http
+GET /agents/17/message-index?limit=61&around=90000
+GET /agents/17/message-index?offset=6616&limit=61&highlight=invoice
+```
+
+```json
+{
+  "total": 24000,
+  "messages": [
+    {"position":6647,"cursor":"83291","preview":"… preserve new invoices and payments?"}
+  ]
+}
+```
+
+The example elides other rows. `total` counts all messages, not matches.
+Positions start at **1**; `offset` skips **zero or more** messages. Return
+consecutive rows in ascending order, up to `limit`. Without `offset` or
+`around`, return the last page. `around` is an inclusive decimal event
+cursor: centre on the last input at or before it, or the first input when
+there is none before it. An empty conversation returns zero and `[]`.
+
+Use bounded plain-text previews (at most 512 characters). For a matching
+row, `highlight` moves the excerpt to the matching passage, leaving a little
+context before the match. It does **not** filter or reorder the page. Empty
+text is fine for media-only inputs. Never return markup for a highlight.
+
+### Search
+
+```http
+GET /agents/17/message-index?search=invoice
+```
+
+```json
+{"positions":[1080,6647,6653,9790,12810,14770,20830]}
+```
+
+Return all matching **positions**, strictly increasing, once per input. Use
+a case-insensitive literal substring, not a regular expression. No matches
+means `[]`. The client form-encodes search and highlight strings (maximum
+256 UTF-16 units); these may contain private text. Keep query strings out of
+access logs and shared caches. Searches are debounced. The open ruler keeps
+its original scale, ignoring later appends until reopened. A reset or event
+removal invalidates the browsing session.
+
+### Go
+
+If the input is in the live list, Android scrolls to its stable key. For a
+distant input it reads a separate page of up to 100 events, starting at
+that input. For example, cursor `83291` needs
+`/agents/17/events?direction=forward&limit=100&from=83290`, since `from`
+is exclusive. Cursor zero has no lower bound. The first visible item must
+be the requested user input. Adjacent pages use the first or last event
+cursor, never the message number. This read-only view is not spliced into
+the live history. Back restores the reading position without paging across
+the gap or moving the subscription's resume revision.

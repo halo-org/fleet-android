@@ -42,6 +42,12 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -89,6 +95,7 @@ import org.halo.fleet.ui.connection.ConnectionPillState
 import org.halo.fleet.ui.conversation.BottomOverlay
 import org.halo.fleet.ui.conversation.ChatState
 import org.halo.fleet.ui.conversation.LocalBottomOverlay
+import org.halo.fleet.ui.conversation.LocalMessageNavigation
 import org.halo.fleet.ui.conversation.LocalEnclosingOverlay
 import org.halo.fleet.ui.conversation.ConversationBody
 import org.halo.fleet.ui.conversation.ConversationModel
@@ -370,6 +377,7 @@ fun WithComposer(
     noticeState.targetState = notice != null
     val below = showComposer || noticeState.currentState || noticeState.targetState
     val overlay = remember { BottomOverlay() }
+    val navigation = LocalMessageNavigation.current
     val motion = MaterialTheme.motionScheme
     // The composer measures before the content, so the chat places itself after it, and draws over it.
     Layout(
@@ -404,7 +412,11 @@ fun WithComposer(
         val main = measurables[0].measure(constraints)
         layout(main.width, main.height) {
             main.place(0, 0)
-            floating?.place(0, main.height - floating.height)
+            // In landscape or with the IME up, let search use the composer's space. Keep the
+            // composer measured (and its draft intact), but never draw it over the ruler.
+            if (floating != null && (navigation?.panel == null || main.height - floating.height >= 328.dp.roundToPx())) {
+                floating.place(0, main.height - floating.height)
+            }
         }
     }
 }
@@ -477,7 +489,16 @@ fun AgentScreenContent(
     val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     // Not while back previews this screen under another, which has the next back.
     ViewBackHandler(backToChat, enabled = inTrace && chrome.onTop) { onShowTrace(false) }
+    val navigation = chat.navigation?.takeIf { chrome.onTop && !trace.showing }
     DetailScreen(
+        modifier = Modifier.onPreviewKeyEvent { event ->
+            if (navigation != null && navigation.window == null && chat.load == LoadState.Ready &&
+                event.type == KeyEventType.KeyDown && event.isCtrlPressed && event.key == Key.K
+            ) {
+                navigation.shortcut++
+                true
+            } else false
+        },
         title = title,
         listShowing = chrome.listShowing,
         stalled = chrome.stalled,
@@ -516,7 +537,7 @@ fun AgentScreenContent(
         },
     ) {
         Box {
-            content()
+            CompositionLocalProvider(LocalMessageNavigation provides navigation, content = content)
             if (metadata != null) ViewAnnouncement(trace.showing)
         }
     }

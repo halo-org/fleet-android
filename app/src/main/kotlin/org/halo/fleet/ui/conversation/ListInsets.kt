@@ -54,14 +54,14 @@ val LocalEnclosingOverlay = staticCompositionLocalOf<BottomOverlay?> { null }
  * and the [BottomOverlay] over it. Apply [modifier] to the list's container.
  */
 @Stable
-internal class ListInsets(private val window: WindowInsets, private val overlay: BottomOverlay?, private val density: Density) {
+internal class ListInsets(private val window: WindowInsets, private val overlay: BottomOverlay?, private val density: Density, private val reserved: Int = 0) {
     private var consumed by mutableStateOf(WindowInsets(0, 0, 0, 0))
 
     val modifier = Modifier.onConsumedWindowInsetsChanged { consumed = it }
 
     /** How far up from the list's bottom it is covered, in pixels. Read in layout or drawing, it changes without recomposing. */
     val covered: Int
-        get() = (window.getBottom(density) - consumed.getBottom(density)).coerceAtLeast(0) + (overlay?.height ?: 0)
+        get() = (window.getBottom(density) - consumed.getBottom(density)).coerceAtLeast(0) + (overlay?.height ?: 0) + reserved
 
     /**
      * Padding that keeps a list's end [gap] clear of what covers its bottom,
@@ -85,11 +85,11 @@ internal fun BringIntoViewSpec.uncovered(insets: ListInsets): BringIntoViewSpec 
 }
 
 @Composable
-internal fun rememberListInsets(): ListInsets {
+internal fun rememberListInsets(reserve: Dp = 0.dp): ListInsets {
     val window = WindowInsets.safeDrawing
     val overlay = LocalBottomOverlay.current
     val density = LocalDensity.current
-    return remember(window, overlay, density) { ListInsets(window, overlay, density) }
+    return remember(window, overlay, density, reserve) { ListInsets(window, overlay, density, with(density) { reserve.roundToPx() }) }
 }
 
 /**
