@@ -240,7 +240,8 @@ private fun <T> textRuns(blocks: List<T>, text: (T) -> String?): List<List<Strin
 /**
  * The chat items of [entries], events with their items, oldest first. A
  * completed turn folds the agent's messages before its final reply, the
- * last run of text of its last response. Interrupted and refused turns fold
+ * last run of text of its last response. A tool-requested end carries messages
+ * forward but not a candidate final reply. Interrupted and refused turns fold
  * up to their marker once another turn has begun, as Fleet Web's
  * `chatItems` does. User messages and compaction markers stay outside
  * folds and split them. Events before [from], where the history loaded
@@ -252,16 +253,16 @@ fun foldTurns(entries: List<Pair<Event, List<ChatItem>>>, from: String = "0"): L
     entries.subList(0, first).flatMapTo(items) { it.second }
     var start = first
     val last = entries.indexOfLast { (event, _) -> event.payload.begins }
-    entries.forEachIndexed { index, (event, _) ->
-        if (index >= start && event.payload is EventPayload.TurnEnd) {
-            val turn = entries.subList(start, index + 1)
-            if (event.payload.reason == EventPayload.TurnEnd.TOOL_REQUESTED) {
-                silentTurn(turn, items, hasPreviousEnd = start > first)
-            } else {
-                foldTurn(turn, items, superseded = last > index)
-            }
+    var response = -1
+    for (index in first until entries.size) {
+        val payload = entries[index].first.payload
+        if (payload is EventPayload.ModelResponse) response = index - start
+        if (payload !is EventPayload.TurnEnd) continue
+        if (payload.reason != EventPayload.TurnEnd.TOOL_REQUESTED) {
+            foldTurn(entries.subList(start, index + 1), items, response, superseded = last > index)
             start = index + 1
         }
+        response = -1
     }
     entries.subList(start, entries.size).flatMapTo(items) { it.second }
     return items
@@ -271,21 +272,7 @@ fun foldTurns(entries: List<Pair<Event, List<ChatItem>>>, from: String = "0"): L
 private val EventPayload?.begins: Boolean
     get() = this is EventPayload.Input || this is EventPayload.ModelResponse || this is EventPayload.Compaction
 
-/** With the whole turn loaded, a result without a call here belongs to an earlier turn. */
-private fun silentTurn(turn: List<Pair<Event, List<ChatItem>>>, items: MutableList<ChatItem>, hasPreviousEnd: Boolean) {
-    val calls = HashSet<String>()
-    for ((event, eventItems) in turn) {
-        when (val payload = event.payload) {
-            is EventPayload.Input, is EventPayload.Compaction -> items += eventItems
-            is EventPayload.ModelResponse -> for (block in payload.output) if (block is OutputBlock.ToolCall) calls += block.id
-            is EventPayload.ToolResult -> if (hasPreviousEnd && payload.callId !in calls) items += eventItems
-            else -> Unit
-        }
-    }
-}
-
-private fun foldTurn(turn: List<Pair<Event, List<ChatItem>>>, items: MutableList<ChatItem>, superseded: Boolean) {
-    val response = turn.indexOfLast { it.first.payload is EventPayload.ModelResponse }
+private fun foldTurn(turn: List<Pair<Event, List<ChatItem>>>, items: MutableList<ChatItem>, response: Int, superseded: Boolean) {
     val end = turn.last().first.payload as EventPayload.TurnEnd
     val final = when {
         superseded && (end.reason == EventPayload.TurnEnd.INTERRUPTED || end.reason == EventPayload.TurnEnd.REFUSED) -> turn.lastIndex

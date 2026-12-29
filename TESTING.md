@@ -148,7 +148,7 @@ These need a Fleet with halo-org/fleet#95.
 ## Messages from background tasks
 
 - [ ] Have a tool send messages to its own agent. → Chat and the queue above the composer show none of them. The agent's replies still appear. In Trace, a queued message has a dot rather than a clock and offers the usual actions. Once consumed, its row names the call and its details lead to the call.
-- [ ] Play audio a tool returned, then have a tool end the turn silently. → Playback stops. Your messages stay, but no agent messages, tool media or fold from that turn remain in chat. Trace shows the whole turn and **Ended at tool’s request**. Switch back to chat and reopen the agent: the turn's output stays hidden.
+- [ ] Play audio a tool returned, then have tools end two turns in a row. → Playback continues. Chat keeps the agent's updates and media in place without a marker or fold, even as the next reply streams. Once the reply completes, open the fold to see the earlier updates together. Trace shows both **Ended at tool’s request** boundaries.
 - [ ] Queue two messages ahead of a tool's message. Move the first below the second in chat, then open Trace. → Both still come before the tool's message. Move the tool's message between them in Trace. Return to chat. → Only your two messages show, in their new order.
 
 ## Images, audio and video

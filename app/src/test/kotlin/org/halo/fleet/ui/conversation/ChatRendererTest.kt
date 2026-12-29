@@ -169,47 +169,63 @@ class ChatRendererTest {
     }
 
     @Test
-    fun `a tool requested end removes narration and media but keeps user messages and compaction`() {
+    fun `updates stay through yields and streaming then fold together before the final reply`() {
+        val renderer = ChatRenderer()
+        val first = listOf(reply("1", text("Watching."), call), media("2", "c1"))
+        val live = renderer.render(state(first), null)
+        val yielded = first + turnEnd("3", "tool_requested")
+        val idle = renderer.render(state(yielded), null, streaming("1", "Partial"))
+        assertTrue(idle.preview.isEmpty())
+        assertEquals(listOf("event:1", "event:2"), keys(idle.history))
+        assertSame(live.history.first(), idle.history.first())
+        assertSame(live.history.last(), idle.history.last())
+
+        val events = yielded + listOf(
+            task("4", "watch", text("Update")), reply("5", text("Checking."), call), event("6", "tool_result"),
+            turnEnd("7", "tool_requested"), task("8", "watch", text("Done")),
+        )
+        val next = renderer.render(state(events), streaming("8", "All"))
+        assertTrue(next.preview.single().streaming)
+        val updates = listOf("event:1", "event:2", "event:5")
+        assertEquals(updates, keys(next.history))
+
+        val done = renderer.render(state(events + reply("9", text("All clear.")) + turnEnd("10")), null)
+        assertEquals(listOf("fold:9" to updates, "event:9"), keys(done.history))
+    }
+
+    @Test
+    fun `user messages and compactions split folds across yields`() {
         val events = listOf(
-            input("1", text("Watch this")),
-            reply("2", text("Checking.")),
-            input("3", image("42")),
-            event("4", "compaction"),
-            reply("5", text("Nothing changed."), call),
-            task("6", "c1", text("Done")),
-            media("7", "c1"),
+            reply("1", text("Watching."), call), media("2", "c1"), turnEnd("3", "tool_requested"),
+            input("4", text("Check again")), reply("5", text("Checking.")), event("6", "compaction"),
+            reply("7", text("Done.")), turnEnd("8"),
         )
-        val renderer = ChatRenderer()
-        val live = renderer.render(state(events), null)
-        assertEquals(listOf("event:1", "event:2", "event:3", "event:4", "event:5", "event:7"), keys(live.history))
-
-        val ended = renderer.render(state(events + turnEnd("8", "tool_requested")), null, streaming("5", "Partial"))
-        assertTrue(ended.preview.isEmpty())
-        assertEquals(listOf("event:1", "event:3", "event:4"), keys(ended.history))
+        assertEquals(
+            listOf("fold:4" to listOf("event:1", "event:2"), "event:4", "fold:6" to listOf("event:5"), "event:6", "event:7"),
+            keys(ChatRenderer().render(state(events), null).history),
+        )
     }
 
     @Test
-    fun `paging back through a silent turn keeps it out of chat and leaves adjacent turns alone`() {
-        val older = listOf(reply("1", text("Earlier.")), turnEnd("2"), task("3", "watch", text("Update")), reply("4", text("Checking."), call))
-        val page = listOf(media("5", "c1"), turnEnd("6", "tool_requested"))
-        val renderer = ChatRenderer()
-        assertTrue(renderer.render(state(page), null).status.empty)
-
-        val next = listOf(input("7", text("What changed?")), reply("8", text("Looking.")), reply("9", text("Nothing.")), turnEnd("10"))
-        val chat = renderer.render(state(older + page + next), null)
-        assertEquals(listOf("event:1", "event:7", "fold:9" to listOf("event:8"), "event:9"), keys(chat.history))
+    fun `a textless completion cannot use a yielded response as its final reply`() {
+        val events = listOf(reply("1", text("Starting.")), reply("2", text("Waiting."), call), turnEnd("3", "tool_requested"))
+        for (next in listOf(task("4", "watch"), reply("4", reasoning))) {
+            val chat = ChatRenderer().render(state(events + next + turnEnd("5")), null)
+            assertEquals(listOf("event:1", "event:2"), keys(chat.history))
+        }
     }
 
     @Test
-    fun `a silent turn leaves media returned by an earlier call in chat`() {
-        val page = listOf(
-            media("5", "export"), input("6", text("Check")), reply("7", text("Checking."), call),
-            media("8", "c1"), turnEnd("9", "tool_requested"),
-        )
+    fun `paging back extends a fold across a yield without losing earlier tool media`() {
         val renderer = ChatRenderer()
-        assertEquals(listOf("event:6"), keys(renderer.render(state(page), null).history))
-        val history = renderer.render(state(listOf(turnEnd("4")) + page), null).history
-        assertEquals(listOf("event:5", "event:6"), keys(history))
+        val page = listOf(media("5", "export"), media("6", "c1"), turnEnd("7", "tool_requested"))
+        assertEquals(listOf("event:5", "event:6"), keys(renderer.render(state(page), null).history))
+        val older = listOf(reply("1", text("Earlier.")), turnEnd("2"), reply("3", text("Checking."), call))
+        val events = older + page + reply("8", text("Done.")) + turnEnd("9")
+        val partial = ConversationState(null, Activity(), events.drop(2), emptyList(), emptyList(), loadedFrom = "5")
+        assertEquals(listOf("event:3", "fold:8" to listOf("event:5", "event:6"), "event:8"), keys(renderer.render(partial, null).history))
+        val full = renderer.render(state(events), null)
+        assertEquals(listOf("event:1", "fold:8" to listOf("event:3", "event:5", "event:6"), "event:8"), keys(full.history))
     }
 
     @Test
