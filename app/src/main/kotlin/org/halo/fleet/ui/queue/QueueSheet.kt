@@ -107,6 +107,7 @@ fun QueueSheet(
     onRemove: (id: String) -> Unit,
     onMove: (id: String, before: String?) -> Unit,
     onDismiss: () -> Unit,
+    extraAction: @Composable (QueuedMessage) -> Unit = {},
 ) {
     val title = stringResource(R.string.queued_messages)
     if (wide) {
@@ -123,7 +124,7 @@ fun QueueSheet(
                             Icon(painterResource(R.drawable.ic_close), stringResource(R.string.queued_close))
                         }
                     }
-                    QueueList(queued, editable, expanded, messages, onExpand, onEdit, onRemove, onMove, onDismiss)
+                    QueueList(queued, editable, expanded, messages, onExpand, onEdit, onRemove, onMove, onDismiss, extraAction)
                 }
             }
         }
@@ -134,7 +135,7 @@ fun QueueSheet(
             modifier = Modifier.semantics { paneTitle = title },
         ) {
             QueueTitle(editable, Modifier.padding(horizontal = 24.dp))
-            QueueList(queued, editable, expanded, messages, onExpand, onEdit, onRemove, onMove, onDismiss)
+            QueueList(queued, editable, expanded, messages, onExpand, onEdit, onRemove, onMove, onDismiss, extraAction)
         }
     }
 }
@@ -168,6 +169,7 @@ private fun QueueList(
     onRemove: (id: String) -> Unit,
     onMove: (id: String, before: String?) -> Unit,
     onDismiss: () -> Unit,
+    extraAction: @Composable (QueuedMessage) -> Unit,
 ) {
     val list = rememberLazyListState(initialFirstVisibleItemIndex = queued.indexOfFirst { it.id == expanded }.coerceAtLeast(0))
     val density = LocalDensity.current
@@ -240,6 +242,7 @@ private fun QueueList(
                     focus = focus,
                     onToggle = { onExpand(if (expanded == message.id) null else message.id) },
                     onEdit = { onEdit(message) },
+                    extraAction = extraAction,
                     onRemove = {
                         onExpand(null)
                         focus.removed(message.id)
@@ -290,6 +293,7 @@ private fun QueueRow(
     focus: QueueFocus,
     onToggle: () -> Unit,
     onEdit: () -> Unit,
+    extraAction: @Composable (QueuedMessage) -> Unit,
     onRemove: () -> Unit,
     onStep: (by: Int) -> Unit,
     modifier: Modifier,
@@ -414,11 +418,12 @@ private fun QueueRow(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
                         TextButton(onClick = onEdit) {
                             Icon(painterResource(R.drawable.ic_edit), null, Modifier.size(18.dp))
                             Text(stringResource(R.string.queued_edit), Modifier.padding(start = 8.dp))
                         }
+                        extraAction(message)
                         TextButton(onClick = onRemove) { Text(stringResource(R.string.queued_remove), color = colors.error) }
                     }
                     Row {

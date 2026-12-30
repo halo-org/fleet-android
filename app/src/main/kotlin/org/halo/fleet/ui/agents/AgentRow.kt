@@ -22,6 +22,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,6 +39,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.halo.fleet.R
 import org.halo.fleet.sync.Inbox
+
+internal val LocalAgentMarker = staticCompositionLocalOf<@Composable (String) -> Unit> { {} }
 
 /**
  * An agent's title and how long it has been in its state, over its role, or
@@ -121,9 +124,11 @@ fun AgentRow(
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = supporting,
+                modifier = Modifier.weight(1f, fill = false),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            LocalAgentMarker.current(row.id)
         }
     }
 }
