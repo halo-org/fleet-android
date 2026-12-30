@@ -154,6 +154,18 @@ class SignInsTest {
     }
 
     @Test
+    fun `a request timeout response does not replay the start POST`() = runTest {
+        answer = { _, _ -> 408 to "" }
+        val signIns = signIns()
+        signIns.signIn(linear, oauth)
+        until { alerts.size == 2 }
+        assertEquals("Request failed (408).", alerts.last())
+        assertEquals(1, seen.count { it.startsWith("POST") })
+        assertTrue(opened.isEmpty())
+        assertNull(signIns.attempt(linear.id))
+    }
+
+    @Test
     fun `a start Fleet refuses opens nothing and shows why`() = runTest {
         answer = { _, _ -> 400 to """{"error": {"code": "invalid_authentication", "message": "Sign-in to this server is not allowed."}}""" }
         val signIns = signIns()

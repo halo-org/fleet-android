@@ -29,6 +29,7 @@ import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okio.Buffer
+import okio.BufferedSink
 import okio.BufferedSource
 import okio.ByteString.Companion.encodeUtf8
 import org.halo.fleet.session.ServerAddress
@@ -151,7 +152,7 @@ class FleetApi(
                 if (create) header("If-None-Match", "*")
                 headers.forEach { (name, value) -> header(name, value) }
             }
-            .method(method, body)
+            .method(method, if (method == "POST" && key == null && body != null) OneShot(body) else body)
             .build()
         val call = requestClient.newCall(request)
         call.timeout().timeout(timeout.inWholeMilliseconds, TimeUnit.MILLISECONDS)
@@ -449,6 +450,14 @@ class FleetApi(
         if (status == 401 && detail?.code == SIGN_IN_REQUIRED) onTokenRejected(session)
         val message = detail?.message?.takeIf(String::isNotEmpty) ?: "$fallback ($status)."
         return ApiError(status, detail?.code, message)
+    }
+
+    // OkHttp can otherwise replay a POST, e.g. an OAuth callback after a 408.
+    private class OneShot(private val body: RequestBody) : RequestBody() {
+        override fun isOneShot() = true
+        override fun contentType() = body.contentType()
+        override fun contentLength() = body.contentLength()
+        override fun writeTo(sink: BufferedSink) = body.writeTo(sink)
     }
 
     private fun requestBody(method: String, body: JsonElement?): RequestBody? = when {
