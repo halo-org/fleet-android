@@ -44,6 +44,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -63,6 +64,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.ColorUtils
 import org.halo.fleet.R
 
 @Composable
@@ -153,7 +155,12 @@ internal fun MessagePanel(panel: MessageSelection, modifier: Modifier, dismiss: 
                         size == 0 -> stringResource(R.string.message_no_match)
                         else -> pluralStringResource(R.plurals.message_match_count, size, size)
                     }
-                    Text(count, Modifier.weight(1f, fill = false), maxLines = 1, style = MaterialTheme.typography.labelLarge, color = matchColor())
+                    // An accent that works for ticks can have too little contrast for small text.
+                    val countColor = remember(colors) {
+                        val contrast = ColorUtils.calculateContrast(colors.tertiary.toArgb(), colors.surfaceContainer.toArgb())
+                        if (contrast >= 4.5) colors.tertiary else colors.onSurface
+                    }
+                    Text(count, Modifier.weight(1f, fill = false), maxLines = 1, style = MaterialTheme.typography.labelLarge, color = countColor)
                 }
                 IconButton({ panel.step(1) }, enabled = step && (search || panel.position < panel.total)) {
                     Icon(painterResource(R.drawable.ic_chevron_right), stringResource(if (search) R.string.match_later else R.string.message_later))
@@ -177,7 +184,7 @@ internal fun MessagePanel(panel: MessageSelection, modifier: Modifier, dismiss: 
 
 @Composable
 private fun Preview(panel: MessageSelection) {
-    val green = matchColor()
+    val colors = MaterialTheme.colorScheme
     val text = when {
         panel.opening || panel.searching || panel.jumping -> stringResource(R.string.loading)
         panel.total == 0 -> stringResource(R.string.message_no_inputs)
@@ -187,7 +194,10 @@ private fun Preview(panel: MessageSelection) {
         append(text)
         val at = text.indexOf(panel.query, ignoreCase = true)
         if (at >= 0 && panel.query.isNotEmpty() && panel.preview != null) {
-            addStyle(SpanStyle(fontWeight = FontWeight.Bold, background = green.copy(alpha = .12f), color = green), at, at + panel.query.length)
+            addStyle(
+                SpanStyle(fontWeight = FontWeight.Bold, background = colors.tertiaryContainer, color = colors.onTertiaryContainer),
+                at, at + panel.query.length,
+            )
         }
     }
     Text(
