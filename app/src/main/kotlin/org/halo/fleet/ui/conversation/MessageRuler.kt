@@ -48,8 +48,8 @@ internal class RulerScale {
     }
 }
 
-/** A tap on the mini ruler opens at the reader. A drag anywhere on it starts a seek. */
-private fun Modifier.seek(mini: Boolean, haptics: HapticFeedback, begin: () -> MessageSelection?, cancel: () -> Unit) = pointerInput(mini, haptics) {
+/** Tapping the grip opens at the reader. Dragging scrubs along the expanded ruler. */
+private fun Modifier.seek(grip: Boolean, haptics: HapticFeedback, begin: () -> MessageSelection?, cancel: () -> Unit) = pointerInput(grip, haptics) {
     awaitEachGesture {
         val down = awaitFirstDown()
         down.consume()
@@ -63,8 +63,8 @@ private fun Modifier.seek(mini: Boolean, haptics: HapticFeedback, begin: () -> M
         val current = (original - 1f) / (panel.total - 1).coerceAtLeast(1)
         var lastTick = down.uptimeMillis - 100L
         fun move(x: Float, time: Long) {
-            // The mini keeps pointer ownership during expansion. Both tracks
-            // are centered, but only the expanded width defines a drag.
+            // The grip keeps the pointer during expansion. Both views share a
+            // center, but only the expanded width defines a drag.
             val offset = x - size.width / 2f
             panel.scale.whenMeasured { width ->
                 val before = panel.position
@@ -77,7 +77,7 @@ private fun Modifier.seek(mini: Boolean, haptics: HapticFeedback, begin: () -> M
                 haptics.performHapticFeedback(if (distinct) HapticFeedbackType.SegmentTick else HapticFeedbackType.SegmentFrequentTick)
             }
         }
-        if (!mini && abs(start / size.width - current) > radius / size.width) move(start, down.uptimeMillis)
+        if (!grip && abs(start / size.width - current) > radius / size.width) move(start, down.uptimeMillis)
         while (true) {
             val pointer = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
             if (opening && !panel.opening) {
@@ -85,47 +85,59 @@ private fun Modifier.seek(mini: Boolean, haptics: HapticFeedback, begin: () -> M
                 original = panel.position
             }
             if (pointer == null || pointer.isConsumed) {
-                if (mini) cancel() else panel.select(original)
+                if (grip) cancel() else panel.select(original)
                 break
             }
             pointer.consume()
             val x = pointer.position.x
-            if (x != start && (!mini || abs(x - start) > 4.dp.toPx())) dragging = true
+            if (x != start && (!grip || abs(x - start) > 4.dp.toPx())) dragging = true
             if (dragging) move(x, pointer.uptimeMillis)
             if (!pointer.pressed) break
         }
     }
 }
 
-/** The same scale at rest and in the panel. One bold stroke per visible match, no cluster badges. */
+/** The grip stays still as history loads and the reader scrolls. */
 @Composable
-internal fun MessageRuler(
-    total: Int,
-    position: Int,
-    modifier: Modifier,
-    panel: MessageSelection? = null,
-    cancel: () -> Unit = {},
-    begin: () -> MessageSelection?,
-) {
-    val colors = MaterialTheme.colorScheme
-    val mini = panel == null
+internal fun MessageGrip(modifier: Modifier, cancel: () -> Unit, begin: () -> MessageSelection?) {
     val start by rememberUpdatedState(begin)
     val onCancel by rememberUpdatedState(cancel)
-    val count = (total - 1).coerceAtLeast(1)
     val label = stringResource(R.string.message_ruler)
-    val hits = panel?.hits.orEmpty()
+    val color = MaterialTheme.colorScheme.outline
     Canvas(
-        modifier.fillMaxWidth().height(48.dp)
-            .onSizeChanged { panel?.scale?.measure(it.width) }
+        modifier.height(48.dp)
             .semantics {
                 contentDescription = label
-                if (mini) onClick { start() != null }
-                if (!mini && total > 1) {
+                onClick { start() != null }
+            }
+            .seek(true, LocalHapticFeedback.current, { start() }, { onCancel() }),
+    ) {
+        val half = Offset(14.dp.toPx(), 0f)
+        drawLine(color, center - half, center + half, 4.dp.toPx(), StrokeCap.Round)
+    }
+}
+
+/** One bold stroke per visible match, no cluster badges. */
+@Composable
+internal fun MessageRuler(panel: MessageSelection, modifier: Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val current by rememberUpdatedState(panel)
+    val total = if (panel.opening) 0 else panel.total
+    val position = if (panel.opening) 0 else panel.position
+    val count = (total - 1).coerceAtLeast(1)
+    val label = stringResource(R.string.message_ruler)
+    val hits = panel.hits
+    Canvas(
+        modifier.fillMaxWidth().height(48.dp)
+            .onSizeChanged { panel.scale.measure(it.width) }
+            .semantics {
+                contentDescription = label
+                if (total > 1) {
                     progressBarRangeInfo = ProgressBarRangeInfo(position.toFloat(), 1f..total.toFloat(), total - 2)
                     setProgress { panel.select(it.roundToInt()); true }
                 }
             }
-            .seek(mini, LocalHapticFeedback.current, { start() }, { onCancel() }),
+            .seek(false, LocalHapticFeedback.current, { current }, {}),
     ) {
         val w = size.width
         if (w <= 0f) return@Canvas
@@ -140,7 +152,7 @@ internal fun MessageRuler(
         for (i in 0..steps) {
             val at = w * i / steps
             if (abs(at - selected) < 5.dp.toPx()) continue
-            val length = if (i % 5 == 0) (if (mini) 8 else 10) else 5
+            val length = if (i % 5 == 0) 10 else 5
             val ink = if (at < selected) colors.primary.copy(alpha = .8f) else colors.outline.copy(alpha = .46f)
             tick(at, length.dp.toPx(), 2.2.dp.toPx(), ink)
         }
@@ -158,12 +170,10 @@ internal fun MessageRuler(
         }
         if (position > 0) {
             val ink = if (hits.binarySearch(position) >= 0) colors.tertiary else colors.primary
-            tick(selected, (if (mini) 13 else 15).dp.toPx(), 5.7.dp.toPx(), ink)
-            if (!mini) {
-                drawCircle(colors.surfaceContainer, 9.6.dp.toPx(), Offset(selected, y))
-                drawCircle(ink, 7.6.dp.toPx(), Offset(selected, y))
-                drawCircle(colors.surfaceContainer, 3.dp.toPx(), Offset(selected, y))
-            }
+            tick(selected, 15.dp.toPx(), 5.7.dp.toPx(), ink)
+            drawCircle(colors.surfaceContainer, 9.6.dp.toPx(), Offset(selected, y))
+            drawCircle(ink, 7.6.dp.toPx(), Offset(selected, y))
+            drawCircle(colors.surfaceContainer, 3.dp.toPx(), Offset(selected, y))
         }
     }
 }

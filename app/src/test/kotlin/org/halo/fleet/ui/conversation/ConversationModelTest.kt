@@ -437,6 +437,8 @@ class ConversationModelTest {
         model.loadOlder()
         runCurrent()
         assertEquals(OlderHistory.None, model.chat.older)
+        assertEquals("51", model.chat.lastPageFrom)
+        assertEquals(false, model.chat.partialHistory)
         assertEquals(150, model.chat.history.size)
     }
 

@@ -151,16 +151,16 @@ secrets it skips signing and uploads nothing.
 
 ## Finding your messages
 
-Scroll up a little to reveal the ruler next to the down arrow. Tap the
-magnifier to search, or drag the ruler to preview a message. Ctrl+K opens
-search anywhere in chat. Taller, thicker ticks mark matches.
+Scroll up a little to reveal a grip between the magnifier and the down
+arrow. Tap the grip to open the ruler at your reading position, or drag
+straight from the grip to preview a message. Tap the magnifier or press
+Ctrl+K to search. Taller, thicker ticks mark matches.
 
 The arrows at the ends of the ruler step one message at a time. Hold either
 arrow to keep moving. The arrows around the match count skip between search
 results. Only **Jump** or Enter moves the chat. Scroll in either direction
 from there, or tap the down arrow for the latest message.
 
-The small ruler marks your place without numbering messages. Until the
-[message index](MESSAGE_INDEX.md) confirms the total, it shows plain ticks
-without a marker. On older servers, opening the ruler lets you browse and
-search just the loaded messages. A complete chat needs no index lookup.
+The grip stays still while you read. On servers without the
+[message index](MESSAGE_INDEX.md), you can browse and search just the
+loaded messages. A complete chat needs no index lookup.

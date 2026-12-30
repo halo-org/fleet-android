@@ -163,11 +163,7 @@ internal fun MessagePanel(panel: MessageSelection, height: Dp, dismiss: () -> Un
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
             MessageStep(panel, -1, Modifier.focusRequester(older))
-            MessageRuler(
-                if (panel.opening) 0 else panel.total,
-                if (panel.opening) 0 else panel.position,
-                Modifier.weight(1f).padding(horizontal = 4.dp), panel,
-            ) { panel }
+            MessageRuler(panel, Modifier.weight(1f).padding(horizontal = 4.dp))
             MessageStep(panel, 1)
         }
     }

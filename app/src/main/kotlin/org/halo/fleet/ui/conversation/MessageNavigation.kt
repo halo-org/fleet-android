@@ -59,7 +59,7 @@ internal class LoadedMessages(history: List<ChatItem>, private val loadedFrom: S
         return item.takeIf { eventCursor(it.key)?.let(::inRange) == true }
     }
 
-    /** Opening before the mini loads can still pin the range via any shared input. */
+    /** Opening before the marker loads can still pin the range via any shared input. */
     fun marker(page: MessagePage): MessageMarker? {
         val last = lastInput ?: return null
         for (row in page.messages) {

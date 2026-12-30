@@ -5,13 +5,13 @@ required for sign-in or opening an agent. A 404 limits that screen to the
 already loaded messages. With all history loaded, Android needs no extra
 endpoint. Neither path scans the event log to populate the ruler.
 
-The small ruler reads `?limit=1&around=<cursor>` only when visible with
-incomplete history. The last loaded client input gives a global position
+The grip stays still. While visible with incomplete history, it preloads
+`?limit=1&around=<cursor>` so a drag can start on the full scale without
+waiting for a lookup. The last loaded client input gives a global position
 and total. For a page containing only replies, anchor at the start of the
 contiguous range, not at a stray input outside it. Count back by the
-number of subsequent loaded inputs to locate
-the visible one. Prepending a page doesn't change the reference point.
-While the position is unknown, omit the thumb, progress color and count.
+number of subsequent loaded inputs to locate the visible one when the
+ruler opens. Prepending a page doesn't change the reference point.
 
 ## Server contract
 

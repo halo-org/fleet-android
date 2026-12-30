@@ -45,6 +45,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -156,6 +157,51 @@ class MessageDockTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `the grip stays put on every frame as an older page arrives`() {
+        chat.older = OlderHistory.Available
+        chat.restore = ReadingPosition(false, key = "event:102")
+        show()
+        val ruler = compose.onNodeWithContentDescription("Browse your messages")
+        val handle = ruler.captureToImage().asAndroidBitmap()
+        compose.mainClock.autoAdvance = false
+        chat.older = OlderHistory.Loading
+        compose.mainClock.advanceTimeBy(300)
+        chat.history = (50..99).map { ChatItem.UserMessage("event:$it", "Older $it", emptyList()) } + chat.history
+        chat.older = OlderHistory.Available
+        repeat(4) { frame ->
+            compose.mainClock.advanceTimeByFrame()
+            assertTrue("Frame $frame", handle.sameAs(ruler.captureToImage().asAndroidBitmap()))
+        }
+        assertEquals("event:102", chat.position!!.invoke().key)
+    }
+
+    @Test
+    fun `opening before the last page renders keeps the global scale`() {
+        chat.loadedFrom = "100"
+        chat.older = OlderHistory.Loading
+        show()
+        compose.runOnIdle {
+            chat.lastPageFrom = "0"
+            chat.older = OlderHistory.None
+        }
+        val grip = compose.onNodeWithContentDescription("Browse your messages")
+        grip.performClick()
+        compose.runOnIdle { assertEquals(151, navigation.panel!!.position) }
+        compose.onNodeWithContentDescription("Close").performClick()
+        compose.runOnIdle {
+            chat.loadedFrom = "0"
+            chat.history = (0..99).map { ChatItem.UserMessage("event:$it", "Older $it", emptyList()) } + chat.history
+        }
+        grip.performClick()
+        compose.runOnIdle {
+            assertEquals(151, navigation.panel!!.position)
+            assertEquals(181, navigation.panel!!.total)
+            assertEquals(1, calls.size)
+        }
+    }
+
+    @Test
     fun `adjacent ticks share a pending page and reopening keeps it until history resets`() {
         val reply = CompletableDeferred<Unit>()
         val service = MessageIndex("7", { path ->
@@ -216,7 +262,7 @@ class MessageDockTest {
     }
 
     @Test
-    fun `with no index the mini never passes off loaded progress as global`() {
+    fun `with no index the panel identifies the limited range`() {
         chat.older = OlderHistory.Available
         val old = MessageNavigation(MessageIndex("7", { calls += it; throw ApiError(404, null, "Not found") })) {}
         show(old)
@@ -270,7 +316,8 @@ class MessageDockTest {
     }
 
     @Test
-    fun `holding the mini and dragging follows the same track as starting expanded`() {
+    fun `holding the grip and dragging follows the same track as starting expanded`() {
+        RuntimeEnvironment.setQualifiers("+380dpi")
         show()
         val ruler = compose.onNodeWithContentDescription("Browse your messages")
         ruler.performTouchInput { down(center) }
@@ -359,9 +406,13 @@ class MessageDockTest {
     }
 
     @Test
-    fun `dragging the small ruler previews without relocating the reader`() {
+    fun `dragging the grip previews without relocating the reader`() {
         show()
-        compose.onNodeWithContentDescription("Browse your messages").performTouchInput { swipeLeft() }
+        compose.onNodeWithContentDescription("Browse your messages").performTouchInput {
+            down(center)
+            moveBy(Offset(-100.dp.toPx(), 0f))
+            up()
+        }
         compose.runOnIdle {
             assertTrue(navigation.panel!!.position < 30)
             assertEquals("event:150", chat.position!!.invoke().key)
@@ -417,13 +468,15 @@ class MessageDockTest {
 
     @Test
     fun `an index arriving during a drag keeps the selected fraction`() {
+        // 152 dp is an odd number of pixels on a 420 dpi phone.
+        RuntimeEnvironment.setQualifiers("+420dpi")
         val reply = CompletableDeferred<ApiResponse>()
         val delayed = MessageNavigation(MessageIndex("7", { reply.await() }, Dispatchers.Unconfined)) {}
         chat.older = OlderHistory.Available
         compose.setContent { ChatList(chat, images, {}, {}, navigation = delayed) }
         val ruler = compose.onNodeWithContentDescription("Browse your messages")
-        val mini = ruler.fetchSemanticsNode().boundsInRoot
-        val target = mini.center - Offset(mini.width * .25f, 0f)
+        val grip = ruler.fetchSemanticsNode().boundsInRoot
+        val target = grip.center - Offset(grip.width * .25f, 0f)
         ruler.performTouchInput {
             down(center)
             moveTo(center - Offset(center.x * .5f, 0f))
@@ -442,7 +495,7 @@ class MessageDockTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun `the mini ruler leaves with the chat when back takes it off the top of the stack`() {
+    fun `the grip leaves with the chat when back takes it off the top of the stack`() {
         chat.navigation = navigation
         chat.older = OlderHistory.Available
         val onTop = mutableStateOf(true)

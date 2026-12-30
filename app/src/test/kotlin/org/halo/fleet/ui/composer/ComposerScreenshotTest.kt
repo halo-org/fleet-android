@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
@@ -341,6 +342,17 @@ internal class ComposerScreenshotTest(appearance: Appearance) : ComposerScreens(
 internal class MessageSearchScreenshotTest(appearance: Appearance) : ComposerScreens(appearance) {
     @get:Rule
     override val compose = createQueuedComposeRule()
+
+    @Test
+    fun messageGrip() {
+        val chat = SampleConversation.reading()
+        chat.navigation = MessageNavigation(MessageIndex("7", { error("Local only") })) {}
+        captureScreen("message_grip", beforeCapture = {
+            compose.onNodeWithContentDescription("Browse your messages").assertExists()
+        }) {
+            AgentWithComposer(chat, draft("Let’s start with the API."), ComposerAction.Send(enabled = true, chooseDelivery = false))
+        }
+    }
 
     @Test
     fun messageSearch() {

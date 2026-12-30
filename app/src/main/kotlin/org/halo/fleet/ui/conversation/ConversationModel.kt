@@ -308,6 +308,7 @@ class ConversationModel(
                 log.eventPage(page.events, page.revision, cursor)
                 oldest = page.events.lastOrNull()?.cursor
                 hasOlder = page.events.size == PAGE_SIZE
+                if (!hasOlder) chat.lastPageFrom = oldest
                 chat.older = if (hasOlder) OlderHistory.Available else OlderHistory.None
             } catch (e: CancellationException) {
                 throw e
@@ -583,6 +584,7 @@ class ConversationModel(
         // keeps its place meanwhile.
         if (log !== conversation) searchStallAgain()
         conversation = log
+        chat.lastPageFrom = null
         rendering?.cancel()
         val renderer = ChatRenderer()
         rendering = viewModelScope.launch {

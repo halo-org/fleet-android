@@ -16,11 +16,10 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,7 +29,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,6 +48,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.util.lerp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -83,7 +82,7 @@ internal fun MessageDock(
     val currentHistory by rememberUpdatedState(history)
     val loadedFrom = if (chat.earlier == null) chat.loadedFrom else null
     val loaded = remember(history, loadedFrom) { LoadedMessages(history, loadedFrom) }
-    val partial = chat.earlier?.let { it.before != null || chat.hasGap } ?: (chat.older != OlderHistory.None)
+    val partial = chat.earlier?.let { it.before != null || chat.hasGap } ?: chat.partialHistory
     val pages = if (partial) {
         val latest = if (chat.earlier == null) loaded.lastInput else remember(chat.history) {
             chat.history.lastOrNull { it is ChatItem.UserMessage }?.key?.let(::eventCursor)
@@ -91,7 +90,6 @@ internal fun MessageDock(
         remember(navigation, generation, latest) { MessagePages() }
     } else null
     if (active && pages != null && scroll.showLatest && panel == null) LoadMarker(navigation.index, pages, loaded)
-    val marker = pages?.marker?.takeIf { it.end == loaded.end }
     fun anchor(): String? = chat.position?.invoke()?.cursor
     fun open(search: Boolean): MessageSelection? {
         if (!active || !navigation.historyReady || generation != navigation.generation) return null
@@ -196,19 +194,6 @@ internal fun MessageDock(
                 .background(MaterialTheme.colorScheme.surface)
                 .clickable(enabled = panel != null, interactionSource = null, indication = null, onClickLabel = stringResource(R.string.close), onClick = ::dismiss))
         }
-        val total = if (partial) marker?.total ?: 0 else loaded.messages.size
-        val current by remember(loaded, scroll, partial, marker) {
-            derivedStateOf {
-                val item = if (scroll.following) null else currentHistory.getOrNull(scroll.list.firstVisibleItemIndex)
-                val key = if (item is ChatItem.Fold) item.items.firstOrNull()?.key else item?.key
-                val cursor = key?.let(::eventCursor)
-                when {
-                    !partial -> loaded.position(cursor)
-                    marker == null -> 0
-                    else -> loaded.globalPosition(cursor, marker)
-                }
-            }
-        }
         val panelHeight = maxHeight - 16.dp
         AnimatedVisibility(
             visible = scroll.showLatest || shown != null,
@@ -220,16 +205,19 @@ internal fun MessageDock(
                 back = { back.value.coerceIn(0f, 1f) },
                 open = panel != null,
                 mini = {
-                    Row(Modifier.widthIn(max = 320.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         IconButton({ open(true) }) {
-                            Icon(painterResource(R.drawable.ic_search), stringResource(R.string.message_search))
+                            Icon(
+                                painterResource(R.drawable.ic_search), stringResource(R.string.message_search),
+                                Modifier.size(21.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
-                        Box(Modifier.width(1.dp).height(20.dp).background(MaterialTheme.colorScheme.outlineVariant))
-                        MessageRuler(total, current, Modifier.weight(1f).padding(start = 15.dp, end = 16.dp), cancel = ::dismiss) {
-                            open(false)
-                        }
+                        MessageGrip(Modifier.weight(1f), cancel = ::dismiss) { open(false) }
                         IconButton({ if (active) chat.showLatest() }) {
-                            Icon(painterResource(R.drawable.ic_arrow_downward), stringResource(R.string.scroll_to_latest), tint = MaterialTheme.colorScheme.primary)
+                            Icon(
+                                painterResource(R.drawable.ic_arrow_downward), stringResource(R.string.scroll_to_latest),
+                                Modifier.size(21.dp), tint = MaterialTheme.colorScheme.primary,
+                            )
                         }
                     }
                 },
@@ -243,7 +231,7 @@ internal fun MessageDock(
     }
 }
 
-/** New inputs change the total even when the reader is far from live history.
+/** Warm the scale for an immediate drag. New inputs change the total even when the reader is far from live history.
  * Prepending history, on the other hand, leaves the end of the range in place. */
 @Composable
 private fun LoadMarker(index: MessageIndex, pages: MessagePages, loaded: LoadedMessages) {
@@ -271,7 +259,7 @@ private fun LoadMarker(index: MessageIndex, pages: MessagePages, loaded: LoadedM
 }
 
 /** One outline and one shadow, including mid-gesture. Measure each face at its final width so
- * text never reflows during the transform. Keep the small ruler placed for the initiating drag. */
+ * text never reflows during the transform. Keep the grip placed for the initiating drag. */
 @Composable
 private fun SeekerSurface(progress: () -> Float, back: () -> Float, open: Boolean, mini: @Composable () -> Unit, panel: @Composable () -> Unit) {
     val outline = RoundedCornerShape(26.dp)
@@ -293,10 +281,13 @@ private fun SeekerSurface(progress: () -> Float, back: () -> Float, open: Boolea
             Box(if (open) Modifier.clearAndSetSemantics {} else Modifier) { mini() }
             Box(if (open) Modifier else Modifier.clearAndSetSemantics {}) { panel() }
         }) { measurables, constraints ->
-            val bar = measurables[0].measure(constraints)
+            // Inset both sides by whole pixels, even mid-animation. A half-pixel
+            // difference between grip and ruler centers can span many messages.
+            val inset = (constraints.maxWidth - 152.dp.roundToPx()).coerceAtLeast(0) / 2
+            val bar = measurables[0].measure(constraints.offset(horizontal = -2 * inset))
             val sheet = measurables[1].measure(constraints)
             val t = progress()
-            val width = lerp(bar.width, maxOf(bar.width, sheet.width), t)
+            val width = bar.width + 2 * lerp(0, (sheet.width - bar.width).coerceAtLeast(0) / 2, t)
             val height = lerp(bar.height, maxOf(bar.height, sheet.height), t)
             layout(width, height) {
                 bar.placeWithLayer((width - bar.width) / 2, height - bar.height) {

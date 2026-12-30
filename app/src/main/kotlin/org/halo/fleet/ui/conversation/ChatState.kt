@@ -89,6 +89,10 @@ class ChatState(
     /** An older run of history loaded by cursor. Only join it to the live tail once they meet. */
     internal var earlier by mutableStateOf<HistorySpan?>(null)
     internal var loadedFrom by mutableStateOf<String?>(null)
+    // Trace and chat finish rendering independently. Paging can be done before
+    // the last inputs are on screen and the ruler can use a local scale.
+    internal var lastPageFrom by mutableStateOf<String?>(null)
+    internal val partialHistory: Boolean get() = older != OlderHistory.None || lastPageFrom != null && lastPageFrom != loadedFrom
     internal val timeline by derivedStateOf { earlier?.history(this.history, loadedFrom) ?: this.history }
     internal val hasGap: Boolean get() = earlier?.separated(loadedFrom) == true
 
