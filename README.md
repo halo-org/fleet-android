@@ -156,6 +156,11 @@ arrow. Tap the grip to open the ruler at your reading position, or drag
 straight from the grip to preview a message. Tap the magnifier or press
 Ctrl+K to search. Taller, thicker ticks mark matches.
 
+Short conversations have one centered group of ticks, one per message.
+A single message has just the selection mark. When the ticks would get
+too close together, the ruler shows fewer marks but still lets you browse
+every message.
+
 The arrows at the ends of the ruler step one message at a time. Hold either
 arrow to keep moving. The arrows around the match count skip between search
 results. Only **Jump** or Enter moves the chat. Scroll in either direction

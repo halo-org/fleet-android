@@ -136,7 +136,8 @@ internal class MessageSelection(
     val jumping get() = jumpCursor != null
     var retry by mutableIntStateOf(0)
         private set
-    private var draggedTo: Float? = null
+    private var resolvedPosition = 0
+    private var pendingSeek: (() -> Unit)? = null
     private var localPreview by mutableStateOf<MessagePreview?>(null)
 
     private fun input(at: Int): ChatItem.UserMessage? {
@@ -167,7 +168,7 @@ internal class MessageSelection(
             currentCoroutineContext().ensureActive()
             if (initial == null) {
                 limited = true
-                opening = false
+                finishOpening()
                 return
             }
             marker = loaded.marker(initial)
@@ -179,14 +180,20 @@ internal class MessageSelection(
                 anchor == null -> total
                 else -> rows.first().position - 1 + rows.binarySearch { compareDecimal(it.cursor, anchor) }.atOrBefore(rows.size)
             }
-            draggedTo?.let { seek(it) }
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (_: Exception) {
             // An old server or lost connection is not an empty search of the entire conversation.
             limited = true
         }
+        finishOpening()
+    }
+
+    private fun finishOpening() {
+        resolvedPosition = position
         opening = false
+        pendingSeek?.invoke()
+        pendingSeek = null
     }
 
     fun edit(text: String) {
@@ -279,11 +286,24 @@ internal class MessageSelection(
         }
     }
 
-    fun seek(fraction: Float, tolerance: Float = 0f) {
-        if (opening) draggedTo = fraction
-        if (total == 0) return
-        val at = 1 + (fraction.coerceIn(0f, 1f) * (total - 1)).roundToInt()
-        select(nearest(at)?.takeIf { abs(it - at) <= tolerance * (total - 1) } ?: at)
+    /** A drag that began before the index arrived has no original global position yet. */
+    fun cancelSeek(original: Int?) {
+        pendingSeek = null
+        if (!opening) select(original ?: resolvedPosition)
+    }
+
+    fun seek(offset: Float, width: Int, density: Float) {
+        // The final count determines the span. Preserve the finger offset, not
+        // a fraction of the provisional, possibly much shorter, track.
+        if (opening) {
+            pendingSeek = { seek(offset, width, density) }
+            return
+        }
+        if (total <= 1) return
+        val track = RulerTrack(total, width.toFloat(), density)
+        val at = track.positionAt(offset)
+        val tolerance = 9f * density / track.span * track.intervals
+        select(nearest(at)?.takeIf { abs(it - at) <= tolerance } ?: at)
     }
 
     private fun nearest(at: Int): Int? {

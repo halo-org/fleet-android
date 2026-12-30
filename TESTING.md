@@ -311,6 +311,8 @@ These need a Fleet with halo-org/fleet#95.
 ## Message ruler
 
 - [ ] Open a long chat at the latest message. → No grip or down arrow. Check that the top menu has no search action. Press Ctrl+K. Close it. Scroll up a little. → Search, the grip and the down arrow appear together.
+- [ ] With one user message and a long reply, open the grip. → A single centered mark, both arrows disabled. Search and **Jump** still work. Dragging does not tick.
+- [ ] Try two to five user messages. → One compact centered mark per message. Each previews the right message whether you tap it or drag from the grip. In a long chat, the marks stop getting denser but the arrows still step by one message.
 - [ ] Tap the grip. Start a back gesture, cancel, then repeat and finish it. → One shadow follows the panel as it shrinks and expands. Cancel keeps the selection. Completing Back or tapping outside closes the panel without moving chat.
 - [ ] Focus an unsent draft with the keyboard open. Tap the magnifier. → The draft stays visible. Type a word near the end of a long message. → The preview highlights the passage, not just the opening. The arrows visit matches and wrap. With no matches, the ruler is still usable.
 - [ ] On Fleet without the [message index](MESSAGE_INDEX.md), use a chat with unloaded history. → The panel says **Loaded messages only**. Load an earlier page, then reopen. No automatic scan of the whole thread.

@@ -355,6 +355,18 @@ internal class MessageSearchScreenshotTest(appearance: Appearance) : ComposerScr
     }
 
     @Test
+    fun shortRuler() {
+        val chat = SampleConversation.reading()
+        val single = appearance == Appearance.PhoneLight || appearance == Appearance.TabletDark
+        if (single) chat.history = chat.history.take(2)
+        val selection = MessageSelection(LoadedMessages(chat.history), "1", false, null)
+        chat.navigation = MessageNavigation(MessageIndex("7", { error("Local only") })) {}.apply { panel = selection }
+        captureScreen(if (single) "message_single" else "message_pair") {
+            AgentWithComposer(chat, draft("Let’s start with the API."), ComposerAction.Send(enabled = true, chooseDelivery = false))
+        }
+    }
+
+    @Test
     fun messageSearch() {
         val chat = SampleConversation.reading()
         chat.history = chat.history + (3..120).map { number ->

@@ -162,6 +162,15 @@ class MessageIndexTest {
     }
 
     @Test
+    fun `an early drag uses the final compact span rather than the loaded message count`() = runTest {
+        val service = index { """{"total":5,"messages":[{"position":3,"cursor":"8","preview":"The invoice"}]}""" }
+        val selection = MessageSelection(loaded, "8", false, service)
+        selection.seek(offset = 32f, width = 252, density = 1f)
+        selection.open()
+        assertEquals(4, selection.position)
+    }
+
+    @Test
     fun `opening before the marker arrives pins the loaded range by a shared input`() = runTest {
         val service = index { """{"total":216,"messages":[{"position":214,"cursor":"8","preview":"The invoice"}]}""" }
         val pages = MessagePages()

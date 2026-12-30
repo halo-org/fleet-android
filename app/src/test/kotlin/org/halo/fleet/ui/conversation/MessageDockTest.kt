@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasScrollAction
@@ -316,6 +317,49 @@ class MessageDockTest {
     }
 
     @Test
+    fun `one message keeps search and jump but cannot step or scrub away`() {
+        chat.history = chat.history.mapIndexed { i, item ->
+            if (i == 0) item else ChatItem.AgentReply(item.key, emptyList(), "Reply")
+        }
+        show()
+        val ruler = compose.onNodeWithContentDescription("Browse your messages")
+        ruler.performClick()
+        compose.onNodeWithContentDescription("Previous message").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Next message").assertIsNotEnabled()
+        ruler.performTouchInput { swipeLeft() }
+        compose.runOnIdle {
+            assertEquals(1, navigation.panel!!.position)
+            assertTrue(ticks.isEmpty())
+        }
+        compose.onNodeWithContentDescription("Search your messages").performTextInput("Question")
+        compose.waitUntil(timeoutMillis = 5000) { navigation.panel?.hits == listOf(1) }
+        compose.onNodeWithText("1 of 1").assertIsDisplayed()
+        compose.onNodeWithText("Jump").performClick()
+        compose.runOnIdle { assertEquals("event:100", chat.position!!.invoke().key) }
+    }
+
+    @Test
+    fun `the grip and expanded ruler select the same compact ticks`() {
+        RuntimeEnvironment.setQualifiers("+420dpi")
+        chat.history = chat.history.mapIndexed { i, item ->
+            if (i % 20 == 0) item else ChatItem.AgentReply(item.key, emptyList(), "Reply")
+        }
+        show()
+        val ruler = compose.onNodeWithContentDescription("Browse your messages")
+        ruler.performTouchInput {
+            down(center)
+            moveBy(Offset(32.dp.toPx(), 0f))
+            up()
+        }
+        compose.runOnIdle { assertEquals(4, navigation.panel!!.position) }
+        for (position in listOf(2, 1, 3, 5, 4)) {
+            ruler.performTouchInput { click(center + Offset((position - 3) * 32.dp.toPx(), 0f)) }
+            compose.runOnIdle { assertEquals(position, navigation.panel!!.position) }
+        }
+        compose.runOnIdle { assertEquals("event:150", chat.position!!.invoke().key) }
+    }
+
+    @Test
     fun `holding the grip and dragging follows the same track as starting expanded`() {
         RuntimeEnvironment.setQualifiers("+380dpi")
         show()
@@ -464,6 +508,62 @@ class MessageDockTest {
         compose.onNodeWithText("Jump").performTouchInput { click() }
         compose.onNodeWithContentDescription("Scroll to latest").assertIsDisplayed()
         compose.onNodeWithText("Let’s start with the API.").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a visible reference tick just outside the selection can be tapped`() {
+        chat.history = chat.history.take(30)
+        chat.restore = ReadingPosition(false, key = "event:111")
+        show()
+        val ruler = compose.onNodeWithContentDescription("Browse your messages")
+        ruler.performClick()
+        compose.runOnIdle { assertEquals(12, navigation.panel!!.position) }
+        // A reference tick at 100 dp is just over 8 dp from the selection.
+        ruler.performTouchInput { click(Offset(100.dp.toPx(), center.y)) }
+        compose.runOnIdle { assertEquals(13, navigation.panel!!.position) }
+    }
+
+    @Test
+    fun `cancelling before the index arrives discards the deferred drag`() = cancelEarlyDrag(beforeReply = true)
+
+    @Test
+    fun `cancelling just after the index arrives restores the resolved reading position`() = cancelEarlyDrag(beforeReply = false)
+
+    @Test
+    fun `cancelling before fallback keeps the loaded reading position`() = cancelEarlyDrag(beforeReply = true, unsupported = true)
+
+    private fun cancelEarlyDrag(beforeReply: Boolean, unsupported: Boolean = false) {
+        val reply = CompletableDeferred<Unit>()
+        val delayed = MessageNavigation(MessageIndex("7", {
+            reply.await()
+            if (unsupported) throw ApiError(404, null, "Not found")
+            val rows = (1..5).joinToString { """{"position":$it,"cursor":"${70 + it * 20}","preview":"Item $it"}""" }
+            ApiResponse(FleetJson.parseToJsonElement("""{"total":5,"messages":[$rows]}"""), "700")
+        }, Dispatchers.Unconfined)) {}
+        chat.history = chat.history.mapIndexed { i, item ->
+            if (i in listOf(30, 50, 70)) item else ChatItem.AgentReply(item.key, emptyList(), "Reply")
+        }
+        chat.older = OlderHistory.Available
+        show(delayed)
+        val ruler = compose.onNodeWithContentDescription("Browse your messages")
+        ruler.performClick()
+        ruler.performTouchInput {
+            down(center)
+            moveBy(Offset(-80.dp.toPx(), 0f))
+        }
+        compose.runOnIdle { assertTrue(delayed.panel!!.opening) }
+        if (beforeReply) ruler.performTouchInput { cancel() }
+        reply.complete(Unit)
+        compose.waitUntil(timeoutMillis = 5000) { delayed.panel?.opening == false }
+        if (!beforeReply) {
+            compose.runOnIdle { assertEquals(1, delayed.panel!!.position) }
+            ruler.performTouchInput { cancel() }
+        }
+        compose.runOnIdle {
+            val panel = delayed.panel!!
+            assertEquals(if (unsupported) 2 else 4, panel.position)
+            assertEquals("150", panel.preview?.cursor)
+        }
     }
 
     @Test
