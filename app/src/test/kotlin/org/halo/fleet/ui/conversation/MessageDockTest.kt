@@ -7,16 +7,19 @@ import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -43,6 +46,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -434,6 +438,28 @@ class MessageDockTest {
         compose.runOnIdle { assertTrue(delayed.panel!!.position in expected - 1..expected + 1) }
         compose.onRoot().performTouchInput { up() }
         compose.runOnIdle { assertTrue(delayed.panel!!.position in expected - 1..expected + 1) }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `the mini ruler leaves with the chat when back takes it off the top of the stack`() {
+        chat.navigation = navigation
+        chat.older = OlderHistory.Available
+        val onTop = mutableStateOf(true)
+        compose.setContent {
+            CompositionLocalProvider(LocalMessageNavigation provides navigation.takeIf { onTop.value }) {
+                ConversationBody(chat, images, false, {}, {}, {})
+            }
+        }
+        val ruler = compose.onNodeWithContentDescription("Browse your messages")
+        val before = ruler.captureToImage().asAndroidBitmap()
+        compose.mainClock.autoAdvance = false
+        onTop.value = false
+        repeat(5) {
+            compose.mainClock.advanceTimeByFrame()
+            assertTrue(before.sameAs(ruler.captureToImage().asAndroidBitmap()))
+            compose.onNodeWithContentDescription("Scroll to latest").assertIsDisplayed()
+        }
     }
 
     @Test

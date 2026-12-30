@@ -451,8 +451,11 @@ internal fun ChatList(
         } else {
             HistoryEdges(chat, navigation.index, earlier, list, gap, Modifier.align(Alignment.TopCenter))
         }
+        // Back deactivates navigation before the outgoing chat has finished drawing.
+        // Keep its dock in place for the rest of the transition.
+        val dock = navigation ?: chat.navigation
         AnimatedVisibility(
-            visible = navigation == null && positioned && scroll.showLatest,
+            visible = dock == null && positioned && scroll.showLatest,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End))
@@ -465,8 +468,8 @@ internal fun ChatList(
                 Icon(painterResource(R.drawable.ic_arrow_downward), contentDescription = stringResource(R.string.scroll_to_latest))
             }
         }
-        if (navigation != null) {
-            MessageDock(navigation, chat, scroll, history, onLoadOlder)
+        if (dock != null) {
+            MessageDock(dock, chat, scroll, history, onLoadOlder, active = navigation != null)
         }
     }
     PlaybackHost(images, chat)

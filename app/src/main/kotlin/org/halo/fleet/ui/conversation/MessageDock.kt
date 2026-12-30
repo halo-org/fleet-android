@@ -72,13 +72,14 @@ internal fun MessageDock(
     scroll: ChatScroll,
     history: List<ChatItem>,
     loadOlder: () -> Unit,
+    active: Boolean,
 ) {
     if (!navigation.historyReady) return
     val generation = navigation.generation
     val overlay = LocalBottomOverlay.current
     val inset = with(LocalDensity.current) { (overlay?.height ?: 0).toDp() }
     val focus = LocalFocusManager.current
-    val panel = navigation.panel
+    val panel = if (active) navigation.panel else null
     val currentHistory by rememberUpdatedState(history)
     val loadedFrom = if (chat.earlier == null) chat.loadedFrom else null
     val loaded = remember(history, loadedFrom) { LoadedMessages(history, loadedFrom) }
@@ -89,11 +90,11 @@ internal fun MessageDock(
         }
         remember(navigation, generation, latest) { MessagePages() }
     } else null
-    if (pages != null && scroll.showLatest && panel == null) LoadMarker(navigation.index, pages, loaded)
+    if (active && pages != null && scroll.showLatest && panel == null) LoadMarker(navigation.index, pages, loaded)
     val marker = pages?.marker?.takeIf { it.end == loaded.end }
     fun anchor(): String? = chat.position?.invoke()?.cursor
     fun open(search: Boolean): MessageSelection? {
-        if (!navigation.historyReady || generation != navigation.generation) return null
+        if (!active || !navigation.historyReady || generation != navigation.generation) return null
         if (!search) focus.clearFocus()
         val selection = if (pages == null) {
             MessageSelection(loaded, anchor(), search, null)
@@ -138,7 +139,7 @@ internal fun MessageDock(
         }
         if (navigation.panel === panel) dismiss()
     }
-    LaunchedEffect(navigation.shortcut) {
+    if (active) LaunchedEffect(navigation.shortcut) {
         if (navigation.shortcut != 0) {
             navigation.shortcut = 0
             if (navigation.panel == null) open(true)
@@ -227,7 +228,7 @@ internal fun MessageDock(
                         MessageRuler(total, current, Modifier.weight(1f).padding(start = 15.dp, end = 16.dp), cancel = ::dismiss) {
                             open(false)
                         }
-                        IconButton(chat::showLatest) {
+                        IconButton({ if (active) chat.showLatest() }) {
                             Icon(painterResource(R.drawable.ic_arrow_downward), stringResource(R.string.scroll_to_latest), tint = MaterialTheme.colorScheme.primary)
                         }
                     }
