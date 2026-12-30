@@ -277,6 +277,8 @@ class ConversationModel(
     }
 
     private fun invalidateHistory() {
+        // Keep the old chat visible, but never map a new index onto its stale inputs.
+        navigation.historyReady = false
         navigation.reset()
         chat.earlier = null
         historyGeneration = cached.historyGeneration
@@ -592,6 +594,9 @@ class ConversationModel(
                 .collect { (state, rendered) ->
                     if (log === conversation) cached.chat = state to rendered
                     showChat(state, rendered)
+                    if (log === conversation && revision != null && state.events === log.state.value.events) {
+                        navigation.historyReady = true
+                    }
                 }
         }
         // Queued messages follow the conversation at once rather than through the renderer, so that what a read of them
@@ -658,6 +663,7 @@ class ConversationModel(
      * the preview stream starts afresh.
      */
     private fun showCached() {
+        navigation.historyReady = false
         cached.chat?.let { (state, rendered) ->
             showChat(state, RenderedChat(rendered.history, emptyList(), rendered.pending, rendered.status, emptySet(), rendered.turn))
             chat.queued = queuedMessages(state.pendingMessages)

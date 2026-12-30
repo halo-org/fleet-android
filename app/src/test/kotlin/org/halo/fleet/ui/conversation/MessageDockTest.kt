@@ -12,6 +12,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasScrollAction
@@ -107,10 +108,10 @@ class MessageDockTest {
             ApiResponse(FleetJson.parseToJsonElement(json), "500")
         }, Dispatchers.Unconfined)
         show(MessageNavigation(service) {})
-        compose.onNodeWithText("3 / 3").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Browse your messages").assertIsDisplayed()
         compose.runOnIdle { chat.history += ChatItem.AgentReply("event:481", emptyList(), "Next") }
         compose.mainClock.advanceTimeBy(500)
-        compose.onNodeWithText("3 / 3").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Browse your messages").assertIsDisplayed()
         assertEquals(listOf("/agents/7/message-index?limit=1&around=400"), calls)
     }
 
@@ -127,15 +128,87 @@ class MessageDockTest {
     fun `a partial chat uses one global marker while scrolling and prepending`() {
         chat.older = OlderHistory.Available
         show()
-        compose.onNodeWithText("151 / 181").assertIsDisplayed()
+        compose.onNodeWithText("151 / 181").assertDoesNotExist()
+        val ruler = compose.onNodeWithContentDescription("Browse your messages")
+        fun checkPosition(expected: Int) {
+            ruler.performClick()
+            compose.runOnIdle {
+                val panel = navigation.panel!!
+                assertEquals(expected, panel.position)
+                assertEquals(181, panel.total)
+                assertEquals("Question ${expected - 1}", panel.preview?.preview)
+            }
+            compose.onNodeWithContentDescription("Close").performClick()
+        }
+        checkPosition(151)
         compose.onNode(hasScrollAction()).performScrollToIndex(35)
-        compose.onNodeWithText("136 / 181").assertIsDisplayed()
+        checkPosition(136)
         compose.runOnIdle {
             chat.history = (80..99).map { ChatItem.UserMessage("event:$it", "Older $it", emptyList()) } + chat.history
         }
-        compose.onNodeWithText("136 / 181").assertIsDisplayed()
+        checkPosition(136)
         assertEquals(listOf("/agents/7/message-index?limit=1&around=180"), calls)
         assertTrue(ticks.isEmpty())
+    }
+
+    @Test
+    fun `adjacent ticks share a pending page and reopening keeps it until history resets`() {
+        val reply = CompletableDeferred<Unit>()
+        val service = MessageIndex("7", { path ->
+            calls += path
+            val rows = if ("limit=1&" in path) 181..181 else {
+                reply.await()
+                1..61
+            }
+            val messages = rows.joinToString { """{"position":$it,"cursor":"${it - 1}","preview":"Item $it"}""" }
+            ApiResponse(FleetJson.parseToJsonElement("""{"total":181,"messages":[$messages]}"""), "500")
+        }, Dispatchers.Unconfined)
+        chat.older = OlderHistory.Available
+        val nav = MessageNavigation(service) {}
+        show(nav)
+        val ruler = compose.onNodeWithContentDescription("Browse your messages")
+        ruler.performClick()
+        compose.runOnIdle { nav.panel!!.select(30) }
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(150)
+        assertEquals(2, calls.size)
+        compose.runOnIdle { nav.panel!!.select(31) }
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(150)
+        assertEquals(2, calls.size)
+        reply.complete(Unit)
+        compose.onNodeWithText("Item 31").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Close").performClick()
+        ruler.performClick()
+        compose.runOnIdle {
+            nav.panel!!.select(14)
+            assertEquals("Item 14", nav.panel!!.preview?.preview)
+            assertEquals(2, calls.size)
+            nav.reset()
+        }
+        compose.waitForIdle()
+        ruler.performClick()
+        compose.runOnIdle {
+            nav.panel!!.select(14)
+            assertEquals(null, nav.panel!!.preview)
+        }
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(500)
+        compose.onNodeWithText("Item 14").assertIsDisplayed()
+        assertEquals(4, calls.size)
+    }
+
+    @Test
+    fun `an open callback from before a reset cannot restore an old selection`() {
+        chat.older = OlderHistory.Available
+        show()
+        val open = compose.onNodeWithContentDescription("Browse your messages").fetchSemanticsNode()
+            .config[SemanticsActions.OnClick].action!!
+        compose.runOnIdle {
+            navigation.reset()
+            assertEquals(false, open())
+            assertEquals(null, navigation.panel)
+        }
     }
 
     @Test
@@ -161,6 +234,54 @@ class MessageDockTest {
         val count = ticks.size
         compose.onNodeWithContentDescription("Close").performClick()
         assertEquals(count, ticks.size)
+    }
+
+    @Test
+    fun `every slow adjacent selection ticks but rapid changes coalesce`() {
+        show()
+        val ruler = compose.onNodeWithContentDescription("Browse your messages")
+        ruler.performClick()
+        ruler.performTouchInput {
+            val step = Offset(width / 80f, 0f)
+            down(center + step * 10f)
+            repeat(5) { moveBy(step, 100) }
+            moveBy(Offset.Zero, 100)
+            up()
+        }
+        compose.runOnIdle {
+            assertEquals(56, navigation.panel!!.position)
+            assertEquals(List(5) { HapticFeedbackType.SegmentTick }, ticks)
+            ticks.clear()
+        }
+        ruler.performTouchInput {
+            val step = Offset(width / 80f, 0f)
+            down(center + step * 15f)
+            repeat(12) { moveBy(step, 8) }
+            up()
+        }
+        compose.runOnIdle {
+            assertEquals(68, navigation.panel!!.position)
+            assertEquals(4, ticks.size)
+        }
+    }
+
+    @Test
+    fun `holding the mini and dragging follows the same track as starting expanded`() {
+        show()
+        val ruler = compose.onNodeWithContentDescription("Browse your messages")
+        ruler.performTouchInput { down(center) }
+        compose.runOnIdle { assertEquals(51, navigation.panel!!.position) }
+        val track = ruler.fetchSemanticsNode().boundsInRoot
+        fun drag() {
+            for (i in listOf(2, 3, 6, 7)) {
+                compose.onRoot().performTouchInput { moveTo(Offset(track.left + track.width * i / 8, track.center.y)) }
+                compose.runOnIdle { assertEquals(1 + i * 10, navigation.panel!!.position) }
+            }
+            compose.onRoot().performTouchInput { up() }
+        }
+        drag()
+        ruler.performTouchInput { down(center) }
+        drag()
     }
 
     @Test
@@ -219,7 +340,7 @@ class MessageDockTest {
         compose.onNodeWithContentDescription("Search your messages").performTextInput("Question 123")
         compose.waitForIdle()
         compose.waitUntil(timeoutMillis = 5000) { navigation.panel?.preview?.cursor == "123" }
-        compose.onNodeWithText("Go to 24").performClick()
+        compose.onNodeWithText("Jump").performClick()
         compose.runOnIdle {
             assertEquals("event:123", chat.position!!.invoke().key)
             chat.history = listOf(ChatItem.UserMessage("event:2", "Earlier", emptyList())) + chat.history
@@ -254,7 +375,7 @@ class MessageDockTest {
         compose.onNodeWithContentDescription("Search your messages").performTextInput("Old")
         compose.waitForIdle()
         compose.waitUntil(timeoutMillis = 5000) { navigation.panel?.preview?.cursor == "7" }
-        compose.onNodeWithText("Go to 8").performClick()
+        compose.onNodeWithText("Jump").performClick()
         compose.onNodeWithText("Old question").assertIsDisplayed()
         compose.onNodeWithText("Back to chat").assertDoesNotExist()
         compose.onNodeWithContentDescription("Back to reading").assertDoesNotExist()
@@ -263,7 +384,7 @@ class MessageDockTest {
             assertTrue(chat.position!!.invoke().end)
             assertEquals("event:100", chat.history.first().key)
         }
-        assertEquals(5, calls.count { "?limit=1&" !in it })
+        assertEquals(4, calls.count { "?limit=1&" !in it })
     }
 
     @Test
@@ -285,7 +406,7 @@ class MessageDockTest {
         compose.onNodeWithContentDescription("Browse your messages").performTouchInput { swipeLeft() }
         val target = compose.runOnIdle { navigation.panel!!.position }
         assertTrue(target < 30)
-        compose.onNodeWithText("Go to $target").performTouchInput { click() }
+        compose.onNodeWithText("Jump").performTouchInput { click() }
         compose.onNodeWithContentDescription("Scroll to latest").assertIsDisplayed()
         compose.onNodeWithText("Let’s start with the API.").assertIsDisplayed()
     }
@@ -297,6 +418,8 @@ class MessageDockTest {
         chat.older = OlderHistory.Available
         compose.setContent { ChatList(chat, images, {}, {}, navigation = delayed) }
         val ruler = compose.onNodeWithContentDescription("Browse your messages")
+        val mini = ruler.fetchSemanticsNode().boundsInRoot
+        val target = mini.center - Offset(mini.width * .25f, 0f)
         ruler.performTouchInput {
             down(center)
             moveTo(center - Offset(center.x * .5f, 0f))
@@ -306,9 +429,11 @@ class MessageDockTest {
             """{"total":24000,"messages":[{"position":23970,"cursor":"150","preview":"Reading"}]}"""
         ), "700"))
         compose.waitForIdle()
-        compose.runOnIdle { assertTrue(delayed.panel!!.position in 5700..6300) }
+        val full = ruler.fetchSemanticsNode().boundsInRoot
+        val expected = 1 + ((target.x - full.left) / full.width * 23999).toInt()
+        compose.runOnIdle { assertTrue(delayed.panel!!.position in expected - 1..expected + 1) }
         compose.onRoot().performTouchInput { up() }
-        compose.runOnIdle { assertTrue(delayed.panel!!.position in 5700..6300) }
+        compose.runOnIdle { assertTrue(delayed.panel!!.position in expected - 1..expected + 1) }
     }
 
     @Test

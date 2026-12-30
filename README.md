@@ -157,10 +157,10 @@ search anywhere in chat. Taller, thicker ticks mark matches.
 
 The arrows at the ends of the ruler step one message at a time. Hold either
 arrow to keep moving. The arrows around the match count skip between search
-results. Only **Go to** or Enter moves the chat. Scroll in either direction
+results. Only **Jump** or Enter moves the chat. Scroll in either direction
 from there, or tap the down arrow for the latest message.
 
-The small ruler shows your position among all your messages. Until the
+The small ruler marks your place without numbering messages. Until the
 [message index](MESSAGE_INDEX.md) confirms the total, it shows plain ticks
 without a marker. On older servers, opening the ruler lets you browse and
 search just the loaded messages. A complete chat needs no index lookup.

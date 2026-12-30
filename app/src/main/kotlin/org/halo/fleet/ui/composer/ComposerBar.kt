@@ -76,6 +76,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -292,27 +293,29 @@ internal fun ComposerInput(
                 // The row keeps its last tiles while it goes.
                 var tiles by remember { mutableStateOf(draft.images) }
                 if (draft.images.isNotEmpty()) tiles = draft.images
-                AnimatedVisibility(
-                    visible = draft.images.isNotEmpty(),
-                    enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec(), expandFrom = Alignment.Bottom) +
-                        fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
-                    exit = shrinkVertically(MaterialTheme.motionScheme.defaultSpatialSpec(), shrinkTowards = Alignment.Bottom) +
-                        fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
-                ) {
-                    AttachmentTiles(
-                        tiles,
-                        images,
-                        enabled = attachEnabled,
-                        onRetry = onRetry,
-                        onRemove = onRemove,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
+                val overlay = LocalEnclosingOverlay.current
+                Column(Modifier.onSizeChanged { overlay?.attachments = it.height }) {
+                    AnimatedVisibility(
+                        visible = draft.images.isNotEmpty(),
+                        enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec(), expandFrom = Alignment.Bottom) +
+                            fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
+                        exit = shrinkVertically(MaterialTheme.motionScheme.defaultSpatialSpec(), shrinkTowards = Alignment.Bottom) +
+                            fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
+                    ) {
+                        AttachmentTiles(
+                            tiles,
+                            images,
+                            enabled = attachEnabled,
+                            onRetry = onRetry,
+                            onRemove = onRemove,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
                 }
                 // The field alone gives way when room is short, after the tiles and actions have theirs.
                 // It eases to its new height a line at a time as text comes and goes, and more slowly over larger changes.
                 val lineHeight = MaterialTheme.typography.bodyLarge.lineHeight
                 val motion = MaterialTheme.motionScheme
-                val overlay = LocalEnclosingOverlay.current
                 val step = with(LocalDensity.current) { lineHeight.toPx() } * 1.5f
                 InterceptPlatformTextInput(ComposerKeyboard) {
                     TextField(
@@ -364,7 +367,7 @@ internal fun ComposerInput(
                 }
                 supporting()
                 Row(
-                    Modifier.fillMaxWidth().padding(start = 4.dp, end = 6.dp, bottom = 6.dp),
+                    Modifier.fillMaxWidth().onSizeChanged { overlay?.actions = it.height }.padding(start = 4.dp, end = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {

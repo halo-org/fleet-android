@@ -300,6 +300,25 @@ class ConversationModelTest {
     }
 
     @Test
+    fun `a reset cannot combine a new index with the history still on screen`() = runTest {
+        fleet.agent(listOf(input("2"), input("1")))
+        val model = model()
+        model.start()
+        runCurrent()
+        fleet.agent(listOf(input("1")))
+        val answer = fleet.answers.getValue(FIRST_PAGE)
+        fleet.answers[FIRST_PAGE] = {
+            assertEquals(listOf("event:1", "event:2"), model.keys)
+            assertEquals(false, model.navigation.historyReady)
+            answer()
+        }
+        fleet.streams.getValue(UPDATES).trySend(SubscriptionUpdate.Reset(410))
+        runCurrent()
+        assertEquals(listOf("event:1"), model.keys)
+        assertTrue(model.navigation.historyReady)
+    }
+
+    @Test
     fun `an agent already deleted is not read`() = runTest {
         val agents = agents()
         agents.deleteTree("7", null)

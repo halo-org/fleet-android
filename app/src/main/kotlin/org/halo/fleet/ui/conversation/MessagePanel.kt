@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
@@ -63,13 +64,16 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import org.halo.fleet.R
 
 @Composable
-internal fun MessagePanel(panel: MessageSelection, tight: Boolean, dismiss: () -> Unit, loadOlder: () -> Unit) {
+internal fun MessagePanel(panel: MessageSelection, height: Dp, dismiss: () -> Unit, loadOlder: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val focus = remember { FocusRequester() }
     val older = remember { FocusRequester() }
@@ -77,9 +81,18 @@ internal fun MessagePanel(panel: MessageSelection, tight: Boolean, dismiss: () -
     val field = remember(panel) { TextFieldState(panel.query) }
     LaunchedEffect(field) { snapshotFlow { field.text.toString() }.collect(panel::edit) }
     val search = panel.query.isNotEmpty()
-    val compact = LocalDensity.current.fontScale > 1.25f
-    val mayJump = !panel.jumping && panel.preview != null && field.text.toString() == panel.query
-    fun jump() { if (mayJump) panel.jumping = true }
+    val density = LocalDensity.current
+    val compact = density.fontScale > 1.25f
+    val largeCount = compact && panel.hits.size >= 1000
+    // Keep all three touch rows. Give up a line at a time rather than
+    // collapsing the entire preview when the keyboard costs a few dp.
+    val line = with(density) { MaterialTheme.typography.bodyLarge.lineHeight.toDp() }
+    val room = height - 48.dp * 3 - if (panel.limited) 48.dp else 0.dp
+    val lines = ((room - 20.dp) / line).toInt().coerceIn(1, 3)
+    val spacing = ((room - line * lines) / (if (panel.limited) 31.dp else 43.dp)).coerceIn(0.1f, 1f)
+    val displayed = panel.preview
+    val mayJump = !panel.jumping && !panel.searching && displayed != null && field.text.toString() == panel.query
+    fun jump() { if (mayJump) panel.jump(field.text.toString(), displayed) }
     LaunchedEffect(panel) { if (panel.focusSearch) focus.requestFocus() else older.requestFocus() }
     Column(
         Modifier.fillMaxWidth().onPreviewKeyEvent { event ->
@@ -96,7 +109,7 @@ internal fun MessagePanel(panel: MessageSelection, tight: Boolean, dismiss: () -
                 else -> return@onPreviewKeyEvent false
             }
             true
-        }.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = if (tight) 2.dp else 12.dp),
+        }.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp * spacing),
     ) {
         val label = stringResource(R.string.message_search)
         Row(
@@ -116,7 +129,7 @@ internal fun MessagePanel(panel: MessageSelection, tight: Boolean, dismiss: () -
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 decorator = { input ->
                     Box(Modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
-                        if (!search) Text(label, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (field.text.isEmpty()) Text(label, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         input()
                     }
                 },
@@ -130,28 +143,22 @@ internal fun MessagePanel(panel: MessageSelection, tight: Boolean, dismiss: () -
                 Text(stringResource(R.string.message_loaded_only), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
                 TextButton(loadOlder) { Text(stringResource(R.string.message_load_earlier)) }
             }
-        } else if (!tight) Spacer(Modifier.height(12.dp))
+        } else Spacer(Modifier.height(12.dp * spacing))
         if (panel.searchFailed || panel.previewFailed || panel.jumpFailed) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.message_failed), Modifier.weight(1f))
-                TextButton({ if (panel.jumpFailed) jump() else panel.retry++ }) { Text(stringResource(R.string.retry)) }
+                TextButton({ if (panel.jumpFailed) jump() else panel.retryRead() }) { Text(stringResource(R.string.retry)) }
             }
         } else {
-            Preview(panel, if (tight) 1 else 3)
+            Preview(panel, lines)
         }
-        if (!tight) Spacer(Modifier.height(7.dp))
+        Spacer(Modifier.height(7.dp * spacing))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f).padding(end = 8.dp)) {
                 if (search && !panel.searching && !panel.searchFailed) MatchCounter(panel, compact)
             }
-            val number = messageNumber(if (panel.opening) 0 else panel.position)
-            val go = stringResource(R.string.message_go, number)
-            Button(::jump, modifier = Modifier.semantics { if (compact && !panel.opening && panel.position > 0) contentDescription = go }, enabled = mayJump, contentPadding = PaddingValues(horizontal = if (compact) 12.dp else 18.dp)) {
-                Text(when {
-                    panel.opening || panel.position == 0 -> stringResource(R.string.message_jump)
-                    compact -> number
-                    else -> go
-                }, maxLines = 1)
+            Button(::jump, enabled = mayJump, contentPadding = PaddingValues(horizontal = if (largeCount) 8.dp else if (compact) 12.dp else 18.dp)) {
+                Text(stringResource(R.string.message_jump), maxLines = 1, style = if (largeCount) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge)
             }
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
@@ -159,7 +166,7 @@ internal fun MessagePanel(panel: MessageSelection, tight: Boolean, dismiss: () -
             MessageRuler(
                 if (panel.opening) 0 else panel.total,
                 if (panel.opening) 0 else panel.position,
-                Modifier.weight(1f).padding(horizontal = 4.dp), panel, labels = !tight,
+                Modifier.weight(1f).padding(horizontal = 4.dp), panel,
             ) { panel }
             MessageStep(panel, 1)
         }
@@ -194,7 +201,12 @@ private fun MatchCounter(panel: MessageSelection, compact: Boolean) {
                 Icon(painterResource(R.drawable.ic_chevron_right), stringResource(R.string.match_earlier), Modifier.size(20.dp).rotate(180f), tint = colors.onTertiaryContainer)
             }
             Box(Modifier.weight(1f, fill = false).widthIn(min = 50.dp), contentAlignment = Alignment.Center) {
-                Text(count, maxLines = 1, style = style, color = colors.onTertiaryContainer, overflow = TextOverflow.Ellipsis)
+                val label = if (size >= 1000) MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.sp) else style
+                Text(
+                    count, maxLines = 1, textAlign = TextAlign.Center, style = label,
+                    autoSize = TextAutoSize.StepBased(minFontSize = 6.sp, maxFontSize = label.fontSize),
+                    color = colors.onTertiaryContainer, overflow = TextOverflow.Ellipsis,
+                )
             }
             IconButton({ match(1) }, enabled = !panel.jumping) {
                 Icon(painterResource(R.drawable.ic_chevron_right), stringResource(R.string.match_later), Modifier.size(20.dp), tint = colors.onTertiaryContainer)
@@ -244,15 +256,24 @@ private fun MessageStep(panel: MessageSelection, by: Int, modifier: Modifier = M
 @Composable
 private fun Preview(panel: MessageSelection, lines: Int) {
     val colors = MaterialTheme.colorScheme
+    val preview = panel.preview
     val text = when {
-        panel.opening || panel.searching || panel.jumping -> stringResource(R.string.loading)
-        panel.total == 0 -> stringResource(R.string.message_no_inputs)
-        else -> panel.preview?.preview?.ifBlank { stringResource(R.string.message_attachment) } ?: stringResource(R.string.loading)
+        preview != null -> preview.preview.ifBlank { stringResource(R.string.message_attachment) }
+        !panel.opening && panel.total == 0 -> stringResource(R.string.message_no_inputs)
+        else -> {
+            var slow by remember { mutableStateOf(false) }
+            LaunchedEffect(panel) { delay(180); slow = true }
+            if (slow) stringResource(R.string.loading) else ""
+        }
     }
     val excerpt = buildAnnotatedString {
-        append(text)
-        val at = text.indexOf(panel.query, ignoreCase = true)
-        if (at >= 0 && panel.query.isNotEmpty() && panel.preview != null) {
+        val match = text.indexOf(panel.query, ignoreCase = true)
+        // On a one-line preview, spend the available characters on the match.
+        val start = if (lines == 1 && match > 10) match else 0
+        if (start > 0) append("… ")
+        val at = length + match - start
+        append(text, start, text.length)
+        if (at >= 0 && panel.query.isNotEmpty() && preview != null) {
             addStyle(
                 SpanStyle(fontWeight = FontWeight.Bold, background = colors.tertiaryContainer, color = colors.onTertiaryContainer),
                 at, at + panel.query.length,

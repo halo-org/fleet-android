@@ -380,6 +380,9 @@ fun WithComposer(
     val navigation = LocalMessageNavigation.current
     val bottom = WindowInsets.safeDrawing
     val motion = MaterialTheme.motionScheme
+    val line = MaterialTheme.typography.bodyLarge.lineHeight
+    val attachments = overlay.attachments
+    val actions = overlay.actions
     // The composer measures before the content, so the chat places itself after it, and draws over it.
     Layout(
         content = {
@@ -411,7 +414,13 @@ fun WithComposer(
     ) { measurables, constraints ->
         // Give long drafts less room while searching, but keep the field above the keyboard.
         val available = (constraints.maxHeight - bottom.getBottom(this)).coerceAtLeast(0)
-        val reserve = if (navigation?.panel != null) minOf(184.dp.roundToPx(), available / 2) else 0
+        val reserve = if (navigation?.panel != null) {
+            // Account for the actual tiles and actions before dividing the remaining space.
+            val chrome = attachments + actions + 44.dp.roundToPx()
+            val lines = if (attachments > 0) 1 else 2
+            val draft = chrome + lines * line.roundToPx()
+            minOf(275.dp.roundToPx(), (available - draft).coerceAtLeast(0))
+        } else 0
         val floating = measurables.getOrNull(1)?.measure(constraints.copy(minHeight = 0, maxHeight = constraints.maxHeight - reserve))
         val main = measurables[0].measure(constraints)
         layout(main.width, main.height) {

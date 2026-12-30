@@ -35,6 +35,8 @@ import androidx.compose.ui.unit.dp
 @Stable
 class BottomOverlay {
     var height by mutableIntStateOf(0)
+    internal var attachments by mutableIntStateOf(0)
+    internal var actions by mutableIntStateOf(0)
 }
 
 /** What floats over the bottom of the lists below, or null when nothing does. */

@@ -93,7 +93,7 @@ internal class MessageIndex(
     }
 
     suspend fun previews(position: Int, query: String): MessagePage {
-        val offset = (position - 1 - PREVIEWS / 2).coerceAtLeast(0)
+        val offset = previewRange(position).first - 1
         val highlight = if (query.isEmpty()) "" else "&highlight=${encode(query)}"
         return page("&offset=$offset$highlight").also { require(it[position] != null) }
     }
@@ -171,8 +171,13 @@ internal class MessageIndex(
         return cursor
     }
 
-    private companion object {
-        const val PREVIEWS = 61
-        const val EVENTS = 100
+    companion object {
+        fun previewRange(position: Int): IntRange {
+            val start = (position - PREVIEWS / 2).coerceAtLeast(1)
+            return start until start + PREVIEWS
+        }
+
+        private const val PREVIEWS = 61
+        private const val EVENTS = 100
     }
 }

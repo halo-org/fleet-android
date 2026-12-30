@@ -367,6 +367,35 @@ internal class MessageSearchScreenshotTest(appearance: Appearance) : ComposerScr
         }
     }
 
+    @Test
+    fun longMessagesAboveKeyboard() = keyboard(attachment = false)
+
+    @Test
+    fun narrowKeyboardWithAttachment() = keyboard(attachment = true)
+
+    private fun keyboard(attachment: Boolean) {
+        assumeTrue(appearance == Appearance.PhoneLight || appearance == Appearance.PhoneLargeFont)
+        RuntimeEnvironment.setQualifiers(if (attachment) "+w320dp-h500dp" else "+h500dp")
+        val history = (1..12345).map { number ->
+            val text = if (number == 12345) "Can we preserve invoices created during the migration if we roll back? Include a checklist for testing the change."
+                else "Check invoice $number."
+            ChatItem.UserMessage("event:$number", text, emptyList())
+        }
+        val selection = MessageSelection(LoadedMessages(history), null, true, null)
+        kotlinx.coroutines.runBlocking {
+            selection.edit("invoice")
+            selection.search()
+        }
+        val chat = ChatState(load = LoadState.Ready, history = history)
+        chat.navigation = MessageNavigation(MessageIndex("7", { error("Local only") })) {}.apply { panel = selection }
+        captureScreen(if (attachment) "message_search_attachment" else "message_search_keyboard") {
+            val text = (1..10).joinToString("\n") { "Step $it of the rollback checklist" }
+            val files = if (attachment) listOf(Attachment("Call.m4a", 200, null, null, AttachmentStatus.Ready("81"), "audio/mp4")) else emptyList()
+            val draft = remember { Draft("7", TextFieldState(text), files) }
+            AgentWithComposer(chat, draft, ComposerAction.Send(enabled = true, chooseDelivery = false))
+        }
+    }
+
     companion object {
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")

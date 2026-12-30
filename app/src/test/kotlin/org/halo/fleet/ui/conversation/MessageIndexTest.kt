@@ -2,6 +2,8 @@ package org.halo.fleet.ui.conversation
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.halo.fleet.api.ApiError
 import org.halo.fleet.api.ApiResponse
@@ -91,6 +93,32 @@ class MessageIndexTest {
     }
 
     @Test
+    fun `jump accepts only the preview and query still displayed`() {
+        val panel = MessageSelection(loaded, "8", true, null)
+        val displayed = panel.preview
+        panel.jump("invoice", displayed)
+        assertNull(panel.jumpCursor)
+        panel.select(2)
+        panel.jump("", displayed)
+        assertNull(panel.jumpCursor)
+        panel.jump("", panel.preview)
+        assertEquals("15", panel.jumpCursor)
+    }
+
+    @Test
+    fun `a late local excerpt cannot replace a new query`() = runTest {
+        val panel = MessageSelection(loaded, "18", true, null)
+        panel.edit("text")
+        panel.search()
+        val first = launch(start = CoroutineStart.UNDISPATCHED) { panel.loadPreview() }
+        panel.edit("invoice")
+        first.join()
+        panel.search()
+        panel.loadPreview()
+        assertTrue(panel.preview!!.preview.contains("INVOICE 7"))
+    }
+
+    @Test
     fun `a server without the index explicitly narrows search and never walks the event log`() = runTest {
         val selection = MessageSelection(loaded, null, true, index { throw ApiError(404, null, "Not found") })
         selection.open()
@@ -131,6 +159,52 @@ class MessageIndexTest {
         assertEquals(6647, selection.position)
         assertNull(selection.preview)
         assertEquals(3, paths.size)
+    }
+
+    @Test
+    fun `opening before the marker arrives pins the loaded range by a shared input`() = runTest {
+        val service = index { """{"total":216,"messages":[{"position":214,"cursor":"8","preview":"The invoice"}]}""" }
+        val pages = MessagePages()
+        MessageSelection(loaded, "9", false, service, pages).open()
+        val next = MessageSelection(loaded, "15", false, service, pages)
+        next.open()
+        assertEquals(215, next.position)
+        assertEquals("Any changes?", next.preview?.preview)
+        assertEquals(1, paths.size)
+    }
+
+    @Test
+    fun `reopening and revisiting remote pages reuses previews without mixing highlights`() = runTest {
+        val service = index { path ->
+            when {
+                "search=invoice" in path -> """{"positions":[12]}"""
+                "highlight=invoice" in path -> """{"total":216,"messages":[{"position":12,"cursor":"4","preview":"… invoice"}]}"""
+                "offset=0" in path -> """{"total":216,"messages":[{"position":12,"cursor":"4","preview":"First"}]}"""
+                "offset=52" in path -> """{"total":216,"messages":[{"position":83,"cursor":"5","preview":"Second"}]}"""
+                else -> error(path)
+            }
+        }
+        val pages = MessagePages()
+        val last = MessagePreview(216, "18", "Last")
+        pages.pin(MessagePage(216, listOf(last)), MessageMarker("18", 216, 216))
+        repeat(2) {
+            val panel = MessageSelection(loaded, "15", false, service, pages)
+            assertFalse(panel.opening)
+            panel.open()
+            assertEquals("Any changes?", panel.preview?.preview)
+            for ((at, expected) in listOf(12 to "First", 83 to "Second", 12 to "First")) {
+                panel.select(at)
+                panel.loadPreview()
+                assertEquals(expected, panel.preview?.preview)
+            }
+            panel.edit("invoice")
+            panel.search()
+            panel.loadPreview()
+            assertEquals("… invoice", panel.preview?.preview)
+            panel.edit("")
+            assertEquals("First", panel.preview?.preview)
+        }
+        assertEquals(3, paths.count { "offset=" in it })
     }
 
     @Test

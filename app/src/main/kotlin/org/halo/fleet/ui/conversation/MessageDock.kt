@@ -28,7 +28,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -74,6 +73,8 @@ internal fun MessageDock(
     history: List<ChatItem>,
     loadOlder: () -> Unit,
 ) {
+    if (!navigation.historyReady) return
+    val generation = navigation.generation
     val overlay = LocalBottomOverlay.current
     val inset = with(LocalDensity.current) { (overlay?.height ?: 0).toDp() }
     val focus = LocalFocusManager.current
@@ -82,16 +83,25 @@ internal fun MessageDock(
     val loadedFrom = if (chat.earlier == null) chat.loadedFrom else null
     val loaded = remember(history, loadedFrom) { LoadedMessages(history, loadedFrom) }
     val partial = chat.earlier?.let { it.before != null || chat.hasGap } ?: (chat.older != OlderHistory.None)
-    val marker = if (partial) {
+    val pages = if (partial) {
         val latest = if (chat.earlier == null) loaded.lastInput else remember(chat.history) {
             chat.history.lastOrNull { it is ChatItem.UserMessage }?.key?.let(::eventCursor)
         }
-        rememberMarker(navigation, loaded, latest, scroll.showLatest && panel == null)
+        remember(navigation, generation, latest) { MessagePages() }
     } else null
+    if (pages != null && scroll.showLatest && panel == null) LoadMarker(navigation.index, pages, loaded)
+    val marker = pages?.marker?.takeIf { it.end == loaded.end }
     fun anchor(): String? = chat.position?.invoke()?.cursor
-    fun open(search: Boolean): MessageSelection {
+    fun open(search: Boolean): MessageSelection? {
+        if (!navigation.historyReady || generation != navigation.generation) return null
         if (!search) focus.clearFocus()
-        return MessageSelection(loaded, anchor(), search, navigation.index.takeIf { partial }).also { navigation.panel = it }
+        val selection = if (pages == null) {
+            MessageSelection(loaded, anchor(), search, null)
+        } else {
+            MessageSelection(loaded, anchor(), search, navigation.index, pages)
+        }
+        navigation.panel = selection
+        return selection
     }
     fun dismiss() {
         focus.clearFocus()
@@ -137,10 +147,10 @@ internal fun MessageDock(
     if (panel != null) {
         LaunchedEffect(panel) { panel.open() }
         LaunchedEffect(panel, panel.opening, panel.query, panel.retry) { panel.search() }
-        LaunchedEffect(panel, panel.opening, panel.query, panel.searching, panel.position, panel.retry) { panel.loadPreview() }
-        LaunchedEffect(panel, panel.jumping) {
-            if (!panel.jumping) return@LaunchedEffect
-            val cursor = panel.preview?.cursor ?: return@LaunchedEffect
+        val request = panel.previewRequest
+        if (request != null) LaunchedEffect(panel, panel.query, request) { panel.loadPreview() }
+        val cursor = panel.jumpCursor
+        if (cursor != null) LaunchedEffect(panel, cursor) {
             if (navigation.panel !== panel) return@LaunchedEffect
             val key = "event:$cursor"
             val local = currentHistory.indexOfFirst { it.key == key }
@@ -167,11 +177,11 @@ internal fun MessageDock(
                     dismiss()
                 }
             } catch (cancel: CancellationException) {
-                panel.jumping = false
+                panel.jumpCursor = null
                 throw cancel
             } catch (_: Exception) {
                 panel.jumpFailed = true
-                panel.jumping = false
+                panel.jumpCursor = null
             }
         }
     }
@@ -198,8 +208,7 @@ internal fun MessageDock(
                 }
             }
         }
-        val numbered = current > 0 && maxWidth >= 360.dp && LocalDensity.current.fontScale <= 1.3f
-        val tight = maxHeight < (if (shown?.limited == true) 340.dp else 300.dp)
+        val panelHeight = maxHeight - 16.dp
         AnimatedVisibility(
             visible = scroll.showLatest || shown != null,
             enter = fadeIn(motion.fastEffectsSpec()) + slideInVertically(motion.defaultSpatialSpec()) { it / 2 },
@@ -215,13 +224,8 @@ internal fun MessageDock(
                             Icon(painterResource(R.drawable.ic_search), stringResource(R.string.message_search))
                         }
                         Box(Modifier.width(1.dp).height(20.dp).background(MaterialTheme.colorScheme.outlineVariant))
-                        MessageRuler(total, current, Modifier.weight(1f).padding(horizontal = 16.dp), cancel = ::dismiss) {
+                        MessageRuler(total, current, Modifier.weight(1f).padding(start = 15.dp, end = 16.dp), cancel = ::dismiss) {
                             open(false)
-                        }
-                        if (numbered) {
-                            Box(Modifier.height(48.dp).clickable { open(false) }.padding(end = 4.dp), contentAlignment = Alignment.Center) {
-                                Text(stringResource(R.string.message_progress, messageNumber(current), messageNumber(total)), style = MaterialTheme.typography.labelMedium)
-                            }
                         }
                         IconButton(chat::showLatest) {
                             Icon(painterResource(R.drawable.ic_arrow_downward), stringResource(R.string.scroll_to_latest), tint = MaterialTheme.colorScheme.primary)
@@ -229,7 +233,7 @@ internal fun MessageDock(
                     }
                 },
             ) {
-                if (shown != null) MessagePanel(shown, tight, ::dismiss) {
+                if (shown != null) MessagePanel(shown, panelHeight, ::dismiss) {
                     dismiss()
                     loadOlder()
                 }
@@ -241,31 +245,28 @@ internal fun MessageDock(
 /** New inputs change the total even when the reader is far from live history.
  * Prepending history, on the other hand, leaves the end of the range in place. */
 @Composable
-private fun rememberMarker(navigation: MessageNavigation, loaded: LoadedMessages, latest: String?, visible: Boolean): MessageMarker? {
-    val end = loaded.end ?: return null
+private fun LoadMarker(index: MessageIndex, pages: MessagePages, loaded: LoadedMessages) {
+    val end = loaded.end ?: return
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    var marker by remember(navigation, navigation.generation, end, latest) { mutableStateOf<MessageMarker?>(null) }
-    if (visible && marker == null) {
-        LaunchedEffect(lifecycle, navigation, navigation.generation, end, latest) {
-            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                // A fleeting glimpse of the dock, or opening it immediately, needs no lookup.
-                delay(150)
-                val page = try {
-                    navigation.index.open(end, limit = 1)
-                } catch (cancel: CancellationException) {
-                    throw cancel
-                } catch (_: Exception) {
-                    null
-                } ?: return@repeatOnLifecycle
-                currentCoroutineContext().ensureActive()
-                val row = page.messages.singleOrNull() ?: return@repeatOnLifecycle
-                if (loaded.lastInput == null || row.cursor == end) {
-                    marker = MessageMarker(end, row.position, page.total)
-                }
+    if (pages.marker?.end == end) return
+    LaunchedEffect(lifecycle, pages, end) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            // A fleeting glimpse of the dock, or opening it immediately, needs no lookup.
+            delay(150)
+            val page = try {
+                index.open(end, limit = 1)
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                null
+            } ?: return@repeatOnLifecycle
+            currentCoroutineContext().ensureActive()
+            val row = page.messages.singleOrNull() ?: return@repeatOnLifecycle
+            if (loaded.lastInput == null || row.cursor == end) {
+                pages.pin(page, MessageMarker(end, row.position, page.total))
             }
         }
     }
-    return marker
 }
 
 /** One outline and one shadow, including mid-gesture. Measure each face at its final width so
