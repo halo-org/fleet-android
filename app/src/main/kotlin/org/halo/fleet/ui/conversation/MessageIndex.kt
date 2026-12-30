@@ -81,10 +81,10 @@ internal class MessageIndex(
     private var unsupported = false
 
     /** Probe only on demand. Remember a missing endpoint for this screen, but not a transient failure. */
-    suspend fun open(cursor: String?): MessagePage? {
+    suspend fun open(cursor: String?, limit: Int = PREVIEWS): MessagePage? {
         if (unsupported) return null
         return try {
-            page(cursor?.let { "&around=${checked(it)}" }.orEmpty())
+            page(cursor?.let { "&around=${checked(it)}" }.orEmpty(), limit)
         } catch (error: ApiError) {
             if (error.status != 404) throw error
             unsupported = true
@@ -98,11 +98,11 @@ internal class MessageIndex(
         return page("&offset=$offset$highlight").also { require(it[position] != null) }
     }
 
-    private suspend fun page(parameters: String): MessagePage {
-        val response = read("$base/message-index?limit=$PREVIEWS$parameters")
+    private suspend fun page(parameters: String, limit: Int = PREVIEWS): MessagePage {
+        val response = read("$base/message-index?limit=$limit$parameters")
         return withContext(decoding) {
             val page = FleetJson.decodeFromJsonElement(MessagePage.serializer(), response.data ?: JsonNull)
-            require(page.total >= 0 && page.messages.size <= PREVIEWS && page.messages.isEmpty() == (page.total == 0))
+            require(page.total >= 0 && page.messages.size <= limit && page.messages.isEmpty() == (page.total == 0))
             var last: MessagePreview? = null
             for (row in page.messages) {
                 checked(row.cursor)

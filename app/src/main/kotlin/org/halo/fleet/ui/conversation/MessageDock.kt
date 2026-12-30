@@ -41,7 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
@@ -52,11 +52,16 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import org.halo.fleet.R
+import org.halo.fleet.ui.back.BackGestureEasing
 import org.halo.fleet.ui.back.animationsOn
 
 internal val LocalMessageNavigation = staticCompositionLocalOf<MessageNavigation?> { null }
@@ -74,8 +79,15 @@ internal fun MessageDock(
     val focus = LocalFocusManager.current
     val panel = navigation.panel
     val currentHistory by rememberUpdatedState(history)
-    val loaded = remember(history) { LoadedMessages(history) }
+    val loadedFrom = if (chat.earlier == null) chat.loadedFrom else null
+    val loaded = remember(history, loadedFrom) { LoadedMessages(history, loadedFrom) }
     val partial = chat.earlier?.let { it.before != null || chat.hasGap } ?: (chat.older != OlderHistory.None)
+    val marker = if (partial) {
+        val latest = if (chat.earlier == null) loaded.lastInput else remember(chat.history) {
+            chat.history.lastOrNull { it is ChatItem.UserMessage }?.key?.let(::eventCursor)
+        }
+        rememberMarker(navigation, loaded, latest, scroll.showLatest && panel == null)
+    } else null
     fun anchor(): String? = chat.position?.invoke()?.cursor
     fun open(search: Boolean): MessageSelection {
         if (!search) focus.clearFocus()
@@ -88,28 +100,30 @@ internal fun MessageDock(
     val scope = rememberCoroutineScope()
     val motion = MaterialTheme.motionScheme
     val expansion = remember { Animatable(0f) }
+    val back = remember { Animatable(0f) }
     // Keep the outgoing content just for drawing. Its reads and focus end immediately.
     var outgoing by remember { mutableStateOf<MessageSelection?>(null) }
     val shown = panel ?: outgoing
     LaunchedEffect(panel) {
         if (panel != null) {
             outgoing = panel
+            if (back.value > 0f) launch { back.animateTo(0f, motion.fastSpatialSpec()) }
             expansion.animateTo(1f, motion.defaultSpatialSpec())
         } else {
             expansion.animateTo(0f, motion.fastSpatialSpec())
+            back.snapTo(0f)
             outgoing = null
         }
     }
     val resolver = LocalContext.current.contentResolver
     PredictiveBackHandler(enabled = panel != null) { events ->
         val animated = animationsOn(resolver)
-        val from = expansion.value.coerceIn(0f, 1f)
         try {
             events.collect { event ->
-                if (animated) expansion.snapTo(from * (1f - .92f * event.progress))
+                if (animated) back.snapTo(BackGestureEasing.transform(event.progress.coerceIn(0f, 1f)))
             }
         } catch (cancel: CancellationException) {
-            if (navigation.panel === panel) scope.launch { expansion.animateTo(1f, motion.fastSpatialSpec()) }
+            if (navigation.panel === panel) scope.launch { back.animateTo(0f, motion.fastSpatialSpec()) }
             throw cancel
         }
         if (navigation.panel === panel) dismiss()
@@ -167,18 +181,24 @@ internal fun MessageDock(
         contentAlignment = Alignment.BottomCenter,
     ) {
         if (shown != null) {
-            Box(Modifier.fillMaxSize().graphicsLayer { alpha = .55f * expansion.value.coerceIn(0f, 1f) }
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = .55f * expansion.value.coerceIn(0f, 1f) * (1f - .6f * back.value) }
                 .background(MaterialTheme.colorScheme.surface)
                 .clickable(enabled = panel != null, interactionSource = null, indication = null, onClickLabel = stringResource(R.string.close), onClick = ::dismiss))
         }
-        val current by remember(loaded, scroll) {
+        val total = if (partial) marker?.total ?: 0 else loaded.messages.size
+        val current by remember(loaded, scroll, partial, marker) {
             derivedStateOf {
                 val item = if (scroll.following) null else currentHistory.getOrNull(scroll.list.firstVisibleItemIndex)
                 val key = if (item is ChatItem.Fold) item.items.firstOrNull()?.key else item?.key
-                loaded.position(key?.let(::eventCursor))
+                val cursor = key?.let(::eventCursor)
+                when {
+                    !partial -> loaded.position(cursor)
+                    marker == null -> 0
+                    else -> loaded.globalPosition(cursor, marker)
+                }
             }
         }
-        val numbered = !partial && current > 0 && maxWidth >= 360.dp && LocalDensity.current.fontScale <= 1.3f
+        val numbered = current > 0 && maxWidth >= 360.dp && LocalDensity.current.fontScale <= 1.3f
         val tight = maxHeight < (if (shown?.limited == true) 340.dp else 300.dp)
         AnimatedVisibility(
             visible = scroll.showLatest || shown != null,
@@ -187,6 +207,7 @@ internal fun MessageDock(
         ) {
             SeekerSurface(
                 progress = { expansion.value.coerceIn(0f, 1f) },
+                back = { back.value.coerceIn(0f, 1f) },
                 open = panel != null,
                 mini = {
                     Row(Modifier.widthIn(max = 320.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -194,12 +215,12 @@ internal fun MessageDock(
                             Icon(painterResource(R.drawable.ic_search), stringResource(R.string.message_search))
                         }
                         Box(Modifier.width(1.dp).height(20.dp).background(MaterialTheme.colorScheme.outlineVariant))
-                        MessageRuler(loaded.messages.size, current, Modifier.weight(1f).padding(horizontal = 16.dp), cancel = ::dismiss) {
+                        MessageRuler(total, current, Modifier.weight(1f).padding(horizontal = 16.dp), cancel = ::dismiss) {
                             open(false)
                         }
                         if (numbered) {
                             Box(Modifier.height(48.dp).clickable { open(false) }.padding(end = 4.dp), contentAlignment = Alignment.Center) {
-                                Text(messageNumber(current), style = MaterialTheme.typography.labelLarge)
+                                Text(stringResource(R.string.message_progress, messageNumber(current), messageNumber(total)), style = MaterialTheme.typography.labelMedium)
                             }
                         }
                         IconButton(chat::showLatest) {
@@ -217,13 +238,54 @@ internal fun MessageDock(
     }
 }
 
+/** New inputs change the total even when the reader is far from live history.
+ * Prepending history, on the other hand, leaves the end of the range in place. */
+@Composable
+private fun rememberMarker(navigation: MessageNavigation, loaded: LoadedMessages, latest: String?, visible: Boolean): MessageMarker? {
+    val end = loaded.end ?: return null
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var marker by remember(navigation, navigation.generation, end, latest) { mutableStateOf<MessageMarker?>(null) }
+    if (visible && marker == null) {
+        LaunchedEffect(lifecycle, navigation, navigation.generation, end, latest) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                // A fleeting glimpse of the dock, or opening it immediately, needs no lookup.
+                delay(150)
+                val page = try {
+                    navigation.index.open(end, limit = 1)
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (_: Exception) {
+                    null
+                } ?: return@repeatOnLifecycle
+                currentCoroutineContext().ensureActive()
+                val row = page.messages.singleOrNull() ?: return@repeatOnLifecycle
+                if (loaded.lastInput == null || row.cursor == end) {
+                    marker = MessageMarker(end, row.position, page.total)
+                }
+            }
+        }
+    }
+    return marker
+}
+
 /** One outline and one shadow, including mid-gesture. Measure each face at its final width so
  * text never reflows during the transform. Keep the small ruler placed for the initiating drag. */
 @Composable
-private fun SeekerSurface(progress: () -> Float, open: Boolean, mini: @Composable () -> Unit, panel: @Composable () -> Unit) {
+private fun SeekerSurface(progress: () -> Float, back: () -> Float, open: Boolean, mini: @Composable () -> Unit, panel: @Composable () -> Unit) {
+    val outline = RoundedCornerShape(26.dp)
     Surface(
-        modifier = Modifier.widthIn(max = 656.dp).padding(horizontal = 12.dp, vertical = 8.dp),
-        shape = RoundedCornerShape(26.dp), shadowElevation = 6.dp, color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier.widthIn(max = 656.dp).padding(horizontal = 12.dp, vertical = 8.dp).graphicsLayer {
+            val t = progress()
+            shape = outline
+            shadowElevation = lerp(1.dp.toPx(), 6.dp.toPx(), t)
+            // As on a bottom sheet, preview dismissal from the bottom edge. Keep the
+            // content intact throughout the gesture and only collapse after commit.
+            transformOrigin = TransformOrigin(.5f, 1f)
+            val shrink = minOf(.1f, 48.dp.toPx() / size.width, 24.dp.toPx() / size.height)
+            scaleX = 1f - shrink * back() * t
+            scaleY = scaleX
+        },
+        shape = outline, color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
         Layout(content = {
             Box(if (open) Modifier.clearAndSetSemantics {} else Modifier) { mini() }
@@ -236,10 +298,10 @@ private fun SeekerSurface(progress: () -> Float, open: Boolean, mini: @Composabl
             val height = lerp(bar.height, maxOf(bar.height, sheet.height), t)
             layout(width, height) {
                 bar.placeWithLayer((width - bar.width) / 2, height - bar.height) {
-                    alpha = (1f - t * 3f).coerceAtLeast(0f)
+                    alpha = (1f - t * 1.9f).coerceAtLeast(0f)
                 }
                 sheet.placeWithLayer((width - sheet.width) / 2, height - sheet.height) {
-                    alpha = ((t - .16f) / .72f).coerceIn(0f, 1f)
+                    alpha = ((t - .44f) / .55f).coerceIn(0f, 1f)
                     scaleX = .94f + .06f * t
                     scaleY = scaleX
                 }

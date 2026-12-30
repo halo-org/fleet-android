@@ -36,7 +36,6 @@ data class StatusMenu(
     val trace: Boolean? = null,
     /** Whether the menu offers **Subagents**, which it does once the agent is known to have one. */
     val subagents: Boolean = false,
-    val searchMessages: Boolean = false,
 ) {
     companion object {
         /** A subagent's menu, which only switches between chat and Trace and opens its own subagents. */

@@ -96,7 +96,6 @@ enum class MenuAction {
     SnoozeTomorrow,
     SnoozeChoose,
     StopBackground,
-    SearchMessages,
     ShowTrace,
     ShowChat,
     ShowSubagents,
@@ -156,10 +155,7 @@ fun StatusMenuButton(menu: StatusMenu, enabled: Boolean, onAction: (MenuAction) 
                 open = false
                 refocus = true
             },
-            onAction = { action ->
-                if (action == MenuAction.SearchMessages) refocus = false
-                onAction(action)
-            },
+            onAction = onAction,
         )
     }
 }
@@ -431,7 +427,6 @@ private fun mainGroups(menu: StatusMenu): List<List<Item>> = listOf(
         Item(MenuAction.StopBackground, R.string.action_stop_background, R.drawable.ic_stop).takeIf { menu.stopBackground },
     ),
     listOfNotNull(
-        Item(MenuAction.SearchMessages, R.string.message_search, R.drawable.ic_search, quiet = true).takeIf { menu.searchMessages },
         when (menu.trace) {
             false -> Item(MenuAction.ShowTrace, R.string.action_show_trace, R.drawable.ic_timeline, quiet = true)
             true -> Item(MenuAction.ShowChat, R.string.action_show_chat, R.drawable.ic_chat, quiet = true)

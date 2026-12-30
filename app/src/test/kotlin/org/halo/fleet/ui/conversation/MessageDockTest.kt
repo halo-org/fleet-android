@@ -9,6 +9,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasScrollAction
@@ -27,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import org.halo.fleet.api.ApiError
 import org.halo.fleet.api.ApiResponse
 import org.halo.fleet.sync.FleetJson
 import org.halo.fleet.ui.DraftComposer
@@ -54,6 +58,8 @@ class MessageDockTest {
     private val index = MessageIndex("7", { path ->
         calls += path
         val response = when (path) {
+            "/agents/7/message-index?limit=1&around=180" ->
+                """{"total":181,"messages":[{"position":181,"cursor":"180","preview":"Question 180"}]}"""
             "/agents/7/message-index?limit=61&around=150" ->
                 """{"total":181,"messages":[{"position":151,"cursor":"150","preview":"Question 150"}]}"""
             "/agents/7/message-index?search=Old" -> """{"positions":[8]}"""
@@ -70,16 +76,91 @@ class MessageDockTest {
 
     private lateinit var back: OnBackPressedDispatcher
     private var left = false
+    private val ticks = mutableListOf<HapticFeedbackType>()
+    private val feedback = object : HapticFeedback {
+        override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) {
+            ticks += hapticFeedbackType
+        }
+    }
 
     private fun show(nav: MessageNavigation = navigation) {
         compose.setContent {
             back = LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher
             BackHandler { left = true }
-            CompositionLocalProvider(LocalMessageNavigation provides nav) {
+            CompositionLocalProvider(LocalMessageNavigation provides nav, LocalHapticFeedback provides feedback) {
                 ConversationBody(chat, images, false, {}, {}, { chat.restore = it })
             }
         }
         compose.waitForIdle()
+    }
+
+    @Test
+    fun `a reply-only range uses the preceding indexed input and does not refetch on each reply`() {
+        chat.older = OlderHistory.Available
+        chat.loadedFrom = "400"
+        chat.history = listOf(ChatItem.UserMessage("event:50", "Isolated", emptyList())) +
+            (400..480).map { ChatItem.AgentReply("event:$it", emptyList(), "Reply") }
+        chat.restore = ReadingPosition(false, key = "event:450")
+        val service = MessageIndex("7", { path ->
+            calls += path
+            val json = """{"total":3,"messages":[{"position":3,"cursor":"300","preview":"Question"}]}"""
+            ApiResponse(FleetJson.parseToJsonElement(json), "500")
+        }, Dispatchers.Unconfined)
+        show(MessageNavigation(service) {})
+        compose.onNodeWithText("3 / 3").assertIsDisplayed()
+        compose.runOnIdle { chat.history += ChatItem.AgentReply("event:481", emptyList(), "Next") }
+        compose.mainClock.advanceTimeBy(500)
+        compose.onNodeWithText("3 / 3").assertIsDisplayed()
+        assertEquals(listOf("/agents/7/message-index?limit=1&around=400"), calls)
+    }
+
+    @Test
+    fun `partial history makes no index request at the latest message`() {
+        chat.restore = null
+        chat.older = OlderHistory.Available
+        show()
+        compose.mainClock.advanceTimeBy(500)
+        assertTrue(calls.isEmpty())
+    }
+
+    @Test
+    fun `a partial chat uses one global marker while scrolling and prepending`() {
+        chat.older = OlderHistory.Available
+        show()
+        compose.onNodeWithText("151 / 181").assertIsDisplayed()
+        compose.onNode(hasScrollAction()).performScrollToIndex(35)
+        compose.onNodeWithText("136 / 181").assertIsDisplayed()
+        compose.runOnIdle {
+            chat.history = (80..99).map { ChatItem.UserMessage("event:$it", "Older $it", emptyList()) } + chat.history
+        }
+        compose.onNodeWithText("136 / 181").assertIsDisplayed()
+        assertEquals(listOf("/agents/7/message-index?limit=1&around=180"), calls)
+        assertTrue(ticks.isEmpty())
+    }
+
+    @Test
+    fun `with no index the mini never passes off loaded progress as global`() {
+        chat.older = OlderHistory.Available
+        val old = MessageNavigation(MessageIndex("7", { calls += it; throw ApiError(404, null, "Not found") })) {}
+        show(old)
+        compose.onNodeWithText("51 / 81").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Browse your messages").performClick()
+        compose.onNodeWithText("Loaded messages only").assertIsDisplayed()
+        assertEquals(1, calls.size)
+    }
+
+    @Test
+    fun `haptics come from selection changes not from opening or cancelling`() {
+        show()
+        compose.onNodeWithContentDescription("Browse your messages").performClick()
+        assertTrue(ticks.isEmpty())
+        compose.onNodeWithContentDescription("Next message").performClick()
+        assertEquals(listOf(HapticFeedbackType.SegmentTick), ticks)
+        compose.onNodeWithContentDescription("Browse your messages").performTouchInput { swipeLeft() }
+        assertTrue(HapticFeedbackType.SegmentFrequentTick in ticks)
+        val count = ticks.size
+        compose.onNodeWithContentDescription("Close").performClick()
+        assertEquals(count, ticks.size)
     }
 
     @Test
@@ -182,7 +263,7 @@ class MessageDockTest {
             assertTrue(chat.position!!.invoke().end)
             assertEquals("event:100", chat.history.first().key)
         }
-        assertEquals(5, calls.size)
+        assertEquals(5, calls.count { "?limit=1&" !in it })
     }
 
     @Test

@@ -490,10 +490,9 @@ fun AgentScreenContent(
     // Not while back previews this screen under another, which has the next back.
     ViewBackHandler(backToChat, enabled = inTrace && chrome.onTop) { onShowTrace(false) }
     val navigation = chat.navigation?.takeIf { chrome.onTop && !trace.showing }
-    val canSearch = navigation != null && chat.load == LoadState.Ready
     DetailScreen(
         modifier = Modifier.onPreviewKeyEvent { event ->
-            if (canSearch &&
+            if (navigation != null && chat.load == LoadState.Ready &&
                 event.type == KeyEventType.KeyDown && event.isCtrlPressed && event.key == Key.K
             ) {
                 navigation.shortcut++
@@ -526,9 +525,8 @@ fun AgentScreenContent(
         },
         actions = {
             if (shownMenu != null) {
-                StatusMenuButton(shownMenu.copy(searchMessages = canSearch), menuEnabled) { action ->
+                StatusMenuButton(shownMenu, menuEnabled) { action ->
                     when (action) {
-                        MenuAction.SearchMessages -> if (navigation != null) navigation.shortcut++
                         MenuAction.ShowTrace -> onShowTrace(true)
                         MenuAction.ShowChat -> onShowTrace(false)
                         MenuAction.ShowSubagents -> chrome.onOpenSubagents(agentId, null)

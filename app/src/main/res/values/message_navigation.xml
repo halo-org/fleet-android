@@ -3,6 +3,7 @@
     <string name="message_search">Search your messages</string>
     <string name="message_clear">Clear search</string>
     <string name="message_number">%1$,d</string>
+    <string name="message_progress">%1$s / %2$s</string>
     <string name="message_go">Go to %1$s</string>
     <string name="message_jump">Jump</string>
     <string name="message_earlier">Previous message</string>

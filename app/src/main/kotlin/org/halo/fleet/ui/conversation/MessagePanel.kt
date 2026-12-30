@@ -44,12 +44,14 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -142,11 +144,11 @@ internal fun MessagePanel(panel: MessageSelection, tight: Boolean, dismiss: () -
             Box(Modifier.weight(1f).padding(end = 8.dp)) {
                 if (search && !panel.searching && !panel.searchFailed) MatchCounter(panel, compact)
             }
-            val number = messageNumber(panel.position)
+            val number = messageNumber(if (panel.opening) 0 else panel.position)
             val go = stringResource(R.string.message_go, number)
-            Button(::jump, modifier = Modifier.semantics { if (compact && panel.position > 0) contentDescription = go }, enabled = mayJump, contentPadding = PaddingValues(horizontal = if (compact) 12.dp else 18.dp)) {
+            Button(::jump, modifier = Modifier.semantics { if (compact && !panel.opening && panel.position > 0) contentDescription = go }, enabled = mayJump, contentPadding = PaddingValues(horizontal = if (compact) 12.dp else 18.dp)) {
                 Text(when {
-                    panel.position == 0 -> stringResource(R.string.message_jump)
+                    panel.opening || panel.position == 0 -> stringResource(R.string.message_jump)
                     compact -> number
                     else -> go
                 }, maxLines = 1)
@@ -154,7 +156,11 @@ internal fun MessagePanel(panel: MessageSelection, tight: Boolean, dismiss: () -
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
             MessageStep(panel, -1, Modifier.focusRequester(older))
-            MessageRuler(panel.total, panel.position, Modifier.weight(1f).padding(horizontal = 4.dp), panel, labels = !tight) { panel }
+            MessageRuler(
+                if (panel.opening) 0 else panel.total,
+                if (panel.opening) 0 else panel.position,
+                Modifier.weight(1f).padding(horizontal = 4.dp), panel, labels = !tight,
+            ) { panel }
             MessageStep(panel, 1)
         }
     }
@@ -163,6 +169,12 @@ internal fun MessagePanel(panel: MessageSelection, tight: Boolean, dismiss: () -
 @Composable
 private fun MatchCounter(panel: MessageSelection, compact: Boolean) {
     val colors = MaterialTheme.colorScheme
+    val haptics = LocalHapticFeedback.current
+    fun match(by: Int) {
+        val position = panel.position
+        panel.step(by)
+        if (position != panel.position) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+    }
     val index = panel.hits.binarySearch(panel.position)
     val size = panel.hits.size
     val count = when {
@@ -178,13 +190,13 @@ private fun MatchCounter(panel: MessageSelection, compact: Boolean) {
     Box {
         Box(Modifier.matchParentSize().padding(vertical = 4.dp).background(colors.tertiaryContainer, CircleShape))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton({ panel.step(-1) }, enabled = !panel.jumping) {
+            IconButton({ match(-1) }, enabled = !panel.jumping) {
                 Icon(painterResource(R.drawable.ic_chevron_right), stringResource(R.string.match_earlier), Modifier.size(20.dp).rotate(180f), tint = colors.onTertiaryContainer)
             }
             Box(Modifier.weight(1f, fill = false).widthIn(min = 50.dp), contentAlignment = Alignment.Center) {
                 Text(count, maxLines = 1, style = style, color = colors.onTertiaryContainer, overflow = TextOverflow.Ellipsis)
             }
-            IconButton({ panel.step(1) }, enabled = !panel.jumping) {
+            IconButton({ match(1) }, enabled = !panel.jumping) {
                 Icon(painterResource(R.drawable.ic_chevron_right), stringResource(R.string.match_later), Modifier.size(20.dp), tint = colors.onTertiaryContainer)
             }
         }
@@ -195,6 +207,7 @@ private fun MatchCounter(panel: MessageSelection, compact: Boolean) {
 @Composable
 private fun MessageStep(panel: MessageSelection, by: Int, modifier: Modifier = Modifier) {
     val interactions = remember { MutableInteractionSource() }
+    val haptics = LocalHapticFeedback.current
     val pressed by interactions.collectIsPressedAsState()
     val enabled = !panel.opening && !panel.jumping && panel.position + by in 1..panel.total
     var repeating by remember { mutableStateOf(false) }
@@ -205,11 +218,17 @@ private fun MessageStep(panel: MessageSelection, by: Int, modifier: Modifier = M
         repeating = true
         while (panel.position + by in 1..panel.total) {
             panel.select(panel.position + by)
+            haptics.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)
             delay(140)
         }
     }
     IconButton(
-        onClick = { if (!repeating) panel.select(panel.position + by) },
+        onClick = {
+            if (!repeating) {
+                panel.select(panel.position + by)
+                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+            }
+        },
         modifier = modifier,
         enabled = enabled,
         interactionSource = interactions,

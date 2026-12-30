@@ -1,12 +1,19 @@
 # Message index for chat navigation
 
-**Proposed Fleet API**, not a dependency of sign-in or opening an agent. When
-older events are available, Android probes the endpoint on opening the ruler.
-A 404 means this screen will use the already loaded messages instead. With
-all history loaded it needs no extra endpoint. Neither path walks the event
-log to populate the ruler.
+Fleet supports this endpoint starting with store format 18. It is not
+required for sign-in or opening an agent. A 404 limits that screen to the
+already loaded messages. With all history loaded, Android needs no extra
+endpoint. Neither path scans the event log to populate the ruler.
 
-## Server work needed
+The small ruler reads `?limit=1&around=<cursor>` only when visible with
+incomplete history. The last loaded client input gives a global position
+and total. For a page containing only replies, anchor at the start of the
+contiguous range, not at a stray input outside it. Count back by the
+number of subsequent loaded inputs to locate
+the visible one. Prepending a page doesn't change the reference point.
+While the position is unknown, omit the thumb, progress color and count.
+
+## Server contract
 
 Expose `GET /agents/{id}/message-index` under the same authentication,
 agent visibility and `Read-Revision` rules as `GET /agents/{id}/events`.

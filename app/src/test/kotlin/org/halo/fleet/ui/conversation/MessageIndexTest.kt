@@ -27,6 +27,32 @@ class MessageIndexTest {
     }, Dispatchers.Unconfined)
 
     @Test
+    fun `reply-only pages keep a stable anchor and ignore an earlier isolated input`() {
+        val sparse = ChatItem.UserMessage("event:50", "Isolated", emptyList())
+        val marker = MessageMarker("400", 3, 3)
+        for (last in 490..494) {
+            val replies = listOf(400, 450, last).map { ChatItem.AgentReply("event:$it", emptyList(), "Reply") }
+            for (history in listOf(replies, listOf(sparse) + replies)) {
+                val loaded = LoadedMessages(history, loadedFrom = "400")
+                assertNull(loaded.lastInput)
+                assertEquals("400", loaded.end)
+                assertEquals(3, loaded.globalPosition("450", marker))
+                assertEquals(0, loaded.globalPosition("50", marker))
+            }
+        }
+    }
+
+    @Test
+    fun `progress counts client inputs not intervening events or the size of the page`() {
+        val marker = MessageMarker("18", 43, 216)
+        assertEquals(40, loaded.globalPosition("7", marker))
+        assertEquals(41, loaded.globalPosition("9", marker))
+        assertEquals(42, loaded.globalPosition("15", marker))
+        assertEquals(43, loaded.globalPosition("18", marker))
+        assertEquals(0, loaded.globalPosition("15", marker.copy(end = "901")))
+    }
+
+    @Test
     fun `a lone live event outside the loaded range cannot hide or duplicate a sought page`() {
         val live = listOf(50, 400, 500).map { ChatItem.UserMessage("event:$it", "Live $it", emptyList()) }
         val events = (100..199).map { input("$it").let { event -> event to chatItems(event) } }

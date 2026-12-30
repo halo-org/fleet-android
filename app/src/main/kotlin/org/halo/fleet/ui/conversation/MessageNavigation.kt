@@ -19,20 +19,44 @@ import org.halo.fleet.sync.compareDecimal
 @Stable
 internal class MessageNavigation(val index: MessageIndex, val moved: () -> Unit) {
     var panel by mutableStateOf<MessageSelection?>(null)
+    var generation by mutableIntStateOf(0)
+        private set
     var shortcut by mutableIntStateOf(0)
 
     fun reset() {
+        generation++
         shortcut = 0
         panel = null
     }
 }
 
+/** A single index read pins the end of a loaded range to the whole conversation.
+ * No previews are retained and scrolling within the range needs no further reads. */
+internal data class MessageMarker(val end: String, val position: Int, val total: Int)
+
 /** The inputs in the durable timeline. Steering still waiting to be taken in is not an event yet. */
-internal class LoadedMessages(history: List<ChatItem>) {
+internal class LoadedMessages(history: List<ChatItem>, private val loadedFrom: String? = null) {
     val messages = history.filterIsInstance<ChatItem.UserMessage>()
-    fun position(cursor: String?): Int {
+    // An isolated input from the stream can precede the contiguous history.
+    // With only replies in range, keep the same anchor as more replies arrive.
+    val lastInput = messages.lastOrNull()?.key?.let(::eventCursor)?.takeIf(::inRange)
+    val end = lastInput ?: loadedFrom ?: history.firstNotNullOfOrNull { eventCursor(it.key) }
+
+    private fun inRange(cursor: String) = loadedFrom == null || compareDecimal(cursor, loadedFrom) >= 0
+
+    private fun through(cursor: String?): Int {
         if (cursor == null) return messages.size
-        return messages.binarySearch { compareDecimal(eventCursor(it.key) ?: "0", cursor) }.atOrBefore(messages.size)
+        val index = messages.binarySearch { compareDecimal(eventCursor(it.key) ?: "0", cursor) }
+        return if (index < 0) -index - 1 else index + 1
+    }
+
+    fun position(cursor: String?): Int = if (messages.isEmpty()) 0 else through(cursor).coerceAtLeast(1)
+
+    fun globalPosition(cursor: String?, marker: MessageMarker): Int {
+        if (cursor != null && !inRange(cursor)) return 0
+        if (marker.end != end || marker.position < messages.size || marker.total == 0) return 0
+        // The first visible item may be a reply to an input just outside this page.
+        return (marker.position - messages.size + through(cursor)).coerceAtLeast(1)
     }
 }
 

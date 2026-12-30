@@ -17,7 +17,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
@@ -32,7 +35,7 @@ import kotlin.math.roundToInt
 import org.halo.fleet.R
 
 /** A tap on the mini ruler opens at the reader. A drag anywhere on it starts a seek. */
-private fun Modifier.seek(mini: Boolean, begin: () -> MessageSelection, cancel: () -> Unit) = pointerInput(mini) {
+private fun Modifier.seek(mini: Boolean, haptics: HapticFeedback, begin: () -> MessageSelection, cancel: () -> Unit) = pointerInput(mini, haptics) {
     awaitEachGesture {
         val down = awaitFirstDown()
         down.consume()
@@ -44,7 +47,23 @@ private fun Modifier.seek(mini: Boolean, begin: () -> MessageSelection, cancel: 
         var dragging = false
         val tolerance = 9.dp.toPx() / size.width
         val current = (original - 1f) / (panel.total - 1).coerceAtLeast(1)
-        if (!mini && abs(start / size.width - current) > tolerance) panel.seek(start / size.width, tolerance)
+        // A dense ruler can cross hundreds of messages in one frame. Tick for
+        // perceptible travel, not every index. A search match gets a distinct notch.
+        var lastX = start
+        var lastTick = down.uptimeMillis - 100L
+        val spacing = 10.dp.toPx()
+        fun move(x: Float, time: Long, tap: Boolean = false) {
+            val before = panel.position
+            panel.seek(x / size.width, tolerance)
+            if (panel.opening || before == panel.position) return
+            val match = panel.hits.binarySearch(panel.position) >= 0
+            if (!tap && !match && abs(x - lastX) < spacing) return
+            if (time - lastTick < (if (match) 40 else 80)) return
+            lastX = x
+            lastTick = time
+            haptics.performHapticFeedback(if (match || tap) HapticFeedbackType.SegmentTick else HapticFeedbackType.SegmentFrequentTick)
+        }
+        if (!mini && abs(start / size.width - current) > tolerance) move(start, down.uptimeMillis, tap = true)
         while (true) {
             val pointer = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
             if (opening && !panel.opening) {
@@ -58,7 +77,7 @@ private fun Modifier.seek(mini: Boolean, begin: () -> MessageSelection, cancel: 
             pointer.consume()
             val x = pointer.position.x
             if (abs(x - start) > 4.dp.toPx()) dragging = true
-            if (dragging) panel.seek(x / size.width, tolerance)
+            if (dragging) move(x, pointer.uptimeMillis)
             if (!pointer.pressed) break
         }
     }
@@ -93,7 +112,7 @@ internal fun MessageRuler(
                         setProgress { panel.select(it.roundToInt()); true }
                     }
                 }
-                .seek(mini, { start() }, { onCancel() }),
+                .seek(mini, LocalHapticFeedback.current, { start() }, { onCancel() }),
         ) {
             val w = size.width
             if (w <= 0f) return@Canvas
