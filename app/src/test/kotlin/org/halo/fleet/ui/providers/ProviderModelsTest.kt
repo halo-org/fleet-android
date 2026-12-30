@@ -217,6 +217,7 @@ class ProviderModelsTest {
     fun `deleting a provider that changed elsewhere closes the confirmation and says so`() {
         val lists = lists()
         val page = RegistryPageModel(registry, provider = "work")
+        registry.showing("work") { page.load.alert = it }
         page.confirmDelete(lists.provider("work")!!)
         write = { throw ApiError(412, "precondition_failed", "Resource changed") }
         page.remove()
@@ -289,6 +290,26 @@ class ProviderModelsTest {
         assertEquals("Sign-in expired. Please try again.", page.load.alert)
         assertEquals("Store unavailable", registry.takeAlert("work"))
         assertEquals("Denied.", registry.takeAlert("home"))
+    }
+
+    @Test
+    fun `a later notice or sign-in failure wins over callback cleanup and failed refreshes`() {
+        lists()
+        val page = RegistryPageModel(registry, provider = "work")
+        registry.showFailure("work", "Could not reach Fleet.", attempt = "a1")
+        registry.leaveNotice("Review the newer version.")
+        registry.showing("work") { page.load.alert = it }
+        page.load.open()
+        idle()
+        registry.clearAttemptFailure("work", "a1")
+        assertEquals("Review the newer version.", page.load.alert)
+
+        registry.showFailure("work", "Sign-in expired.")
+        listFailure = IOException()
+        page.load.refresh()
+        idle()
+        registry.refreshFailed("work", "Could not reach Fleet.")
+        assertEquals("Sign-in expired.", page.load.alert)
     }
 
     @Test

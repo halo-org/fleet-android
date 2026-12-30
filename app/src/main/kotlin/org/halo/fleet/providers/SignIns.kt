@@ -7,10 +7,21 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateSetOf
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.job
+import kotlinx.coroutines.withTimeoutOrNull
 import org.halo.fleet.api.failureMessage
+import java.io.IOException
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
 /**
@@ -28,8 +39,10 @@ class SignIns(
     private val registry: ProviderRegistry,
     private val openPage: (String) -> Boolean,
     private val timeSource: TimeSource = TimeSource.Monotonic,
+    private val canPoll: Flow<Boolean> = flowOf(true),
 ) {
     private val attempts = mutableStateMapOf<String, SignInAttempt>()
+    private val signInJobs = HashMap<String, Job>()
     private val busy = mutableStateSetOf<String>()
     private val addresses = HashMap<String, TextFieldState>()
 
@@ -62,53 +75,84 @@ class SignIns(
         attempts[connection.id] = attempt
         registry.showFailure(provider, null)
         registry.launch {
+            signInJobs[connection.id] = coroutineContext.job
             try {
                 // Fleet discovers a resource's sign-in server as it starts, from what it last checked.
                 if (method.resource != null) registry.refresh()
                 val authorization = startAuthorization(registry.send, connection.id, method.name)
                 // Signing out meanwhile ends the attempt.
-                if (attempts[connection.id] === attempt) {
-                    attempt = attempt.copy(authorization = authorization)
-                    attempts[connection.id] = attempt
-                    if (method.resource == null && !openPage(authorization.url)) registry.showFailure(provider, NO_BROWSER)
-                    registry.refreshLater()
-                    poll(attempt)
-                }
+                if (attempts[connection.id] !== attempt) return@launch
+                attempt = attempt.copy(authorization = authorization)
+                attempts[connection.id] = attempt
+                if (method.resource == null) open(attempt)
+                registry.refreshLater()
+                poll(attempt)
+                registry.clearAttemptFailure(provider, authorization.id)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (attempts[connection.id] === attempt) registry.showFailure(provider, (e as? SignInEnded)?.message ?: failureMessage(e))
+                if (attempts[connection.id] === attempt && !signingOut(connection.id)) {
+                    registry.showFailure(provider, (e as? SignInEnded)?.message ?: failureMessage(e))
+                    // A failed refresh (especially while offline) must not replace the reason it ended.
+                    registry.refreshLater()
+                }
+                return@launch
             } finally {
-                attempt.authorization?.let { addresses.remove(it.id) }
-                if (attempts[connection.id] === attempt) attempts.remove(connection.id)
+                if (attempts[connection.id] === attempt) forget(connection.id)
             }
             try {
                 registry.refresh()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                registry.showFailure(provider, failureMessage(e))
+                if (connection.id !in attempts) registry.refreshFailed(provider, failureMessage(e))
             }
         }
     }
 
+    private fun forget(connection: String) {
+        signInJobs.remove(connection)
+        attempts.remove(connection)?.authorization?.let { addresses.remove(it.id) }
+    }
+
+    /** Only the status GET can be interrupted and repeated, never the start or callback. */
+    @OptIn(ExperimentalCoroutinesApi::class)
     private suspend fun poll(attempt: SignInAttempt) {
-        val id = attempt.authorization!!.id
         val deadline = timeSource.markNow() + POLL_LIMIT
+        var first = true
+        val result = canPoll.mapLatest { active ->
+            // Stop even an in-flight read when leaving. On return check at once, on the original clock.
+            val starting = first
+            first = false
+            withTimeoutOrNull(-deadline.elapsedNow()) {
+                if (!active) awaitCancellation()
+                if (starting) delay(POLL_INTERVAL)
+                pollWhileActive(attempt, deadline)
+            }
+        }.first()
+        if (result == null || deadline.hasPassedNow()) throw SignInEnded("Sign-in expired. Please try again.")
+        if (result.failed) throw SignInEnded(result.error?.ifEmpty { null } ?: "Sign-in failed. Please try again.")
+    }
+
+    private suspend fun pollWhileActive(attempt: SignInAttempt, deadline: TimeMark): Authorization? {
+        val id = attempt.authorization!!.id
         while (deadline.hasNotPassedNow()) {
+            val status = try {
+                readAuthorization(registry.send, attempt.connection, id)
+            } catch (_: IOException) {
+                // No answer, including a call timeout, says nothing about the attempt.
+                null
+            }
+            if (status != null && (status.complete || status.failed)) return status
             delay(POLL_INTERVAL)
-            if (attempts[attempt.connection] !== attempt) return
-            val status = readAuthorization(registry.send, attempt.connection, id)
-            if (status.failed) throw SignInEnded(status.error?.ifEmpty { null } ?: "Sign-in failed. Please try again.")
-            if (status.complete) return
         }
-        throw SignInEnded("Sign-in expired. Please try again.")
+        return null
     }
 
     /** Opens the sign-in page of a started [attempt] again. */
     fun open(attempt: SignInAttempt) {
-        val url = attempt.url ?: return
-        if (!openPage(url)) registry.showFailure(attempt.provider, NO_BROWSER)
+        val authorization = attempt.authorization ?: return
+        if (!openPage(authorization.url)) registry.showFailure(attempt.provider, NO_BROWSER, authorization.id)
     }
 
     /**
@@ -116,6 +160,7 @@ class SignIns(
      * the field if it still holds what was sent. Polling reports the outcome.
      */
     fun finish(attempt: SignInAttempt) {
+        if (attempts[attempt.connection] !== attempt) return
         val id = attempt.authorization?.id ?: return
         val key = finishingOf(attempt)
         if (key in busy) return
@@ -131,7 +176,9 @@ class SignIns(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                registry.showFailure(attempt.provider, failureMessage(e))
+                if (attempts[attempt.connection] === attempt && !signingOut(attempt.connection)) {
+                    registry.showFailure(attempt.provider, failureMessage(e), id)
+                }
             } finally {
                 busy -= key
             }
@@ -194,7 +241,8 @@ class SignIns(
         registry.launch {
             try {
                 val confirmed = removeCredential(registry.send, connection.id)
-                attempts.remove(connection.id)
+                signInJobs[connection.id]?.cancel()
+                forget(connection.id)
                 registry.refresh()
                 if (!confirmed) registry.showFailure(connection.provider, UNCONFIRMED)
             } catch (e: CancellationException) {

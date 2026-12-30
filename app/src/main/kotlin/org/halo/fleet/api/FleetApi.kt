@@ -11,6 +11,7 @@ import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.emptyFlow
@@ -90,6 +91,17 @@ class FleetApi(
         this.client.newBuilder().readTimeout(0, TimeUnit.MILLISECONDS).writeTimeout(0, TimeUnit.MILLISECONDS).build()
     }
 
+    // Only a failed transport is retryable when polling. Tell OkHttp not to follow up
+    // on 408 or 503 immediately, so Fleet's actual error reaches the sign-in card.
+    private val pollClient by lazy {
+        requestClient.newBuilder().addNetworkInterceptor { chain ->
+            val response = chain.proceed(chain.request())
+            if (response.code == 408 || response.code == 503) {
+                response.newBuilder().header("Retry-After", "1").build()
+            } else response
+        }.build()
+    }
+
     // Every chunk, heartbeats included, restarts the read timeout.
     private val streamClient by lazy {
         this.client.newBuilder().readTimeout(idleTimeout.inWholeMilliseconds, TimeUnit.MILLISECONDS).build()
@@ -154,10 +166,18 @@ class FleetApi(
             }
             .method(method, if (method == "POST" && key == null && body != null) OneShot(body) else body)
             .build()
-        val call = requestClient.newCall(request)
+        val poll = method == "GET" && path.startsWith("/connections/") && "/authorizations/" in path
+        val call = (if (poll) pollClient else requestClient).newCall(request)
         call.timeout().timeout(timeout.inWholeMilliseconds, TimeUnit.MILLISECONDS)
         call.await().use { response ->
-            val text = call.cancelWith { response.body.string() }
+            val text = try {
+                call.cancelWith { response.body.string() }
+            } catch (e: IOException) {
+                ensureActive()
+                // Even without its detail body, an error response is an answer from Fleet.
+                if (!poll || response.isSuccessful) throw e
+                ""
+            }
             if (!response.isSuccessful) throw apiError(session, response.code, text)
             ApiResponse(text.ifEmpty { null }?.let(json::parseToJsonElement), response.header("Read-Revision"))
         }

@@ -58,7 +58,7 @@ class ProviderRegistry(private val scope: CoroutineScope, val send: Send) {
     private val latest = Latest(scope, { loadLists(send) }, { lists = it })
 
     private var notice: String? = null
-    private val failures = HashMap<String, String>()
+    private val failures = HashMap<String, Alert>()
     private var shown: ShownPage? = null
 
     /** Reads the lists again. Overlapping refreshes all end with the newest lists. */
@@ -81,8 +81,8 @@ class ProviderRegistry(private val scope: CoroutineScope, val send: Send) {
      * Keeps an error that belongs to the provider [name]'s page until that
      * page next opens. Null clears it.
      */
-    fun keepFailure(name: String, message: String?) {
-        if (message == null) failures.remove(name) else failures[name] = message
+    fun keepFailure(name: String, message: String?, attempt: String? = null) {
+        if (message == null) failures.remove(name) else failures[name] = Alert(message, attempt)
     }
 
     /**
@@ -101,21 +101,41 @@ class ProviderRegistry(private val scope: CoroutineScope, val send: Send) {
      * Shows an error of the provider [name] on its page, or keeps it for when
      * the page next opens. Null clears it.
      */
-    fun showFailure(name: String, message: String?) {
+    fun showFailure(name: String, message: String?, attempt: String? = null) {
         val page = shown
-        if (page?.provider == name) page.alert(message) else keepFailure(name, message)
+        if (page?.provider == name) {
+            page.current = message?.let { Alert(it, attempt) }
+            page.alert(message)
+        } else keepFailure(name, message, attempt)
     }
 
-    private class ShownPage(val provider: String, val alert: (String?) -> Unit)
+    /** A successful poll supersedes a lost callback response, not a newer notice or error. */
+    fun clearAttemptFailure(name: String, attempt: String) {
+        if (current(name)?.attempt == attempt) showFailure(name, null)
+    }
+
+    /** A secondary refresh must not replace the outcome of a sign-in. */
+    fun refreshFailed(name: String, message: String) {
+        if (current(name) == null) showFailure(name, message)
+    }
+
+    private fun current(name: String): Alert? = shown?.takeIf { it.provider == name }?.current ?: failures[name]
+
+    private class Alert(val message: String, val attempt: String?)
+
+    private class ShownPage(val provider: String, val alert: (String?) -> Unit) {
+        var current: Alert? = null
+    }
 
     /**
      * What an opening page shows first: the notice left for it, or for the
      * provider [name]'s page, the error kept for it. Both are taken.
      */
     fun takeAlert(provider: String? = null): String? {
-        val shown = notice ?: provider?.let(failures::get)
+        val failure = provider?.let(failures::remove)
+        val alert = notice?.let { Alert(it, null) } ?: failure
         notice = null
-        provider?.let(failures::remove)
-        return shown
+        if (alert != null && shown?.provider == provider) shown?.current = alert
+        return alert?.message
     }
 }

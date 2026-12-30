@@ -63,7 +63,9 @@ import org.halo.fleet.ui.roles.PageCache
 import org.halo.fleet.ui.usage.UsageChoices
 import org.halo.fleet.usage.UsageReader
 import java.io.File
+import kotlin.time.AbstractLongTimeSource
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.DurationUnit
 
 /**
  * What lives as long as one signed-in session. It follows Fleet between
@@ -99,7 +101,16 @@ class SignedInSession(
     }
 
     /** Connection writes and OAuth sign-ins, which continue while the user moves around. */
-    val signIns = SignIns(providers, openWebPage)
+    val signIns = SignIns(
+        providers,
+        openWebPage,
+        // Even returning offline must recheck the deadline after sleep.
+        canPoll = combine(foreground, network.online) { active, online -> active && online },
+        // The sign-in deadline includes time spent in deep sleep.
+        timeSource = object : AbstractLongTimeSource(DurationUnit.MILLISECONDS) {
+            override fun read() = SystemClock.elapsedRealtime()
+        },
+    )
 
     /** Role and skill pages as last loaded, shown at once on the next visit. */
     val pages = PageCache()

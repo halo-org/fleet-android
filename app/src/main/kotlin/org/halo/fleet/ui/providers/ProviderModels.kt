@@ -91,7 +91,7 @@ class ListsLoad(
             } catch (e: Exception) {
                 when {
                     quiet() -> Unit
-                    registry.lists != null -> alert = failureMessage(e)
+                    registry.lists != null -> if (alert == null) alert = failureMessage(e)
                     else -> failure = failureMessage(e)
                 }
             } finally {
@@ -175,7 +175,8 @@ class RegistryPageModel(private val registry: ProviderRegistry, provider: String
                     " Could not load the current version. ${failureMessage(failure)}"
                 }
                 val conflict = if (removal.plugin) "Check it before removing it." else "Check it before deleting it."
-                load.alert = "${removal.name} changed elsewhere. $conflict$failed"
+                val message = "${removal.name} changed elsewhere. $conflict$failed"
+                if (removal.plugin) load.alert = message else registry.showFailure(removal.name, message)
                 return@launch
             }
             this@RegistryPageModel.removal = null
