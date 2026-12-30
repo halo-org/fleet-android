@@ -19,19 +19,11 @@ import org.halo.fleet.sync.compareDecimal
 @Stable
 internal class MessageNavigation(val index: MessageIndex, val moved: () -> Unit) {
     var panel by mutableStateOf<MessageSelection?>(null)
-    var window by mutableStateOf<ReadingWindow?>(null)
-    var origin by mutableStateOf<ReadingPosition?>(null)
     var shortcut by mutableIntStateOf(0)
 
-    fun pause() {
+    fun reset() {
         shortcut = 0
         panel = null
-        window = null
-    }
-
-    fun reset() {
-        pause()
-        origin = null
     }
 }
 
@@ -62,7 +54,6 @@ internal class MessageSelection(
         private set
     var limited by mutableStateOf(false)
         private set
-    var level by mutableIntStateOf(0)
     var query by mutableStateOf("")
         private set
     var hits by mutableStateOf(emptyList<Int>())

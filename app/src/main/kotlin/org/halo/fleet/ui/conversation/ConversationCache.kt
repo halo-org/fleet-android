@@ -53,6 +53,18 @@ class CachedConversation internal constructor(val agent: String) {
     /** The chat as last drawn, and the snapshot it was drawn from, to show at once on return. */
     internal var chat: Pair<ConversationState, RenderedChat>? = null
 
+    /** Older history around the saved reading position. */
+    internal var earlier: HistorySpan? = null
+
+    /** Retained screens may have been stopped when the cache saw a deletion or reset. */
+    internal var historyGeneration = 0
+        private set
+
+    internal fun discardEarlier() {
+        earlier = null
+        historyGeneration++
+    }
+
     /** Trace as last drawn. */
     internal var trace: RenderedTrace? = null
 
@@ -77,7 +89,7 @@ class CachedConversation internal constructor(val agent: String) {
 
     internal var deleted = false
 
-    internal val events: Int get() = conversation.state.value.events.size
+    internal val events: Int get() = conversation.state.value.events.size + (earlier?.entries?.size ?: 0)
 
     /**
      * Applies the agent's update stream after [revision] to [conversation]
@@ -110,7 +122,10 @@ class CachedConversation internal constructor(val agent: String) {
                     is SubscriptionUpdate.Reset -> throw StreamReset(update.status)
                     is Revised -> {
                         log.update(update.update, update.revision)
-                        if (update.update.events.any { it.isDeleted }) onHistoryRemoved()
+                        if (update.update.events.any { it.isDeleted }) {
+                            discardEarlier()
+                            onHistoryRemoved()
+                        }
                         val current = revision
                         if (log === conversation && (current == null || compareDecimal(update.revision, current) > 0)) {
                             revision = update.revision
@@ -122,6 +137,7 @@ class CachedConversation internal constructor(val agent: String) {
 
     /** Keeps what was loaded in view, but reads it again before following, as after a reset. */
     internal fun mustReload() {
+        discardEarlier()
         reloadTo = if (hasOlder) oldest else "0"
         revision = null
     }
@@ -230,6 +246,7 @@ class ConversationCache(
     fun forget(removed: Collection<String>) {
         for (id in removed) {
             val entry = entries.remove(id) ?: continue
+            entry.discardEarlier()
             entry.deleted = true
             entry.following?.cancel()
             entry.following = null

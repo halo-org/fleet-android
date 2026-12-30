@@ -378,6 +378,7 @@ fun WithComposer(
     val below = showComposer || noticeState.currentState || noticeState.targetState
     val overlay = remember { BottomOverlay() }
     val navigation = LocalMessageNavigation.current
+    val bottom = WindowInsets.safeDrawing
     val motion = MaterialTheme.motionScheme
     // The composer measures before the content, so the chat places itself after it, and draws over it.
     Layout(
@@ -408,15 +409,14 @@ fun WithComposer(
         },
         modifier = Modifier.fillMaxSize(),
     ) { measurables, constraints ->
-        val floating = measurables.getOrNull(1)?.measure(constraints.copy(minHeight = 0))
+        // Give long drafts less room while searching, but keep the field above the keyboard.
+        val available = (constraints.maxHeight - bottom.getBottom(this)).coerceAtLeast(0)
+        val reserve = if (navigation?.panel != null) minOf(184.dp.roundToPx(), available / 2) else 0
+        val floating = measurables.getOrNull(1)?.measure(constraints.copy(minHeight = 0, maxHeight = constraints.maxHeight - reserve))
         val main = measurables[0].measure(constraints)
         layout(main.width, main.height) {
             main.place(0, 0)
-            // In landscape or with the IME up, let search use the composer's space. Keep the
-            // composer measured (and its draft intact), but never draw it over the ruler.
-            if (floating != null && (navigation?.panel == null || main.height - floating.height >= 328.dp.roundToPx())) {
-                floating.place(0, main.height - floating.height)
-            }
+            floating?.place(0, main.height - floating.height)
         }
     }
 }
@@ -490,9 +490,10 @@ fun AgentScreenContent(
     // Not while back previews this screen under another, which has the next back.
     ViewBackHandler(backToChat, enabled = inTrace && chrome.onTop) { onShowTrace(false) }
     val navigation = chat.navigation?.takeIf { chrome.onTop && !trace.showing }
+    val canSearch = navigation != null && chat.load == LoadState.Ready
     DetailScreen(
         modifier = Modifier.onPreviewKeyEvent { event ->
-            if (navigation != null && navigation.window == null && chat.load == LoadState.Ready &&
+            if (canSearch &&
                 event.type == KeyEventType.KeyDown && event.isCtrlPressed && event.key == Key.K
             ) {
                 navigation.shortcut++
@@ -525,8 +526,9 @@ fun AgentScreenContent(
         },
         actions = {
             if (shownMenu != null) {
-                StatusMenuButton(shownMenu, menuEnabled) { action ->
+                StatusMenuButton(shownMenu.copy(searchMessages = canSearch), menuEnabled) { action ->
                     when (action) {
+                        MenuAction.SearchMessages -> if (navigation != null) navigation.shortcut++
                         MenuAction.ShowTrace -> onShowTrace(true)
                         MenuAction.ShowChat -> onShowTrace(false)
                         MenuAction.ShowSubagents -> chrome.onOpenSubagents(agentId, null)

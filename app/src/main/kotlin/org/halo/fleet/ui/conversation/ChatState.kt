@@ -77,7 +77,7 @@ class ChatState(
     older: OlderHistory = OlderHistory.None,
     restore: ReadingPosition? = null,
 ) {
-    /** Supplied by an open agent, not by a separate page of its history. */
+    /** Supplied by an open agent. */
     internal var navigation: MessageNavigation? = null
 
     var load: LoadState by mutableStateOf(load)
@@ -86,6 +86,12 @@ class ChatState(
         internal set
     var history: List<ChatItem> by mutableStateOf(history)
         internal set
+    /** An older run of history loaded by cursor. Only join it to the live tail once they meet. */
+    internal var earlier by mutableStateOf<HistorySpan?>(null)
+    internal var loadedFrom by mutableStateOf<String?>(null)
+    internal val timeline by derivedStateOf { earlier?.history(this.history, loadedFrom) ?: this.history }
+    internal val hasGap: Boolean get() = earlier?.separated(loadedFrom) == true
+
     /** The response in progress, a reply for each run of its text. */
     var preview: List<ChatItem.AgentReply> by mutableStateOf(preview)
         internal set
@@ -104,9 +110,10 @@ class ChatState(
         internal set
 
     /** [history] as the list shows it, with each open fold's messages after it. */
-    val shown: List<ChatItem> by derivedStateOf {
-        val folds = folds
-        this.history.flatMap { item -> if (item is ChatItem.Fold && item.key in folds) listOf(item) + item.items else listOf(item) }
+    val shown: List<ChatItem> by derivedStateOf { showing(this.history) }
+
+    internal fun showing(rows: List<ChatItem>): List<ChatItem> = if (folds.isEmpty()) rows else rows.flatMap { item ->
+        if (item is ChatItem.Fold && item.key in folds) listOf(item) + item.items else listOf(item)
     }
 
     fun toggleFold(key: String) {

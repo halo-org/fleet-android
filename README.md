@@ -151,9 +151,15 @@ secrets it skips signing and uploads nothing.
 
 ## Finding your messages
 
-Tap the magnifier above the composer or press Ctrl+K. Drag along the ruler
-and slide upwards for finer control. Taller, thicker ticks mark matches.
-You can also scrub to messages between matches. Only **Go to** or Enter jumps.
+Scroll up a little to reveal the ruler next to the down arrow. Tap the
+magnifier to search, or drag the ruler to preview a message. From anywhere
+in chat you can also choose **Search your messages** in the top menu or
+press Ctrl+K. Taller, thicker ticks mark matches.
+
+The arrows at the ends of the ruler step one message at a time. Hold either
+arrow to keep moving. The arrows around the match count skip between search
+results. Only **Go to** or Enter moves the chat. Scroll in either direction
+from there, or tap the down arrow for the latest message.
 
 With a partial conversation and no [message index](MESSAGE_INDEX.md),
 search and positions cover loaded messages only. Load earlier history to

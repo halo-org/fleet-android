@@ -1,6 +1,5 @@
 package org.halo.fleet.ui.conversation
 
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -29,7 +28,6 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.math.ceil
-import kotlin.math.pow
 import kotlin.math.roundToInt
 import org.halo.fleet.R
 
@@ -42,53 +40,26 @@ private fun Modifier.seek(mini: Boolean, begin: () -> MessageSelection, cancel: 
         val panel = begin()
         var original = panel.position
         var opening = panel.opening
-        val start = down.position
-        var last = start.x
+        val start = down.position.x
         var dragging = false
-        var fine = original.toFloat()
         val tolerance = 9.dp.toPx() / size.width
         val current = (original - 1f) / (panel.total - 1).coerceAtLeast(1)
-        if (!mini && abs(start.x / size.width - current) > tolerance) panel.seek(start.x / size.width, tolerance)
-        try {
-            while (true) {
-                val pointer = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
-                // The first page can arrive after the thumb has already shifted into fine mode.
-                if (opening && !panel.opening) {
-                    opening = false
-                    original = panel.position
-                    fine = original.toFloat()
-                }
-                if (pointer == null || pointer.isConsumed) {
-                    if (mini) cancel() else panel.select(original)
-                    break
-                }
-                pointer.consume()
-                val up = start.y - pointer.position.y
-                val x = pointer.position.x
-                if (abs(x - start.x) > 4.dp.toPx()) dragging = true
-                // Separate entry and exit thresholds so small vertical drift doesn't switch speeds.
-                val level = when {
-                    panel.total <= 1 -> 0
-                    up > 49.dp.toPx() || panel.level == 2 && up > 42.dp.toPx() -> 2
-                    up > 24.dp.toPx() || panel.level > 0 && up > 14.dp.toPx() -> 1
-                    else -> 0
-                }
-                if (panel.level != level) {
-                    fine = panel.position.toFloat()
-                    panel.level = level
-                }
-                if (level == 0) {
-                    if (dragging) panel.seek(x / size.width, tolerance)
-                } else {
-                    val spacing = if (level == 2) 16.dp.toPx() else 1.8.dp.toPx()
-                    fine = (fine + (x - last) / spacing).coerceIn(1f, panel.total.toFloat())
-                    panel.select(fine.roundToInt())
-                }
-                last = x
-                if (!pointer.pressed) break
+        if (!mini && abs(start / size.width - current) > tolerance) panel.seek(start / size.width, tolerance)
+        while (true) {
+            val pointer = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
+            if (opening && !panel.opening) {
+                opening = false
+                original = panel.position
             }
-        } finally {
-            panel.level = 0
+            if (pointer == null || pointer.isConsumed) {
+                if (mini) cancel() else panel.select(original)
+                break
+            }
+            pointer.consume()
+            val x = pointer.position.x
+            if (abs(x - start) > 4.dp.toPx()) dragging = true
+            if (dragging) panel.seek(x / size.width, tolerance)
+            if (!pointer.pressed) break
         }
     }
 }
@@ -101,17 +72,14 @@ internal fun MessageRuler(
     modifier: Modifier,
     panel: MessageSelection? = null,
     cancel: () -> Unit = {},
+    labels: Boolean = true,
     begin: () -> MessageSelection,
 ) {
     val colors = MaterialTheme.colorScheme
     val mini = panel == null
     val start by rememberUpdatedState(begin)
     val onCancel by rememberUpdatedState(cancel)
-    val level = panel?.level ?: 0
     val count = (total - 1).coerceAtLeast(1)
-    val span = minOf(count, when (level) { 2 -> 20; 1 -> 200; else -> count })
-    val first = if (total <= 1) 1 else (position - span / 2).coerceIn(1, total - span)
-    val zoom by animateFloatAsState(level.toFloat(), MaterialTheme.motionScheme.fastEffectsSpec())
     val label = stringResource(R.string.message_ruler)
     val hits = panel?.hits.orEmpty()
     Column(modifier) {
@@ -130,36 +98,29 @@ internal fun MessageRuler(
             val w = size.width
             if (w <= 0f) return@Canvas
             val y = center.y
-            val middle = minOf(count, 200).toFloat()
-            val range = if (zoom <= 1f) count * (middle / count).pow(zoom) else middle * (minOf(count, 20) / middle).pow(zoom - 1)
-            val fraction = (position - 1f) / count
-            val pivot = fraction + (.5f - fraction) * zoom.coerceIn(0f, 1f)
-            val left = (position - pivot * range).coerceIn(1f, maxOf(1f, total - range))
-            fun x(i: Int) = w * (i - left) / range
+            fun x(i: Int) = w * (i - 1f) / count
             val selected = x(position)
             fun tick(at: Float, length: Float, width: Float, color: Color) {
                 drawLine(color, Offset(at, y - length), Offset(at, y + length), width, StrokeCap.Round)
             }
             val capacity = (w / 5.7.dp.toPx()).toInt().coerceAtLeast(5)
-            val spacing = if (zoom <= .001f) 0 else ceil(range / capacity).toInt().coerceAtLeast(1)
-            val steps = if (spacing == 0) capacity / 5 * 5 else (range / spacing).toInt() + 1
+            val steps = capacity / 5 * 5
             for (i in 0..steps) {
-                val j = if (spacing > 0) ceil(left / spacing).toInt() + i else i
-                val at = if (spacing == 0) w * i / steps else x(j * spacing)
-                if (at !in 0f..w || abs(at - selected) < 5.dp.toPx()) continue
-                val length = if (j % 5 == 0) (if (mini) 8 else 10) else if (zoom > 1.9f) 7 else 5
+                val at = w * i / steps
+                if (abs(at - selected) < 5.dp.toPx()) continue
+                val length = if (i % 5 == 0) (if (mini) 8 else 10) else 5
                 val ink = if (at < selected) colors.primary.copy(alpha = .8f) else colors.outline.copy(alpha = .46f)
                 tick(at, length.dp.toPx(), 2.2.dp.toPx(), ink)
             }
             // Skip entire groups of overlapping matches rather than drawing thousands of strokes each frame.
-            var next = ceil(left).toInt()
+            var next = 1
             while (next <= total && hits.isNotEmpty()) {
                 val result = hits.binarySearch(next)
                 val hit = hits.getOrNull(if (result < 0) -result - 1 else result) ?: break
                 val at = x(hit)
                 if (at > w) break
                 tick(at, 13.dp.toPx(), 4.6.dp.toPx(), colors.tertiary)
-                val skip = ceil(4.dp.toPx() * range / w).toInt().coerceAtLeast(1)
+                val skip = ceil(4.dp.toPx() * count / w).toInt().coerceAtLeast(1)
                 if (total - hit < skip) break
                 next = hit + skip
             }
@@ -173,10 +134,10 @@ internal fun MessageRuler(
                 }
             }
         }
-        if (!mini && total > 0) {
+        if (!mini && labels && total > 0) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(messageNumber(first), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
-                if (total > 1) Text(messageNumber(first + span), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                Text(messageNumber(1), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                if (total > 1) Text(messageNumber(total), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
             }
         }
     }

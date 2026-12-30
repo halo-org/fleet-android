@@ -16,10 +16,6 @@
     <string name="message_attachment">Attachment</string>
     <string name="message_loaded_only">Loaded messages only</string>
     <string name="message_load_earlier">Load earlier</string>
-    <string name="message_window_before">Earlier history</string>
-    <string name="message_window_after">Later history</string>
-    <string name="message_window_empty">No visible messages on this page</string>
-    <string name="message_return">Back to reading</string>
     <string name="message_failed">Couldn’t load messages</string>
     <plurals name="message_match_count">
         <item quantity="one">%1$d match</item>

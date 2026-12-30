@@ -1,8 +1,5 @@
 package org.halo.fleet.ui.conversation
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import java.math.BigInteger
 import java.net.URLEncoder
 import kotlinx.coroutines.CoroutineDispatcher
@@ -32,17 +29,46 @@ internal class MessagePage(val total: Int, val messages: List<MessagePreview>) {
 @Serializable
 private class SearchResults(val positions: List<Int>)
 
-/** A contiguous piece of the event log, never merged into the live tail or used to resume its subscription. */
-internal class ReadingWindow(val items: List<ChatItem>, before: String?, after: String?, val hasEvents: Boolean = true) {
-    var before by mutableStateOf(before)
-        private set
-    var after by mutableStateOf(after)
-        private set
+/** An older run of events for the same lazy list. Never show the live tail across a gap.
+ * At the seam prefer live items, including replies updated while the reader was away. */
+internal class HistorySpan(
+    val entries: List<Pair<Event, List<ChatItem>>>,
+    val before: String?,
+    val after: String?,
+    val run: Any = Any(),
+) {
+    val items = foldTurns(entries)
 
-    fun exhausted(backward: Boolean) {
-        if (backward) before = null else after = null
+    fun separated(loadedFrom: String?): Boolean = after != null &&
+        (loadedFrom == null || compareDecimal(after, loadedFrom) < 0)
+
+    fun history(live: List<ChatItem>, loadedFrom: String?): List<ChatItem> {
+        val boundary = loadedFrom ?: return items
+        if (separated(boundary)) return items
+        // The index can be ahead of the subscription. Keep the requested page until
+        // the live list catches up rather than replacing it with an older tail.
+        val last = live.lastOrNull()?.cursor() ?: return items
+        if (items.lastOrNull()?.cursor()?.let { compareDecimal(it, last) > 0 } == true) return items
+        // A fold can straddle the seam. Only its earlier messages survive in that case.
+        return buildList {
+            for (item in items) {
+                if (item is ChatItem.Fold) {
+                    if (compareDecimal(item.key.removePrefix("fold:"), boundary) >= 0) {
+                        addAll(item.items.takeWhile { compareDecimal(checkNotNull(eventCursor(it.key)), boundary) < 0 })
+                        break
+                    }
+                } else if (compareDecimal(checkNotNull(eventCursor(item.key)), boundary) >= 0) break
+                add(item)
+            }
+            // Individual events can arrive before the range actually loaded in pages.
+            // They do not establish overlap and may already be in the page above.
+            val start = live.indexOfFirst { compareDecimal(it.cursor(), boundary) >= 0 }
+            if (start >= 0) addAll(live.subList(start, live.size))
+        }
     }
 }
+
+private fun ChatItem.cursor() = checkNotNull(eventCursor(if (this is ChatItem.Fold) items.first().key else key))
 
 /** Reads for the message ruler. An older Fleet has only /events, not /message-index. */
 internal class MessageIndex(
@@ -100,15 +126,20 @@ internal class MessageIndex(
     }
 
     /** Fleet's `from` is exclusive. Include the selected event, even at zero and beyond Long.MAX_VALUE. */
-    suspend fun jump(cursor: String): ReadingWindow {
+    suspend fun jump(cursor: String): HistorySpan {
         val start = checked(cursor).toBigInteger()
         val from = if (start == BigInteger.ZERO) null else (start - BigInteger.ONE).toString()
-        return window(from, backward = false).also {
+        return events(from, backward = false).also {
             require(it.items.firstOrNull()?.let { item -> item is ChatItem.UserMessage && item.key == "event:$cursor" } == true)
         }
     }
 
-    suspend fun window(from: String?, backward: Boolean): ReadingWindow {
+    suspend fun extend(span: HistorySpan, backward: Boolean): HistorySpan {
+        val from = if (backward) span.before else span.after
+        return events(checkNotNull(from), backward, span)
+    }
+
+    private suspend fun events(from: String?, backward: Boolean, span: HistorySpan? = null): HistorySpan {
         val direction = if (backward) "backward" else "forward"
         val bound = from?.let { "&from=${checked(it)}" }.orEmpty()
         val response = read("$base/events?direction=$direction&limit=$EVENTS$bound")
@@ -121,12 +152,14 @@ internal class MessageIndex(
                 if (index > 0) require(compareDecimal(event.cursor, ordered[index - 1].cursor) > 0)
                 if (from != null) require(if (backward) compareDecimal(event.cursor, from) < 0 else compareDecimal(event.cursor, from) > 0)
             }
-            val history = foldTurns(ordered.filterNot { it.isDeleted }.map { it to chatItems(it) })
-            ReadingWindow(
-                history,
-                hasEvents = events.isNotEmpty(),
-                before = ordered.firstOrNull()?.cursor?.takeUnless { it == "0" || backward && events.size < EVENTS },
-                after = ordered.lastOrNull()?.cursor?.takeUnless { !backward && events.size < EVENTS },
+            val page = ordered.filterNot { it.isDeleted }.map { it to chatItems(it) }
+            val existing = span?.entries.orEmpty()
+            HistorySpan(
+                if (backward) page + existing else existing + page,
+                run = span?.run ?: Any(),
+                before = if (span != null && !backward) span.before else
+                    ordered.firstOrNull()?.cursor?.takeUnless { it == "0" || backward && events.size < EVENTS },
+                after = if (backward) span?.after else ordered.lastOrNull()?.cursor?.takeIf { events.size == EVENTS },
             )
         }
     }

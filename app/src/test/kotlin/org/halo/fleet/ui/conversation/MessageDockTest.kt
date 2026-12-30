@@ -1,5 +1,9 @@
 package org.halo.fleet.ui.conversation
 
+import androidx.activity.BackEventCompat
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.CompositionLocalProvider
@@ -7,18 +11,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import org.halo.fleet.api.ApiResponse
 import org.halo.fleet.sync.FleetJson
 import org.halo.fleet.ui.DraftComposer
@@ -53,15 +61,21 @@ class MessageDockTest {
                 """{"total":181,"messages":[{"position":8,"cursor":"7","preview":"Old question"}]}"""
             "/agents/7/events?direction=forward&limit=100&from=6" ->
                 """[{"cursor":"7","payload":{"type":"input","content":[{"type":"text","text":"Old question"}]}}]"""
+            "/agents/7/events?direction=backward&limit=100&from=7" -> "[]"
             else -> error(path)
         }
         ApiResponse(FleetJson.parseToJsonElement(response), "500")
     }, Dispatchers.Unconfined)
     private val navigation = MessageNavigation(index) {}
 
-    private fun show() {
+    private lateinit var back: OnBackPressedDispatcher
+    private var left = false
+
+    private fun show(nav: MessageNavigation = navigation) {
         compose.setContent {
-            CompositionLocalProvider(LocalMessageNavigation provides navigation) {
+            back = LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher
+            BackHandler { left = true }
+            CompositionLocalProvider(LocalMessageNavigation provides nav) {
                 ConversationBody(chat, images, false, {}, {}, { chat.restore = it })
             }
         }
@@ -69,9 +83,57 @@ class MessageDockTest {
     }
 
     @Test
-    fun `search and return use stable keys even after prepending history`() {
+    fun `scrolling loads only the adjacent pages and meets the live tail without duplicates`() {
+        val service = MessageIndex("7", { path ->
+            val cursors = when (path.substringAfter("direction=")) {
+                "forward&limit=100&from=6" -> 7..106
+                "backward&limit=100&from=7" -> 6 downTo 0
+                "forward&limit=100&from=106" -> 107..206
+                "forward&limit=100&from=206" -> 207..306
+                else -> error(path)
+            }
+            val events = cursors.joinToString(prefix = "[", postfix = "]") {
+                """{"cursor":"$it","payload":{"type":"input","content":[{"type":"text","text":"Old $it"}]}}"""
+            }
+            ApiResponse(FleetJson.parseToJsonElement(events), "500")
+        }, Dispatchers.Unconfined)
+        chat.loadedFrom = "300"
+        chat.history = (300..380).map { ChatItem.UserMessage("event:$it", "Live $it", emptyList()) }
+        chat.earlier = runBlocking { service.jump("7") }
+        chat.restore = ReadingPosition(false, key = "event:7")
+        show(MessageNavigation(service) {})
+        compose.runOnIdle {
+            assertEquals("event:7", chat.position!!.invoke().key)
+            assertEquals("event:0", chat.timeline.first().key)
+            assertEquals("event:106", chat.timeline.last().key)
+            assertTrue(chat.hasGap)
+        }
+        val list = compose.onNode(hasScrollAction())
+        list.performScrollToIndex(106)
+        compose.runOnIdle { assertEquals("event:206", chat.timeline.last().key) }
+        list.performScrollToIndex(206)
+        compose.runOnIdle {
+            assertTrue(!chat.hasGap)
+            assertEquals((0..380).map { "event:$it" }, chat.timeline.map { it.key })
+            assertEquals(chat.history.first(), chat.timeline[300])
+        }
+    }
+
+    @Test
+    fun `search is available from the shortcut without scrolling first`() {
+        chat.restore = null
         show()
-        val original = compose.runOnIdle { chat.position!!.invoke() }
+        compose.runOnIdle { navigation.shortcut++ }
+        compose.onNodeWithContentDescription("Search your messages").performTextInput("Question 123")
+        compose.runOnIdle { assertEquals("Question 123", navigation.panel!!.query) }
+        compose.onNodeWithContentDescription("Clear search").performClick()
+        compose.onNodeWithContentDescription("Close").performClick()
+        compose.onNodeWithContentDescription("Browse your messages").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a jump is an ordinary scroll position even after prepending history`() {
+        show()
         compose.onNodeWithContentDescription("Search your messages").performClick()
         compose.onNodeWithContentDescription("Search your messages").performTextInput("Question 123")
         compose.waitForIdle()
@@ -81,8 +143,12 @@ class MessageDockTest {
             assertEquals("event:123", chat.position!!.invoke().key)
             chat.history = listOf(ChatItem.UserMessage("event:2", "Earlier", emptyList())) + chat.history
         }
-        compose.onNodeWithText("Back to reading").performClick()
-        compose.runOnIdle { assertEquals(original, chat.position!!.invoke()) }
+        compose.onNodeWithContentDescription("Back to reading").assertDoesNotExist()
+        compose.runOnIdle {
+            assertEquals("event:123", chat.position!!.invoke().key)
+            back.onBackPressed()
+        }
+        compose.runOnIdle { assertTrue(left) }
         assertTrue(calls.isEmpty())
     }
 
@@ -99,22 +165,24 @@ class MessageDockTest {
     }
 
     @Test
-    fun `a distant result is read separately and leaves the live tail intact`() {
+    fun `a distant result scrolls in the same list and leaves the live tail intact`() {
         chat.older = OlderHistory.Available
+        chat.loadedFrom = "100"
         show()
-        val original = compose.runOnIdle { chat.position!!.invoke() }
         compose.onNodeWithContentDescription("Search your messages").performClick()
         compose.onNodeWithContentDescription("Search your messages").performTextInput("Old")
         compose.waitForIdle()
         compose.waitUntil(timeoutMillis = 5000) { navigation.panel?.preview?.cursor == "7" }
         compose.onNodeWithText("Go to 8").performClick()
         compose.onNodeWithText("Old question").assertIsDisplayed()
-        compose.onNodeWithText("Back to chat").performClick()
+        compose.onNodeWithText("Back to chat").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Back to reading").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Scroll to latest").performClick()
         compose.runOnIdle {
-            assertEquals(original, chat.position!!.invoke())
+            assertTrue(chat.position!!.invoke().end)
             assertEquals("event:100", chat.history.first().key)
         }
-        assertEquals(4, calls.size)
+        assertEquals(5, calls.size)
     }
 
     @Test
@@ -128,17 +196,21 @@ class MessageDockTest {
                 }
             }
         }
+        val draft = compose.onNodeWithText("Let’s start with the API.")
+        draft.performTouchInput { click() }
         compose.onNodeWithContentDescription("Search your messages").performClick()
+        compose.onNodeWithContentDescription("Search your messages").assertIsDisplayed()
+        draft.assertIsDisplayed()
         compose.onNodeWithContentDescription("Browse your messages").performTouchInput { swipeLeft() }
         val target = compose.runOnIdle { navigation.panel!!.position }
         assertTrue(target < 30)
         compose.onNodeWithText("Go to $target").performTouchInput { click() }
-        compose.onNodeWithText("Back to reading").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Scroll to latest").assertIsDisplayed()
         compose.onNodeWithText("Let’s start with the API.").assertIsDisplayed()
     }
 
     @Test
-    fun `the index arriving under a stationary thumb does not reset the global position`() {
+    fun `an index arriving during a drag keeps the selected fraction`() {
         val reply = CompletableDeferred<ApiResponse>()
         val delayed = MessageNavigation(MessageIndex("7", { reply.await() }, Dispatchers.Unconfined)) {}
         chat.older = OlderHistory.Available
@@ -146,42 +218,72 @@ class MessageDockTest {
         val ruler = compose.onNodeWithContentDescription("Browse your messages")
         ruler.performTouchInput {
             down(center)
-            moveTo(center - Offset(0f, 60.dp.toPx()))
+            moveTo(center - Offset(center.x * .5f, 0f))
         }
-        compose.runOnIdle { assertEquals(2, delayed.panel!!.level) }
+        compose.runOnIdle { assertTrue(delayed.panel!!.opening) }
         reply.complete(ApiResponse(FleetJson.parseToJsonElement(
             """{"total":24000,"messages":[{"position":23970,"cursor":"150","preview":"Reading"}]}"""
         ), "700"))
         compose.waitForIdle()
-        compose.runOnIdle { assertEquals(23970, delayed.panel!!.position) }
+        compose.runOnIdle { assertTrue(delayed.panel!!.position in 5700..6300) }
         compose.onRoot().performTouchInput { up() }
-        compose.runOnIdle { assertEquals(23970, delayed.panel!!.position) }
+        compose.runOnIdle { assertTrue(delayed.panel!!.position in 5700..6300) }
     }
 
     @Test
-    fun `a preview reading position survives a jump and a committed reply`() {
-        val reply = ChatItem.AgentReply(ChatItem.PREVIEW, parseMarkdown((1..60).joinToString("\n\n") { "Line $it" }), null)
-        chat.restore = ReadingPosition(false, key = ChatItem.PREVIEW, offset = 271)
-        chat.previewAfter = "180"
-        chat.preview = listOf(reply)
+    fun `the pill and latest arrow appear together only away from the end`() {
+        chat.restore = null
         show()
-        compose.runOnIdle { assertEquals(271, chat.position!!.invoke().offset) }
-        for (committed in listOf(false, true)) {
-            compose.onNodeWithContentDescription("Browse your messages").performTouchInput { swipeLeft() }
-            val target = compose.runOnIdle { navigation.panel!!.position }
-            compose.onNodeWithText("Go to $target").performClick()
-            compose.waitForIdle()
-            if (committed) {
-                chat.history = chat.history + reply.copy(key = "event:181", copyText = "Settled")
-                chat.preview = emptyList()
-                compose.waitForIdle()
-            }
-            compose.onNodeWithText("Back to reading").performClick()
-            compose.runOnIdle {
-                val position = chat.position!!.invoke()
-                assertEquals(if (committed) "event:181" else ChatItem.PREVIEW, position.key)
-                assertEquals(271, position.offset)
-            }
+        val ruler = compose.onNodeWithContentDescription("Browse your messages")
+        val latest = compose.onNodeWithContentDescription("Scroll to latest")
+        ruler.assertDoesNotExist()
+        latest.assertDoesNotExist()
+        compose.onRoot().performTouchInput { swipeDown() }
+        ruler.assertIsDisplayed()
+        latest.performClick()
+        ruler.assertDoesNotExist()
+        latest.assertDoesNotExist()
+    }
+
+    @Test
+    fun `message arrows step through nonmatches and match arrows skip them`() {
+        show()
+        compose.onNodeWithContentDescription("Search your messages").performClick()
+        compose.onNodeWithContentDescription("Next match").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Search your messages").performTextInput("0")
+        compose.waitForIdle()
+        compose.waitUntil(timeoutMillis = 5000) { navigation.panel?.hits?.isNotEmpty() == true }
+        compose.onNodeWithContentDescription("Next message").performClick()
+        compose.runOnIdle { assertEquals("151", navigation.panel!!.preview?.cursor) }
+        compose.onNodeWithContentDescription("Next match").performClick()
+        compose.runOnIdle { assertEquals("160", navigation.panel!!.preview?.cursor) }
+        compose.onNodeWithContentDescription("Previous message").performClick()
+        compose.runOnIdle { assertEquals("159", navigation.panel!!.preview?.cursor) }
+        compose.onNodeWithContentDescription("Previous match").performClick()
+        compose.runOnIdle {
+            assertEquals("150", navigation.panel!!.preview?.cursor)
+            assertEquals("event:150", chat.position!!.invoke().key)
+        }
+    }
+
+    @Test
+    fun `cancelling predictive back keeps the seeker and committing closes it without leaving chat`() {
+        show()
+        compose.onNodeWithContentDescription("Browse your messages").performClick()
+        val selection = compose.runOnIdle { navigation.panel!! }
+        fun dragBack() {
+            compose.runOnIdle { back.dispatchOnBackStarted(BackEventCompat(0f, 400f, 0f, BackEventCompat.EDGE_LEFT)) }
+            compose.runOnIdle { back.dispatchOnBackProgressed(BackEventCompat(220f, 400f, .65f, BackEventCompat.EDGE_LEFT)) }
+        }
+        dragBack()
+        compose.runOnIdle { back.dispatchOnBackCancelled() }
+        compose.runOnIdle { assertTrue(selection === navigation.panel) }
+        dragBack()
+        compose.runOnIdle { back.onBackPressed() }
+        compose.runOnIdle {
+            assertEquals(null, navigation.panel)
+            assertTrue(!left)
+            assertEquals("event:150", chat.position!!.invoke().key)
         }
     }
 }

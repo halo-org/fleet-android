@@ -131,6 +131,7 @@ class ConversationModel(
     internal val navigation = MessageNavigation(MessageIndex(agent, read, decoding), ::readerMoved)
 
     private val cached = cache.take(agent)
+    private var historyGeneration = cached.historyGeneration
 
     private var conversation by cached::conversation
 
@@ -180,6 +181,7 @@ class ConversationModel(
 
     init {
         chat.navigation = navigation
+        chat.earlier = cached.earlier
         trace.showing = saved?.trace == true
         trace.selected = saved?.selected
         if (trace.showing) trace.restore = saved
@@ -211,6 +213,7 @@ class ConversationModel(
     /** Starts following Fleet, loading the conversation first if it has not loaded. */
     fun start() {
         if (!started) cache.attach(cached)
+        if (historyGeneration != cached.historyGeneration) invalidateHistory()
         // The cache may have found its stream refused while it was away.
         if (revision == null && cached.loaded) askSubagentsAgain()
         started = true
@@ -256,7 +259,7 @@ class ConversationModel(
 
     /** Stops following Fleet. The chat keeps what it shows, apart from a response in progress. */
     fun stop() {
-        navigation.pause()
+        navigation.reset()
         if (started) cache.detach(cached)
         started = false
         running?.cancel()
@@ -273,9 +276,16 @@ class ConversationModel(
         onStreamStatus(null)
     }
 
+    private fun invalidateHistory() {
+        navigation.reset()
+        chat.earlier = null
+        historyGeneration = cached.historyGeneration
+    }
+
     /** Loads the conversation again from scratch, as for **Retry**. */
     fun reload() {
-        navigation.reset()
+        cached.discardEarlier()
+        invalidateHistory()
         running?.cancel()
         running = null
         revision = null
@@ -326,6 +336,7 @@ class ConversationModel(
             selected = trace.selected,
             folds = chat.folds,
         )
+        if (historyGeneration == cached.historyGeneration) cached.earlier = chat.earlier.takeUnless { saved.end }
         positions[agent] = saved
         // The screen may come back without the model going, as after rotation.
         return saved
@@ -337,18 +348,15 @@ class ConversationModel(
      */
     fun showTrace(show: Boolean) {
         if (show == trace.showing) return
-        // A distant page has no counterpart in the loaded Trace. Use the live anchor that
-        // leaving chat saved, without loading intervening history or counting the gap as read.
-        val here = when {
-            trace.showing -> trace.position?.invoke()
-            navigation.window != null -> chat.restore?.let { it.copy(cursor = it.cursor ?: it.key?.let(::eventCursor)) }
-            else -> chat.position?.invoke()
-        }
+        val here = (if (trace.showing) trace.position else chat.position)?.invoke()
         navigation.reset()
         if (here != null) {
             if (trace.showing) traceLeft = here else chatLeft = here
             val target = switchedPosition(here, if (show) traceLeft else chatLeft, unmoved = !moved)
-            if (show) trace.restore = target else chat.restore = target
+            if (show) trace.restore = target else {
+                if (target.end || target.cursor?.let { cursor -> oldest?.let { compareDecimal(cursor, it) >= 0 } } == true) chat.earlier = null
+                chat.restore = target
+            }
             moved = false
         }
         trace.showing = show
@@ -440,8 +448,8 @@ class ConversationModel(
             } catch (reset: StreamReset) {
                 // The stream of a deleted agent ends, and reconnecting finds it gone.
                 if (reset.status == 404) return deleted()
-                navigation.reset()
                 cached.mustReload()
+                invalidateHistory()
                 askSubagentsAgain()
             }
         }
@@ -522,7 +530,7 @@ class ConversationModel(
 
     private suspend fun followAgent(): Unit = coroutineScope {
         val preview = launch { followPreview(conversation) }
-        cached.followUpdates(follow, decoding, navigation::reset, onStreamStatus)
+        cached.followUpdates(follow, decoding, ::invalidateHistory, onStreamStatus)
         // The stream ends without a reset only when Fleet refused the token, which ends the session.
         preview.cancel()
     }
@@ -557,7 +565,7 @@ class ConversationModel(
     }
 
     private fun deleted() {
-        navigation.reset()
+        invalidateHistory()
         val removed = agents.deleteTree(agent, conversation.metadata?.parent?.agent)
         positions.forget(removed + agent)
         cache.forget(removed + agent)
@@ -619,6 +627,7 @@ class ConversationModel(
         nameParent(state.metadata)
         chat.activity = state.activity
         chat.working = state.activity.turn == Turn.ACTIVE || state.pendingToolCalls.isNotEmpty()
+        chat.loadedFrom = state.loadedFrom
         chat.showHistory(rendered.history)
         chat.preview = rendered.preview
         chat.previewAfter = rendered.previewAfter

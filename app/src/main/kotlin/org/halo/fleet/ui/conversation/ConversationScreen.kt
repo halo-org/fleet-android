@@ -63,13 +63,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
@@ -180,23 +180,7 @@ fun ConversationBody(
                     val dimming = traceBack?.let { Modifier.viewBack(it) } ?: Modifier
                     Box(dimming) { shownTrace?.invoke() }
                 } else {
-                    val navigation = LocalMessageNavigation.current
-                    val window = navigation?.window
-                    // The composer belongs to the live chat, even over a page of historical events.
-                    LaunchedEffect(navigation) {
-                        snapshotFlow { chat.latestRequests }.drop(1).collect {
-                            if (navigation?.window != null) chat.restore = ReadingPosition(end = true)
-                            navigation?.reset()
-                        }
-                    }
-                    if (window != null) {
-                        key(window) {
-                            val page = remember { window.chat() }
-                            ChatList(page, images, {}, {}, navigation = navigation)
-                        }
-                    } else {
-                        ChatList(chat, images, onLoadOlder, onLeave, navigation = navigation)
-                    }
+                    ChatList(chat, images, onLoadOlder, onLeave, navigation = LocalMessageNavigation.current)
                 }
             }
         }
@@ -232,13 +216,18 @@ internal fun ChatList(
     ) -> Unit = { item, images, rise, modifier, onOpenImage -> ChatItemView(item, images, onOpenImage, modifier.riseIn(rise)) },
 ) {
     val list = rememberLazyListState()
+    val earlier = chat.earlier
+    val gap = chat.hasGap
+    val rows = chat.timeline
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     // The history as the list shows it, for following to find the newest response in.
     val listed = remember { arrayOf(emptyList<ChatItem>()) }
     val scroll = remember(list) {
         with(density) {
-            ChatScroll(list, scope, margin = 16.dp.toPx(), latestDistance = 80.dp.toPx()) {
+            ChatScroll(list, scope, margin = 16.dp.toPx(), latestDistance = 80.dp.toPx(),
+                hasNewerPage = { chat.hasGap },
+            ) {
                 val shown = listed[0]
                 if (chat.preview.isNotEmpty()) shown.size else shown.lastIndex.takeIf { it >= 0 && shown[it] is ChatItem.AgentReply }
             }
@@ -253,21 +242,20 @@ internal fun ChatList(
     val header = LocalHeaderFocus.current
     // Read here rather than in the list's content, so that the replies in progress leave the list with the
     // history that answers them, and the reader's place is kept by the replies that took their place.
-    val previewKeys = remember { derivedStateOf { chat.preview.map { it.key } } }.value
-    val showPreview = previewKeys.isNotEmpty()
+    val previewKeys = remember { derivedStateOf { if (chat.hasGap) emptyList() else chat.preview.map { it.key } } }.value
     // A fold the reader opens or closes draws its messages itself until it settles, how open it is.
     val motions = remember { mutableStateMapOf<String, Animatable<Float, AnimationVector1D>>() }
-    val history = foldsSettled(chat, motions.keys)
+    val history = foldsSettled(rows, chat.folds, motions.keys)
     listed[0] = history
-    val pending = chat.pending
+    val pending = if (gap) emptyList() else chat.pending
     val growingReply by rememberUpdatedState(if (pending.isEmpty()) null else previewKeys.lastOrNull())
-    val status = chat.status
+    val status = if (gap) ChatStatus() else chat.status
     val rising = chat.rising
     // An item that arrived live rises the first time it shows, and only then.
     val rises = @Composable { key: String -> (key in rising).also { if (it) SideEffect { chat.rose(key) } } }
     // Only the newest finished reply shows its actions; the others keep them behind a long-press.
 
-    val folded = remember(chat.history, chat.folds) { chat.history.foldedItems(chat.folds) }
+    val folded = remember(rows, chat.folds) { rows.foldedItems(chat.folds) }
     // Messages in view that fold leave the list, which then keeps the reader's place by another item. Their
     // fold closes from the height they took.
     val placed = remember { arrayOfNulls<List<ChatItem>>(1) }
@@ -276,26 +264,21 @@ internal fun ChatList(
     // The replies in progress last placed, and the cursor they followed.
     val placedPreview = remember { arrayOf(emptyList<String>()) }
     val placedAfter = remember { arrayOfNulls<String>(1) }
+    val placedRun = remember { arrayOfNulls<Any>(1) }
     if (placed[0] !== history) {
-        if (placed[0] != null && positioned) {
-            // The replies of the response that answered those in progress take their place.
-            val streamed = if (showPreview) {
+        // A seek explicitly requests an index. Only preserve old keys on ordinary updates.
+        if (placed[0] != null && positioned && placedRun[0] === earlier?.run) {
+            val streamed = if (previewKeys.isNotEmpty() || gap) {
                 emptyMap()
             } else {
-                streamedKeys(chat.history, placedPreview[0], placedAfter[0]).entries.associate { (key, previewKey) -> previewKey to key }
-            }
-            navigation?.origin?.let { saved ->
-                streamed[saved.key]?.let { key ->
-                    SideEffect {
-                        if (navigation.origin == saved) navigation.origin = saved.copy(key = key, cursor = eventCursor(key))
-                    }
-                }
+                streamedKeys(rows, placedPreview[0], placedAfter[0]).entries.associate { (key, previewKey) -> previewKey to key }
             }
             closing += list.closedFolds(history, streamed, motions.keys)
             list.keepPlace(history, streamed)
         }
         placed[0] = history
     }
+    placedRun[0] = earlier?.run
     placedPreview[0] = previewKeys
     placedAfter[0] = chat.previewAfter
 
@@ -329,18 +312,27 @@ internal fun ChatList(
     }
     LaunchedEffect(scroll) {
         // Earlier history loads as its top comes into view.
-        snapshotFlow { (positioned || empty) && chat.older == OlderHistory.Available && list.firstVisibleItemIndex < OLDER_AHEAD }
+        snapshotFlow { chat.earlier == null && (positioned || empty) && chat.older == OlderHistory.Available && list.firstVisibleItemIndex < OLDER_AHEAD }
             .collect { if (it) currentLoadOlder() }
     }
     LaunchedEffect(scroll) {
         // Sending a message glides to the end and follows again.
-        snapshotFlow { chat.latestRequests }.drop(1).collect { if (positioned) scroll.toLatest(smooth = true) }
+        snapshotFlow { chat.latestRequests }.drop(1).collect {
+            val fromEarlier = chat.hasGap
+            navigation?.reset()
+            if (fromEarlier) {
+                chat.earlier = null
+                list.requestScrollToItem(chat.shown.lastIndex.coerceAtLeast(0))
+                withFrameNanos { }
+            }
+            if (positioned) scroll.toLatest(smooth = !fromEarlier)
+        }
     }
     // Earlier history moves everything below it, so a glide's place is no longer where it was.
-    val oldest = chat.history.firstOrNull()?.key
+    val oldest = rows.firstOrNull()?.key
     LaunchedEffect(oldest) { scroll.stopGlide() }
     DisposableEffect(scroll) {
-        chat.position = { scroll.eventPosition { key -> chat.history.cursorOf(key as? String) } }
+        chat.position = { scroll.eventPosition { key -> chat.timeline.cursorOf(key as? String) } }
         chat.reading = { key -> scroll.inView(key) }
         onDispose {
             chat.position = null
@@ -349,8 +341,7 @@ internal fun ChatList(
         }
     }
 
-    val reserve = if (navigation != null) RulerHeight else 0.dp
-    val insets = rememberListInsets(reserve)
+    val insets = rememberListInsets()
     val background = MaterialTheme.colorScheme.background
     // Focus that moves the view, as keys do, is the reader moving.
     val bringIntoView = LocalBringIntoViewSpec.current
@@ -455,18 +446,22 @@ internal fun ChatList(
                 }
             }
         }
-        OlderHistoryStatus(chat.older, onLoadOlder, Modifier.align(Alignment.TopCenter))
+        if (earlier == null || navigation == null) {
+            OlderHistoryStatus(chat.older, onLoadOlder, Modifier.align(Alignment.TopCenter))
+        } else {
+            HistoryEdges(chat, navigation.index, earlier, list, gap, Modifier.align(Alignment.TopCenter))
+        }
         AnimatedVisibility(
-            visible = positioned && scroll.showLatest && navigation?.panel == null && navigation?.window == null,
+            visible = navigation == null && positioned && scroll.showLatest,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End))
-                .offset { IntOffset(0, reserve.roundToPx() - insets.covered) }
+                .offset { IntOffset(0, -insets.covered) }
                 .padding(16.dp),
             enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) + scaleIn(MaterialTheme.motionScheme.fastSpatialSpec()),
             exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) + scaleOut(MaterialTheme.motionScheme.fastSpatialSpec()),
         ) {
-            SmallFloatingActionButton(onClick = { navigation?.reset(); scope.launch { scroll.toLatest(smooth = true) } }) {
+            SmallFloatingActionButton(onClick = { scope.launch { scroll.toLatest(smooth = true) } }) {
                 Icon(painterResource(R.drawable.ic_arrow_downward), contentDescription = stringResource(R.string.scroll_to_latest))
             }
         }
@@ -533,14 +528,56 @@ private fun LazyListState.closedFolds(after: List<ChatItem>, streamed: Map<Strin
     }
 }
 
-/** The chat's [ChatState.shown] items, but for the messages of folds [moving], which draw them themselves. */
+/** Load adjacent events into this same list, including through pages with no visible chat
+ * messages. A new seek, leaving chat or resetting history cancels the old request. */
 @Composable
-private fun foldsSettled(chat: ChatState, moving: Set<String>): List<ChatItem> {
-    val shown = chat.shown
-    if (moving.isEmpty()) return shown
-    return remember(shown, moving.toSet()) {
-        val messages = chat.history.filter { it is ChatItem.Fold && it.key in moving }.flatMapTo(HashSet()) { fold -> (fold as ChatItem.Fold).items.map { it.key } }
-        shown.filterNot { it.key in messages }
+private fun HistoryEdges(chat: ChatState, index: MessageIndex, earlier: HistorySpan, list: LazyListState, gap: Boolean, modifier: Modifier) {
+    var failed by remember(earlier) { mutableStateOf(false) }
+    var loading by remember(earlier) { mutableStateOf(false) }
+    var newer by remember(earlier) { mutableStateOf(false) }
+    LaunchedEffect(earlier, gap, failed) {
+        if (failed) return@LaunchedEffect
+        // Wait for layout to reflect the last page before checking the edges again.
+        withFrameNanos { }
+        val backward = snapshotFlow {
+            val layout = list.layoutInfo
+            val last = layout.visibleItemsInfo.lastOrNull()?.index ?: -1
+            when {
+                last < 0 -> null
+                gap && last >= layout.totalItemsCount - OLDER_AHEAD -> false
+                earlier.before != null && list.firstVisibleItemIndex < OLDER_AHEAD -> true
+                else -> null
+            }
+        }.first { it != null } ?: return@LaunchedEffect
+        newer = !backward
+        loading = true
+        try {
+            val extended = index.extend(earlier, backward)
+            if (chat.earlier === earlier) chat.earlier = extended
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            failed = true
+        } finally {
+            loading = false
+        }
+    }
+    val state = when {
+        failed -> OlderHistory.Failed
+        loading -> OlderHistory.Loading
+        else -> OlderHistory.None
+    }
+    OlderHistoryStatus(state, { failed = false }, modifier, newer)
+}
+
+/** Open folds show their messages unless the animating fold itself is drawing them. */
+@Composable
+private fun foldsSettled(rows: List<ChatItem>, open: Set<String>, moving: Set<String>): List<ChatItem> {
+    if (open.isEmpty()) return rows
+    return remember(rows, open, moving.toSet()) {
+        rows.flatMap { item ->
+            if (item is ChatItem.Fold && item.key in open && item.key !in moving) listOf(item) + item.items else listOf(item)
+        }
     }
 }
 
@@ -908,7 +945,7 @@ private fun NoMessages(modifier: Modifier) {
 /** Earlier history loading, or failing with **Retry**, floating over the top of the chat or Trace. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun OlderHistoryStatus(older: OlderHistory, onRetry: () -> Unit, modifier: Modifier) {
+internal fun OlderHistoryStatus(older: OlderHistory, onRetry: () -> Unit, modifier: Modifier, newer: Boolean = false) {
     AnimatedVisibility(
         visible = older == OlderHistory.Loading || older == OlderHistory.Failed,
         modifier = modifier.padding(8.dp),
@@ -925,11 +962,11 @@ internal fun OlderHistoryStatus(older: OlderHistory, onRetry: () -> Unit, modifi
                     Modifier.padding(start = 16.dp, end = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(stringResource(R.string.older_failed), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.widthIn(max = 240.dp))
+                    Text(stringResource(if (newer) R.string.message_failed else R.string.older_failed), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.widthIn(max = 240.dp))
                     TextButton(onClick = onRetry) { Text(stringResource(R.string.retry)) }
                 }
             } else {
-                val label = stringResource(R.string.older_loading)
+                val label = stringResource(if (newer) R.string.loading else R.string.older_loading)
                 Box(Modifier.padding(4.dp).semantics { contentDescription = label }) {
                     LoadingIndicator(Modifier.size(32.dp))
                 }

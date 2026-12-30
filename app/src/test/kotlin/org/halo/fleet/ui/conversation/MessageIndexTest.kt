@@ -6,6 +6,7 @@ import kotlinx.coroutines.test.runTest
 import org.halo.fleet.api.ApiError
 import org.halo.fleet.api.ApiResponse
 import org.halo.fleet.sync.FleetJson
+import org.halo.fleet.sync.input
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -24,6 +25,26 @@ class MessageIndexTest {
         paths += path
         ApiResponse(FleetJson.parseToJsonElement(response(path)), "700")
     }, Dispatchers.Unconfined)
+
+    @Test
+    fun `a lone live event outside the loaded range cannot hide or duplicate a sought page`() {
+        val live = listOf(50, 400, 500).map { ChatItem.UserMessage("event:$it", "Live $it", emptyList()) }
+        val events = (100..199).map { input("$it").let { event -> event to chatItems(event) } }
+        val page = HistorySpan(events, "100", "199")
+        assertTrue(page.separated("400"))
+        assertEquals("event:100", page.history(live, "400").first().key)
+        val joined = HistorySpan(events, "100", "411").history(live, "400")
+        assertEquals(page.items + live.drop(1), joined)
+    }
+
+    @Test
+    fun `a jump ahead of the subscription stays visible while live history catches up`() {
+        val event = input("501")
+        val page = HistorySpan(listOf(event to chatItems(event)), "501", null)
+        val live = listOf(ChatItem.UserMessage("event:500", "Live", emptyList()))
+        assertEquals("event:501", page.history(live, "400").single().key)
+        assertEquals(live + page.items, page.history(live + page.items, "400"))
+    }
 
     @Test
     fun `a complete chat searches locally and clears the query without resetting position`() = runTest {

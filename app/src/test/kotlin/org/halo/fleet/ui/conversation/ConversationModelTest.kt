@@ -32,6 +32,7 @@ import org.halo.fleet.sync.Event
 import org.halo.fleet.sync.EventPayload
 import org.halo.fleet.sync.KnownAgents
 import org.halo.fleet.sync.input
+import org.halo.fleet.sync.deleted
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -101,7 +102,12 @@ class ConversationModelTest {
 
     private val known = KnownAgents()
 
-    private fun TestScope.model(call: String? = null, agents: AgentCollection = agents()) = ConversationModel(
+    private fun TestScope.model(
+        call: String? = null,
+        agents: AgentCollection = agents(),
+        cache: ConversationCache = ConversationCache(backgroundScope, fleet::follow, agents, positions, UnconfinedTestDispatcher(testScheduler)),
+    ) = ConversationModel(
+        cache = cache,
         agent = "7",
         call = call,
         read = fleet::read,
@@ -119,19 +125,41 @@ class ConversationModelTest {
     private val ConversationModel.keys get() = chat.history.map { it.key }
 
     @Test
-    fun `Trace uses the saved live position while reading a distant page`() = runTest {
+    fun `a cache deletion while stopped invalidates a retained chat's earlier messages`() = runTest {
+        val agents = agents()
+        val cache = ConversationCache(backgroundScope, fleet::follow, agents, positions, UnconfinedTestDispatcher(testScheduler))
+        fleet.agent(page(200, 299))
+        val model = model(agents = agents, cache = cache)
+        model.start()
+        cache.start()
+        runCurrent()
+        val event = input("7")
+        model.chat.earlier = HistorySpan(listOf(event to chatItems(event)), "7", "106")
+        model.leave(ReadingPosition(false, key = "event:7"))
+        model.stop()
+        runCurrent()
+        fleet.update("11", listOf(deleted("7")))
+        runCurrent()
+        model.start()
+        runCurrent()
+        assertTrue(UPDATES to "11" in fleet.subscriptions)
+        assertNull(model.chat.earlier)
+        assertEquals(model.keys, model.chat.timeline.map { it.key })
+    }
+
+    @Test
+    fun `a jump leaves the normal chat position for Trace and resume`() = runTest {
         val model = model()
-        val saved = ReadingPosition(false, key = "event:150", offset = 13)
-        model.chat.restore = saved
-        model.navigation.window = ReadingWindow(emptyList(), "12", "70")
+        val saved = ReadingPosition(false, key = "event:150", offset = 13, cursor = "150")
+        model.chat.position = { saved }
+        model.chat.earlier = HistorySpan(emptyList(), "12", "70")
         model.showTrace(true)
         assertEquals("150", model.trace.restore?.cursor)
         model.trace.position = { ReadingPosition(false, cursor = "150") }
         model.showTrace(false)
         assertEquals(saved.copy(cursor = "150"), model.chat.restore)
-        model.navigation.origin = saved
         model.stop()
-        assertEquals(saved, model.navigation.origin)
+        assertEquals(saved, model.chat.restore)
     }
 
     @Test

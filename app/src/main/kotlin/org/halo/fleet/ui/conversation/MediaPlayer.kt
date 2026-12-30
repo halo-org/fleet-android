@@ -187,9 +187,9 @@ internal fun PlaybackHost(images: BlobImages, host: Any) {
     }
     val playback = images.playback?.takeIf { it.owner.host == host } ?: return
     if (host is ChatState) {
-        LaunchedEffect(playback, host.history, host.pending) {
+        LaunchedEffect(playback, host.timeline, host.pending) {
             val message = playback.owner.message
-            val retained = host.history.any { item ->
+            val retained = host.timeline.any { item ->
                 item.key == message || item is ChatItem.Fold && item.items.any { it.key == message }
             } || host.pending.any { it.key == message }
             if (!retained && images.playback === playback) images.play(null)

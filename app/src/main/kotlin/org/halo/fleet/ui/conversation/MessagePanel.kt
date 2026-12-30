@@ -1,7 +1,8 @@
 package org.halo.fleet.ui.conversation
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -11,10 +12,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
@@ -27,7 +28,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -44,7 +44,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -64,11 +63,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.graphics.ColorUtils
+import kotlinx.coroutines.delay
 import org.halo.fleet.R
 
 @Composable
-internal fun MessagePanel(panel: MessageSelection, modifier: Modifier, dismiss: () -> Unit, loadOlder: () -> Unit) {
+internal fun MessagePanel(panel: MessageSelection, tight: Boolean, dismiss: () -> Unit, loadOlder: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val focus = remember { FocusRequester() }
     val older = remember { FocusRequester() }
@@ -80,8 +79,8 @@ internal fun MessagePanel(panel: MessageSelection, modifier: Modifier, dismiss: 
     val mayJump = !panel.jumping && panel.preview != null && field.text.toString() == panel.query
     fun jump() { if (mayJump) panel.jumping = true }
     LaunchedEffect(panel) { if (panel.focusSearch) focus.requestFocus() else older.requestFocus() }
-    Surface(
-        modifier.widthIn(max = 632.dp).padding(horizontal = 12.dp).fillMaxWidth().onPreviewKeyEvent { event ->
+    Column(
+        Modifier.fillMaxWidth().onPreviewKeyEvent { event ->
             if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
             when (event.key) {
                 Key.Escape -> dismiss()
@@ -95,95 +94,136 @@ internal fun MessagePanel(panel: MessageSelection, modifier: Modifier, dismiss: 
                 else -> return@onPreviewKeyEvent false
             }
             true
-        },
-        shape = RoundedCornerShape(26.dp), color = colors.surfaceContainer, shadowElevation = 7.dp,
+        }.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = if (tight) 2.dp else 12.dp),
     ) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp)) {
-            val label = stringResource(R.string.message_search)
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 48.dp).background(colors.surfaceContainerHighest, CircleShape).padding(start = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(painterResource(R.drawable.ic_search), null, tint = colors.onSurfaceVariant)
-                BasicTextField(
-                    state = field,
-                    inputTransformation = InputTransformation.maxLengthTrim(256),
-                    modifier = Modifier.weight(1f).padding(start = 10.dp).focusRequester(focus).onFocusChanged { typing = it.isFocused }
-                        .semantics { contentDescription = label },
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
-                    lineLimits = TextFieldLineLimits.SingleLine,
-                    enabled = !panel.jumping,
-                    cursorBrush = SolidColor(colors.primary),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    decorator = { input ->
-                        Box(Modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
-                            if (!search) Text(label, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            input()
-                        }
-                    },
-                )
-                IconButton({ if (search && !panel.jumping) field.clearText() else dismiss() }) {
-                    Icon(painterResource(R.drawable.ic_close), stringResource(if (search && !panel.jumping) R.string.message_clear else R.string.close))
-                }
-            }
-            if (panel.limited) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.message_loaded_only), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
-                    TextButton(loadOlder) { Text(stringResource(R.string.message_load_earlier)) }
-                }
-            } else Spacer(Modifier.height(12.dp))
-            if (panel.searchFailed || panel.previewFailed || panel.jumpFailed) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.message_failed), Modifier.weight(1f))
-                    TextButton({ if (panel.jumpFailed) jump() else panel.retry++ }) { Text(stringResource(R.string.retry)) }
-                }
-            } else {
-                Preview(panel)
-            }
-            Spacer(Modifier.height(7.dp))
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                val step = !panel.opening && !panel.searching && !panel.jumping && (!search || panel.hits.isNotEmpty())
-                IconButton({ panel.step(-1) }, Modifier.focusRequester(older), enabled = step && (search || panel.position > 1)) {
-                    Icon(painterResource(R.drawable.ic_chevron_right), stringResource(if (search) R.string.match_earlier else R.string.message_earlier), Modifier.rotate(180f))
-                }
-                if (search && !panel.searching && !panel.searchFailed) {
-                    val index = panel.hits.binarySearch(panel.position)
-                    val size = panel.hits.size
-                    val count = when {
-                        index >= 0 -> stringResource(if (compact || size > 99) R.string.message_matches_short else R.string.message_match_number, index + 1, size)
-                        compact || size > 99 -> messageNumber(size)
-                        size == 0 -> stringResource(R.string.message_no_match)
-                        else -> pluralStringResource(R.plurals.message_match_count, size, size)
+        val label = stringResource(R.string.message_search)
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).background(colors.surfaceContainerHighest, CircleShape).padding(start = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(painterResource(R.drawable.ic_search), null, tint = colors.onSurfaceVariant)
+            BasicTextField(
+                state = field,
+                inputTransformation = InputTransformation.maxLengthTrim(256),
+                modifier = Modifier.weight(1f).padding(start = 10.dp).focusRequester(focus).onFocusChanged { typing = it.isFocused }
+                    .semantics { contentDescription = label },
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
+                lineLimits = TextFieldLineLimits.SingleLine,
+                enabled = !panel.jumping,
+                cursorBrush = SolidColor(colors.primary),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                decorator = { input ->
+                    Box(Modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
+                        if (!search) Text(label, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        input()
                     }
-                    // An accent that works for ticks can have too little contrast for small text.
-                    val countColor = remember(colors) {
-                        val contrast = ColorUtils.calculateContrast(colors.tertiary.toArgb(), colors.surfaceContainer.toArgb())
-                        if (contrast >= 4.5) colors.tertiary else colors.onSurface
-                    }
-                    Text(count, Modifier.weight(1f, fill = false), maxLines = 1, style = MaterialTheme.typography.labelLarge, color = countColor)
-                }
-                IconButton({ panel.step(1) }, enabled = step && (search || panel.position < panel.total)) {
-                    Icon(painterResource(R.drawable.ic_chevron_right), stringResource(if (search) R.string.match_later else R.string.message_later))
-                }
-                if (!search) Spacer(Modifier.weight(1f))
-                val number = messageNumber(panel.position)
-                val go = stringResource(R.string.message_go, number)
-                Button(::jump, modifier = Modifier.semantics { if (compact && panel.position > 0) contentDescription = go }, enabled = mayJump, contentPadding = PaddingValues(horizontal = if (compact) 12.dp else 18.dp)) {
-                    Text(when {
-                        panel.position == 0 -> stringResource(R.string.message_jump)
-                        compact -> number
-                        else -> go
-                    }, maxLines = 1)
-                }
+                },
+            )
+            IconButton({ if (search && !panel.jumping) field.clearText() else dismiss() }) {
+                Icon(painterResource(R.drawable.ic_close), stringResource(if (search && !panel.jumping) R.string.message_clear else R.string.close))
             }
-            Spacer(Modifier.height(4.dp))
-            MessageRuler(panel.total, panel.position, Modifier.padding(horizontal = 7.dp), panel) { panel }
+        }
+        if (panel.limited) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.message_loaded_only), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+                TextButton(loadOlder) { Text(stringResource(R.string.message_load_earlier)) }
+            }
+        } else if (!tight) Spacer(Modifier.height(12.dp))
+        if (panel.searchFailed || panel.previewFailed || panel.jumpFailed) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.message_failed), Modifier.weight(1f))
+                TextButton({ if (panel.jumpFailed) jump() else panel.retry++ }) { Text(stringResource(R.string.retry)) }
+            }
+        } else {
+            Preview(panel, if (tight) 1 else 3)
+        }
+        if (!tight) Spacer(Modifier.height(7.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f).padding(end = 8.dp)) {
+                if (search && !panel.searching && !panel.searchFailed) MatchCounter(panel, compact)
+            }
+            val number = messageNumber(panel.position)
+            val go = stringResource(R.string.message_go, number)
+            Button(::jump, modifier = Modifier.semantics { if (compact && panel.position > 0) contentDescription = go }, enabled = mayJump, contentPadding = PaddingValues(horizontal = if (compact) 12.dp else 18.dp)) {
+                Text(when {
+                    panel.position == 0 -> stringResource(R.string.message_jump)
+                    compact -> number
+                    else -> go
+                }, maxLines = 1)
+            }
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+            MessageStep(panel, -1, Modifier.focusRequester(older))
+            MessageRuler(panel.total, panel.position, Modifier.weight(1f).padding(horizontal = 4.dp), panel, labels = !tight) { panel }
+            MessageStep(panel, 1)
         }
     }
 }
 
 @Composable
-private fun Preview(panel: MessageSelection) {
+private fun MatchCounter(panel: MessageSelection, compact: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    val index = panel.hits.binarySearch(panel.position)
+    val size = panel.hits.size
+    val count = when {
+        index >= 0 -> stringResource(if (compact || size > 99) R.string.message_matches_short else R.string.message_match_number, index + 1, size)
+        size == 0 -> stringResource(R.string.message_no_match)
+        else -> pluralStringResource(R.plurals.message_match_count, size, size)
+    }
+    val style = MaterialTheme.typography.labelLarge
+    if (size == 0 || size == 1 && index == 0) {
+        Text(count, Modifier.padding(start = 4.dp), style = style, color = colors.onSurfaceVariant)
+        return
+    }
+    Box {
+        Box(Modifier.matchParentSize().padding(vertical = 4.dp).background(colors.tertiaryContainer, CircleShape))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton({ panel.step(-1) }, enabled = !panel.jumping) {
+                Icon(painterResource(R.drawable.ic_chevron_right), stringResource(R.string.match_earlier), Modifier.size(20.dp).rotate(180f), tint = colors.onTertiaryContainer)
+            }
+            Box(Modifier.weight(1f, fill = false).widthIn(min = 50.dp), contentAlignment = Alignment.Center) {
+                Text(count, maxLines = 1, style = style, color = colors.onTertiaryContainer, overflow = TextOverflow.Ellipsis)
+            }
+            IconButton({ panel.step(1) }, enabled = !panel.jumping) {
+                Icon(painterResource(R.drawable.ic_chevron_right), stringResource(R.string.match_later), Modifier.size(20.dp), tint = colors.onTertiaryContainer)
+            }
+        }
+    }
+}
+
+/** A tap steps once. A held arrow repeats without adding a final step on release. */
+@Composable
+private fun MessageStep(panel: MessageSelection, by: Int, modifier: Modifier = Modifier) {
+    val interactions = remember { MutableInteractionSource() }
+    val pressed by interactions.collectIsPressedAsState()
+    val enabled = !panel.opening && !panel.jumping && panel.position + by in 1..panel.total
+    var repeating by remember { mutableStateOf(false) }
+    LaunchedEffect(pressed, enabled) {
+        repeating = false
+        if (!pressed || !enabled) return@LaunchedEffect
+        delay(400)
+        repeating = true
+        while (panel.position + by in 1..panel.total) {
+            panel.select(panel.position + by)
+            delay(140)
+        }
+    }
+    IconButton(
+        onClick = { if (!repeating) panel.select(panel.position + by) },
+        modifier = modifier,
+        enabled = enabled,
+        interactionSource = interactions,
+    ) {
+        Icon(
+            painterResource(R.drawable.ic_chevron_right),
+            stringResource(if (by < 0) R.string.message_earlier else R.string.message_later),
+            Modifier.rotate(if (by < 0) 180f else 0f),
+        )
+    }
+}
+
+@Composable
+private fun Preview(panel: MessageSelection, lines: Int) {
     val colors = MaterialTheme.colorScheme
     val text = when {
         panel.opening || panel.searching || panel.jumping -> stringResource(R.string.loading)
@@ -202,6 +242,6 @@ private fun Preview(panel: MessageSelection) {
     }
     Text(
         excerpt, Modifier.fillMaxWidth().padding(horizontal = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
-        style = MaterialTheme.typography.bodyLarge, maxLines = 3, minLines = 3, overflow = TextOverflow.Ellipsis,
+        style = MaterialTheme.typography.bodyLarge, maxLines = lines, minLines = lines, overflow = TextOverflow.Ellipsis,
     )
 }

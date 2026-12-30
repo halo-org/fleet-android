@@ -72,12 +72,14 @@ removal invalidates the browsing session.
 
 ### Go
 
-If the input is in the live list, Android scrolls to its stable key. For a
-distant input it reads a separate page of up to 100 events, starting at
+If the input is in the loaded list, Android scrolls to its stable key. For a
+distant input it reads a page of up to 100 events, starting at
 that input. For example, cursor `83291` needs
 `/agents/17/events?direction=forward&limit=100&from=83290`, since `from`
 is exclusive. Cursor zero has no lower bound. The first visible item must
 be the requested user input. Adjacent pages use the first or last event
-cursor, never the message number. This read-only view is not spliced into
-the live history. Back restores the reading position without paging across
-the gap or moving the subscription's resume revision.
+cursor, never the message number. As the reader scrolls in either direction,
+Android loads those pages into the same chat list, keeping the visible
+message in place. It joins the live tail only once the ranges meet, preferring
+live items at the overlap. The down arrow skips the gap without loading it.
+These reads never move the subscription’s resume revision.

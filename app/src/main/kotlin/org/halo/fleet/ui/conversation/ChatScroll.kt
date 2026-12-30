@@ -84,6 +84,7 @@ class ChatScroll(
     private val margin: Float,
     /** How far from the end the latest button shows, in pixels. */
     private val latestDistance: Float,
+    private val hasNewerPage: () -> Boolean = { false },
     private val response: () -> Int?,
 ) {
     var following: Boolean by mutableStateOf(true)
@@ -104,7 +105,7 @@ class ChatScroll(
     private var viewport = 0
 
     /** Whether to offer the latest button: once following has stopped, away from the end. */
-    val showLatest: Boolean by derivedStateOf { !following && distanceFromEnd() > latestDistance }
+    val showLatest: Boolean by derivedStateOf { hasNewerPage() || !following && distanceFromEnd() > latestDistance }
 
     /** Room after the content, in whole pixels, that keeps the list's length while folds close. */
     var space: Int by mutableIntStateOf(0)
@@ -166,6 +167,11 @@ class ChatScroll(
             val resized = info.visibleHeight != viewport
             viewport = info.visibleHeight
             val remaining = distanceFromEnd()
+            if (hasNewerPage()) {
+                // Reaching a page boundary is not catching up with the conversation.
+                following = false
+                return@collect
+            }
             if (remaining <= END_SLACK && !held) {
                 following = true
                 seekingEnd = false

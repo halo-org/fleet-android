@@ -379,6 +379,6 @@ fun AgentActions.perform(
         MenuAction.StopBackground -> stopBackground()
         MenuAction.Delete -> confirmDelete(agent, fromList)
         // The agent screen switches its own view and opens its subagents.
-        MenuAction.ShowTrace, MenuAction.ShowChat, MenuAction.ShowSubagents -> Unit
+        MenuAction.SearchMessages, MenuAction.ShowTrace, MenuAction.ShowChat, MenuAction.ShowSubagents -> Unit
     }
 }
