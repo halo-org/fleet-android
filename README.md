@@ -152,8 +152,8 @@ secrets it skips signing and uploads nothing.
 ## Finding your messages
 
 Tap the magnifier above the composer or press Ctrl+K. Drag along the ruler
-and slide upwards for finer control. Green ticks mark matches; scrubbing can
-also select the messages between them. Only **Go to** or Enter jumps.
+and slide upwards for finer control. Taller, thicker ticks mark matches.
+You can also scrub to messages between matches. Only **Go to** or Enter jumps.
 
 With a partial conversation and no [message index](MESSAGE_INDEX.md),
 search and positions cover loaded messages only. Load earlier history to

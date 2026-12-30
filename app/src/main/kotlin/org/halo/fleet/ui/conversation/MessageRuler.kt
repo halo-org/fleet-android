@@ -18,7 +18,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -94,7 +93,7 @@ private fun Modifier.seek(mini: Boolean, begin: () -> MessageSelection, cancel: 
     }
 }
 
-/** The same scale at rest and in the panel. One green stroke per visible match, no cluster badges. */
+/** The same scale at rest and in the panel. One bold stroke per visible match, no cluster badges. */
 @Composable
 internal fun MessageRuler(
     total: Int,
@@ -105,7 +104,6 @@ internal fun MessageRuler(
     begin: () -> MessageSelection,
 ) {
     val colors = MaterialTheme.colorScheme
-    val green = matchColor()
     val mini = panel == null
     val start by rememberUpdatedState(begin)
     val onCancel by rememberUpdatedState(cancel)
@@ -160,13 +158,13 @@ internal fun MessageRuler(
                 val hit = hits.getOrNull(if (result < 0) -result - 1 else result) ?: break
                 val at = x(hit)
                 if (at > w) break
-                tick(at, 13.dp.toPx(), 4.6.dp.toPx(), green)
+                tick(at, 13.dp.toPx(), 4.6.dp.toPx(), colors.tertiary)
                 val skip = ceil(4.dp.toPx() * range / w).toInt().coerceAtLeast(1)
                 if (total - hit < skip) break
                 next = hit + skip
             }
             if (position > 0) {
-                val ink = if (hits.binarySearch(position) >= 0) green else colors.primary
+                val ink = if (hits.binarySearch(position) >= 0) colors.tertiary else colors.primary
                 tick(selected, (if (mini) 13 else 15).dp.toPx(), 5.7.dp.toPx(), ink)
                 if (!mini) {
                     drawCircle(colors.surfaceContainer, 9.6.dp.toPx(), Offset(selected, y))
@@ -186,11 +184,3 @@ internal fun MessageRuler(
 
 @Composable
 internal fun messageNumber(value: Int): String = stringResource(R.string.message_number, value)
-
-/** Search marks stay green even with a wallpaper-derived palette. */
-@Composable
-internal fun matchColor(): Color = if (MaterialTheme.colorScheme.surfaceContainer.luminance() > .4f) {
-    Color(0xFF12684D)
-} else {
-    Color(0xFF83D9BA)
-}

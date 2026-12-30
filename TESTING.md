@@ -312,6 +312,7 @@ These need a Fleet with halo-org/fleet#95.
 
 - [ ] Open a long chat with an unsent draft. Tap the magnifier or press Ctrl+K, type a word near the end of a long message. → The preview highlights the passage, not just the opening. The arrows visit matches and wrap. With no matches, the ruler is still usable.
 - [ ] On Fleet without the [message index](MESSAGE_INDEX.md), use a chat with unloaded history. → The panel says **Loaded messages only**. Load an earlier page, then reopen. No automatic scan of the whole thread.
-- [ ] With the index, drag across the whole thread, then up and sideways to separate nearby green ticks. → No dots above ticks. Single steps can reach a non-match. Releasing previews; only **Go to** jumps. Try this at large font sizes, with TalkBack and with the keyboard open.
+- [ ] With the index, drag across the whole thread, then up and sideways to separate nearby match ticks. → No dots above ticks. Single steps can reach a non-match. Releasing previews; only **Go to** jumps. Try this at large font sizes, with TalkBack and with the keyboard open.
+- [ ] Change the wallpaper palette and switch between light and dark themes. → Match ticks and preview highlights follow the theme. Matches remain taller and thicker than ordinary ticks, the selection stays hollow, and the count is legible.
 - [ ] Jump outside the loaded chat. Page earlier and later, then go back. → The draft and reading position are preserved. A message arriving while away appears in the live chat once, with no gap inserted. Sending a draft returns to the live tail.
 - [ ] Cancel a scrub, switch to Trace, background the app or delete the agent from Web during a slow lookup. → No late result takes over. Disconnect during a jump, then reconnect and retry.
