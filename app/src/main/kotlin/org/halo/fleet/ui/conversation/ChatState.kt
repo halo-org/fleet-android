@@ -6,6 +6,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
 import org.halo.fleet.ui.queue.QueuedMessage
 import org.halo.fleet.sync.Activity
@@ -84,17 +85,44 @@ class ChatState(
         internal set
     var metadata: AgentDetails? by mutableStateOf(metadata)
         internal set
-    var history: List<ChatItem> by mutableStateOf(history)
-        internal set
+    private var rendered by mutableStateOf(history, referentialEqualityPolicy())
+    private var waiting by mutableStateOf(emptySet<String>())
+    private val visibleHistory by derivedStateOf { deferFolds(rendered) }
+    var history: List<ChatItem>
+        get() = visibleHistory
+        internal set(value) { rendered = value }
+
     /** An older run of history loaded by cursor. Only join it to the live tail once they meet. */
-    internal var earlier by mutableStateOf<HistorySpan?>(null)
+    private var span by mutableStateOf<HistorySpan?>(null)
+    internal var earlier: HistorySpan?
+        get() = span
+        set(value) {
+            if (span?.run !== value?.run) waiting = emptySet()
+            span = value
+            if (folds.isNotEmpty()) resolveOpenFolds(combined)
+        }
     internal var loadedFrom by mutableStateOf<String?>(null)
     // Trace and chat finish rendering independently. Paging can be done before
     // the last inputs are on screen and the ruler can use a local scale.
     internal var lastPageFrom by mutableStateOf<String?>(null)
     internal val partialHistory: Boolean get() = older != OlderHistory.None || lastPageFrom != null && lastPageFrom != loadedFrom
-    internal val timeline by derivedStateOf { earlier?.history(this.history, loadedFrom) ?: this.history }
+    private var start by mutableStateOf<HistoryStart?>(null)
+    private val combined by derivedStateOf { earlier?.history(rendered, loadedFrom, start) ?: rendered }
+    // A new seek leaves the old viewport, including any folds waiting on it.
+    internal fun timelineFor(target: HistorySpan?) = target?.history(rendered, loadedFrom, start) ?: rendered
+    internal val timeline by derivedStateOf { if (earlier == null) this.history else deferFolds(combined) }
     internal val hasGap: Boolean get() = earlier?.separated(loadedFrom) == true
+
+    /** Either side can fill the gap. Keep the provisional key through an
+     * unfinished live turn until the following event gives the fold its key. */
+    private fun resolveOpenFolds(rows: List<ChatItem>) {
+        if (folds.none { it.startsWith("fold:event:") }) return
+        for (item in rows) {
+            if (item !is ChatItem.Fold) continue
+            val partial = "fold:${item.items.first().key}"
+            if (partial != item.key && partial in folds) folds = folds - partial + item.key
+        }
+    }
 
     /** The response in progress, a reply for each run of its text. */
     var preview: List<ChatItem.AgentReply> by mutableStateOf(preview)
@@ -129,24 +157,31 @@ class ChatState(
      * scrolled back, has one of its messages in view, so nothing they read
      * moves. The newest response's replies showed in progress until now.
      */
-    internal fun showHistory(next: List<ChatItem>) {
-        if (next === rendered) return
-        rendered = next
+    internal fun showHistory(next: List<ChatItem>, first: HistoryStart? = null, from: String? = loadedFrom) {
+        if (next === rendered && first === start && from == loadedFrom) return
         val reading = reading
-        if (reading == null) {
-            history = next
+        val previous = timeline
+        loadedFrom = from
+        start = first
+        rendered = next
+        val joined = if (earlier == null) next else combined
+        resolveOpenFolds(joined)
+        if (reading == null || hasGap) {
+            waiting = emptySet()
             return
         }
-        val known = history.mapTo(HashSet()) { it.key }
-        val streamed = streamedKeys(next, preview.map { it.key }, previewAfter)
+        // A newly finished turn can include messages from both sides of a jump.
+        val known = previous.mapTo(HashSet()) { it.key }
+        val streamed = streamedKeys(joined, preview.map { it.key }, previewAfter)
         val read = { item: ChatItem -> reading(item.key) || streamed[item.key]?.let(reading) == true }
-        history = next.flatMap { item ->
-            if (item is ChatItem.Fold && item.key !in known && item.items.any(read)) item.items else listOf(item)
+        waiting = joined.mapNotNullTo(HashSet()) { item ->
+            if (item is ChatItem.Fold && item.key !in known && item.key !in folds && item.items.any(read)) item.key else null
         }
     }
 
-    /** The history as last rendered, before any fold waited. */
-    private var rendered: List<ChatItem>? = null
+    private fun deferFolds(rows: List<ChatItem>) = if (waiting.isEmpty()) rows else rows.flatMap { item ->
+        if (item is ChatItem.Fold && item.key in waiting) item.items else listOf(item)
+    }
 
     /** What the composer needs to know about the agent's turn. */
     var turn: TurnState by mutableStateOf(TurnState())

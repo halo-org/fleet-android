@@ -634,8 +634,7 @@ class ConversationModel(
         nameParent(state.metadata)
         chat.activity = state.activity
         chat.working = state.activity.turn == Turn.ACTIVE || state.pendingToolCalls.isNotEmpty()
-        chat.loadedFrom = state.loadedFrom
-        chat.showHistory(rendered.history)
+        chat.showHistory(rendered.history, rendered.start, state.loadedFrom)
         chat.preview = rendered.preview
         chat.previewAfter = rendered.previewAfter
         chat.pending = rendered.pending
@@ -667,7 +666,7 @@ class ConversationModel(
     private fun showCached() {
         navigation.historyReady = false
         cached.chat?.let { (state, rendered) ->
-            showChat(state, RenderedChat(rendered.history, emptyList(), rendered.pending, rendered.status, emptySet(), rendered.turn))
+            showChat(state, RenderedChat(rendered.history, emptyList(), rendered.pending, rendered.status, emptySet(), rendered.turn, start = rendered.start))
             chat.queued = queuedMessages(state.pendingMessages)
         }
         cached.trace?.let { rendered ->

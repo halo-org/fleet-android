@@ -380,6 +380,38 @@ class MessageDockTest {
     }
 
     @Test
+    fun `a jump folds commentary before the next page loads and reveals the answer without scrolling`() {
+        val next = CompletableDeferred<Unit>()
+        val service = MessageIndex("7", { path ->
+            fun reply(cursor: Int, text: String) =
+                """{"cursor":"$cursor","payload":{"type":"model_response","output":[{"type":"text","text":"$text"}]}}"""
+            val events = when (path.substringAfter("direction=")) {
+                "forward&limit=100" -> (0..99).joinToString(prefix = "[", postfix = "]") {
+                    if (it == 0) """{"cursor":"0","payload":{"type":"input","content":[{"type":"text","text":"Question"}]}}"""
+                    else reply(it, "Update $it")
+                }
+                "forward&limit=100&from=99" -> {
+                    next.await()
+                    """[${reply(100, "Answer")},{"cursor":"101","payload":{"type":"turn_end","reason":"completed"}}]"""
+                }
+                else -> error(path)
+            }
+            ApiResponse(FleetJson.parseToJsonElement(events), "500")
+        }, Dispatchers.Unconfined)
+        chat.loadedFrom = "102"
+        chat.history = chat.history.drop(2)
+        chat.earlier = runBlocking { service.jump("0") }
+        chat.restore = ReadingPosition(false, key = "event:0")
+        show(MessageNavigation(service) {})
+        compose.onNodeWithText("99 earlier messages").assertIsDisplayed()
+        compose.onNodeWithText("Update 1").assertDoesNotExist()
+        next.complete(Unit)
+        compose.onNodeWithText("Answer").assertIsDisplayed()
+        compose.onNodeWithText("99 earlier messages").performClick()
+        compose.onNodeWithText("Update 1").assertIsDisplayed()
+    }
+
+    @Test
     fun `scrolling loads only the adjacent pages and meets the live tail without duplicates`() {
         val service = MessageIndex("7", { path ->
             val cursors = when (path.substringAfter("direction=")) {

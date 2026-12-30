@@ -329,6 +329,114 @@ class ChatRendererTest {
     private fun keys(items: List<ChatItem>): List<Any> =
         items.map { item -> if (item is ChatItem.Fold) item.key to item.items.map { it.key } else item.key }
 
+    private fun span(events: List<Event>) =
+        HistorySpan(events.map { it to chatItems(it) }, before = null, after = events.last().cursor)
+
+    @Test
+    fun `an open partial fold stays open as its count grows and the final reply arrives`() {
+        val events = listOf(
+            input("1", text("Start")), reply("2", text("Checking."), call), turnEnd("3", "tool_requested"),
+            media("4", "result"), reply("5", text("Done.")), turnEnd("6"),
+        )
+        val chat = ChatState().apply { earlier = span(events.take(3)) }
+        val partial = chat.timeline.last() as ChatItem.Fold
+        chat.toggleFold(partial.key)
+        chat.earlier = span(events.take(4))
+        assertEquals(partial.key, chat.timeline.last().key)
+        chat.earlier = span(events)
+        assertEquals(setOf("fold:5"), chat.folds)
+        assertEquals(listOf("event:1", "fold:5", "event:2", "event:4", "event:5"), chat.showing(chat.timeline).map { it.key })
+    }
+
+    @Test
+    fun `a live turn spanning the join waits to fold while its earlier commentary is being read`() {
+        val working = listOf(input("1", text("Start")), reply("2", text("Checking."), call), event("3", "tool_result"))
+        val chat = ChatState().apply {
+            loadedFrom = "3"
+            earlier = span(working)
+        }
+        fun show(vararg events: Event) {
+            val live = ChatRenderer().render(state(listOf(working.last()) + events), null)
+            chat.showHistory(live.history, live.start)
+        }
+        show()
+        assertEquals(listOf("event:1", "event:2"), keys(chat.timeline))
+        chat.reading = { it == "event:2" }
+        val final = reply("4", text("Done."))
+        show(final, turnEnd("5"))
+        assertEquals(listOf("event:1", "event:2", "event:4"), keys(chat.timeline))
+        chat.reading = { false }
+        show(final, turnEnd("5"), input("6", text("More")))
+        assertEquals(listOf("event:1", "fold:4", "event:4", "event:6"), chat.timeline.map { it.key })
+    }
+
+    @Test
+    fun `a new jump drops the reading exemption from the previous viewport`() {
+        val chat = ChatState()
+        val update = reply("3", text("Checking."), call)
+        chat.showHistory(chatItems(update), from = "3")
+        chat.reading = { it == "event:3" }
+        val live = ChatRenderer().render(state(listOf(update, reply("4", text("Done.")), turnEnd("5"))), null)
+        chat.showHistory(live.history, live.start)
+        assertEquals(listOf("event:3", "event:4"), keys(chat.timeline))
+        val page = span(listOf(input("1", text("Start")), reply("2", text("Looking."), call), update))
+        val target = chat.timelineFor(page)
+        chat.earlier = page
+        assertEquals(target, chat.timeline)
+        assertEquals(listOf("event:1", "fold:4", "event:4"), chat.timeline.map { it.key })
+    }
+
+    @Test
+    fun `an open partial fold survives live paging before or after the answer arrives`() {
+        val events = listOf(input("1", text("Start")), reply("2", text("Checking."), call),
+            reply("3", text("Looking."), call), reply("4", text("Done.")), turnEnd("5"))
+        for (complete in listOf(false, true)) {
+            val chat = ChatState().apply {
+                loadedFrom = "4"
+                earlier = span(events.take(3))
+            }
+            chat.toggleFold(chat.timeline.last().key)
+            chat.reading = { it == "event:2" }
+            fun show(length: Int) {
+                val live = ChatRenderer().render(state(events.subList(2, length)), null)
+                chat.showHistory(live.history, live.start, from = "3")
+            }
+            if (!complete) show(3)
+            show(5)
+            assertEquals(setOf("fold:4"), chat.folds)
+            assertEquals(listOf("event:1", "fold:4", "event:2", "event:3", "event:4"), chat.showing(chat.timeline).map { it.key })
+        }
+    }
+
+    @Test
+    fun `a gap alone cannot supersede an interruption or refusal`() {
+        for (reason in listOf("interrupted", "refused")) {
+            val events = listOf(input("1", text("Start")), reply("2", text("Working."), call),
+                turnEnd("3", reason), event("4", "tool_result"))
+            assertEquals(listOf("event:1", "event:2", "event:3"), keys(span(events).items))
+        }
+    }
+
+    @Test
+    fun `a jump meeting live history folds exactly as one continuous page at every seam`() {
+        val events = listOf(
+            input("1", text("Start")), reply("2", text("Working."), call), turnEnd("3", "tool_requested"),
+            media("4", "result"), input("5", text("More")), reply("6", text("Looking."), call),
+            reply("7", text("Found it.")), turnEnd("8"), reply("9", text("Next.")), turnEnd("10", "interrupted"),
+            input("11", text("Continue")), reply("12", text("Checking."), call),
+        )
+        for (length in 2..events.size) {
+            val loaded = events.take(length)
+            val expected = keys(ChatRenderer().render(state(loaded), null).history)
+            for (seam in 1 until length) {
+                val live = ChatRenderer().render(state(loaded.drop(seam)), null)
+                val page = span(loaded.take(seam + 1))
+                assertEquals("$length events, seam at $seam", expected,
+                    keys(page.history(live.history, events[seam].cursor, live.start)))
+            }
+        }
+    }
+
     @Test
     fun `a completed turn folds the messages before its final reply`() {
         val events = listOf(

@@ -90,3 +90,9 @@ Android loads those pages into the same chat list, keeping the visible
 message in place. It joins the live tail only once the ranges meet, preferring
 live items at the overlap. The down arrow skips the gap without loading it.
 These reads never move the subscription’s resume revision.
+
+A forward page can stop midway through a turn. While there is a gap,
+Chat groups the updates so far under an expandable earlier-messages row.
+The count grows as pages arrive. When the ranges meet, Chat folds the
+whole turn by its actual ending, even if the final reply and the turn end
+are on different pages. An unfinished live turn keeps its messages visible.

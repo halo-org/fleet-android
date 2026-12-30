@@ -51,7 +51,8 @@ sealed interface ChatItem {
 
     /**
      * The agent's messages before a completed turn's final reply, folded
-     * under one line. Keyed `fold:<cursor>` by the event after it.
+     * under one line. Keyed `fold:<cursor>` by the event after it, or by
+     * its first message until that event loads across a history gap.
      */
     data class Fold(override val key: String, val items: List<ChatItem>) : ChatItem
 
@@ -84,7 +85,7 @@ data class TurnState(
 )
 
 /** The chat for one conversation snapshot and preview. */
-class RenderedChat(
+class RenderedChat internal constructor(
     val history: List<ChatItem>,
     /** The response in progress, a reply for each run of its text. */
     val preview: List<ChatItem.AgentReply>,
@@ -96,6 +97,7 @@ class RenderedChat(
     val turn: TurnState = TurnState(),
     /** The cursor the response in progress follows, which the response that answers it comes after. */
     val previewAfter: String? = null,
+    internal val start: HistoryStart? = null,
 )
 
 /**
@@ -105,6 +107,7 @@ class RenderedChat(
  */
 class ChatRenderer {
     private var cache = HashMap<String, Pair<Event, List<ChatItem>>>()
+    private var start: HistoryStart? = null
     private var lastEvents: List<Event>? = null
     private var lastPending: List<MessageRecord>? = null
     private var history: List<ChatItem> = emptyList()
@@ -121,13 +124,12 @@ class ChatRenderer {
         if (state.events !== lastEvents) {
             lastEvents = state.events
             val next = HashMap<String, Pair<Event, List<ChatItem>>>(state.events.size)
-            history = foldTurns(
-                state.events.map { event ->
-                    val cached = cache[event.cursor]?.takeIf { it.first === event }
-                    (cached ?: (event to chatItems(event))).also { next[event.cursor] = it }
-                },
-                from = state.loadedFrom,
-            )
+            val entries = state.events.map { event ->
+                val cached = cache[event.cursor]?.takeIf { it.first === event }
+                (cached ?: (event to chatItems(event))).also { next[event.cursor] = it }
+            }
+            start = HistoryStart(entries, state.loadedFrom)
+            history = foldTurns(entries, from = state.loadedFrom)
             cache = next
         }
         if (state.pendingMessages !== lastPending) {
@@ -158,7 +160,7 @@ class ChatRenderer {
                 (state.activity.turn == Turn.ACTIVE || state.pendingToolCalls.any { !it.isAsync }),
             interruptPending = state.activity.interruptPending,
         )
-        return RenderedChat(history, previewItems, pending, status, rising, turn, shown?.inputCursor).also { rendered = it }
+        return RenderedChat(history, previewItems, pending, status, rising, turn, shown?.inputCursor, start).also { rendered = it }
     }
 
     /** The working indicator shows unless text streams at the end of the response. */
@@ -237,6 +239,27 @@ private fun <T> textRuns(blocks: List<T>, text: (T) -> String?): List<List<Strin
     return runs
 }
 
+/** The first turn of the contiguous live range may start on a page reached by a jump.
+ * Keep its parsed rows so the join never needs to render Markdown or scan the live log. */
+internal class HistoryStart(entries: List<Pair<Event, List<ChatItem>>>, from: String) {
+    val last = entries.lastOrNull()?.first?.cursor
+    val turn: List<Pair<Event, List<ChatItem>>>
+    val resume: String?
+    val laterTurn: Boolean
+
+    init {
+        val first = entries.indexOfFirst { compareDecimal(it.first.cursor, from) >= 0 }.takeIf { it >= 0 } ?: entries.size
+        var end = first
+        while (end < entries.size) {
+            val payload = entries[end++].first.payload
+            if (payload is EventPayload.TurnEnd && payload.reason != EventPayload.TurnEnd.TOOL_REQUESTED) break
+        }
+        turn = entries.subList(first, end).toList()
+        resume = entries.getOrNull(end)?.first?.cursor
+        laterTurn = entries.subList(end, entries.size).any { it.first.payload.begins }
+    }
+}
+
 /**
  * The chat items of [entries], events with their items, oldest first. A
  * completed turn folds the agent's messages before its final reply, the
@@ -245,9 +268,16 @@ private fun <T> textRuns(blocks: List<T>, text: (T) -> String?): List<List<Strin
  * up to their marker once another turn has begun, as Fleet Web's
  * `chatItems` does. User messages and compaction markers stay outside
  * folds and split them. Events before [from], where the history loaded
- * in pages starts, belong to no known turn.
+ * in pages starts, belong to no known turn. Across a [gap], keep the
+ * unresolved run expandable without picking a final reply. At the live
+ * end, leave it visible as usual.
  */
-fun foldTurns(entries: List<Pair<Event, List<ChatItem>>>, from: String = "0"): List<ChatItem> {
+internal fun foldTurns(
+    entries: List<Pair<Event, List<ChatItem>>>,
+    from: String = "0",
+    gap: Boolean = false,
+    laterTurn: Boolean = false,
+): List<ChatItem> {
     val items = ArrayList<ChatItem>(entries.size)
     val first = entries.indexOfFirst { compareDecimal(it.first.cursor, from) >= 0 }.takeIf { it >= 0 } ?: entries.size
     entries.subList(0, first).flatMapTo(items) { it.second }
@@ -259,12 +289,13 @@ fun foldTurns(entries: List<Pair<Event, List<ChatItem>>>, from: String = "0"): L
         if (payload is EventPayload.ModelResponse) response = index - start
         if (payload !is EventPayload.TurnEnd) continue
         if (payload.reason != EventPayload.TurnEnd.TOOL_REQUESTED) {
-            foldTurn(entries.subList(start, index + 1), items, response, superseded = last > index)
+            foldTurn(entries.subList(start, index + 1), items, response, superseded = laterTurn || last > index)
             start = index + 1
         }
         response = -1
     }
-    entries.subList(start, entries.size).flatMapTo(items) { it.second }
+    val tail = entries.subList(start, entries.size)
+    if (gap) foldBefore(tail, items, tail.size) else tail.flatMapTo(items) { it.second }
     return items
 }
 
@@ -282,6 +313,10 @@ private fun foldTurn(turn: List<Pair<Event, List<ChatItem>>>, items: MutableList
             return
         }
     }
+    foldBefore(turn, items, final)
+}
+
+private fun foldBefore(turn: List<Pair<Event, List<ChatItem>>>, items: MutableList<ChatItem>, final: Int) {
     var run = ArrayList<ChatItem>()
     turn.forEachIndexed { index, (event, eventItems) ->
         val stays = eventItems.isNotEmpty() && (event.payload is EventPayload.Input || event.payload is EventPayload.Compaction)
@@ -296,6 +331,7 @@ private fun foldTurn(turn: List<Pair<Event, List<ChatItem>>>, items: MutableList
         }
         items += if (index == final) eventItems.takeLast(1) else eventItems
     }
+    if (run.isNotEmpty()) items += ChatItem.Fold("fold:${run.first().key}", run)
 }
 
 /**

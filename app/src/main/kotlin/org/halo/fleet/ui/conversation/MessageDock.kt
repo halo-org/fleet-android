@@ -157,15 +157,11 @@ internal fun MessageDock(
                 if (local >= 0) {
                     scroll.place(local, 0)
                 } else {
-                    val live = chat.shown.indexOfFirst { it.key == key }
-                    val span = if (live < 0) navigation.index.jump(cursor) else null
+                    val span = if (chat.history.any { it.key == key }) null else navigation.index.jump(cursor)
                     currentCoroutineContext().ensureActive()
                     if (navigation.panel !== panel) return@LaunchedEffect
                     // The live list can have caught up while the request was in flight.
-                    val target = if (span == null) live else {
-                        val rows = span.history(chat.history, chat.loadedFrom)
-                        chat.showing(rows).indexOfFirst { it.key == key }
-                    }
+                    val target = chat.showing(chat.timelineFor(span)).indexOfFirst { it.key == key }
                     check(target >= 0)
                     scroll.stopFollowing()
                     chat.earlier = span

@@ -11,6 +11,7 @@ import kotlinx.serialization.json.JsonNull
 import org.halo.fleet.api.ApiError
 import org.halo.fleet.api.ApiResponse
 import org.halo.fleet.sync.Event
+import org.halo.fleet.sync.EventPayload
 import org.halo.fleet.sync.FleetJson
 import org.halo.fleet.sync.compareDecimal
 
@@ -37,33 +38,44 @@ internal class HistorySpan(
     val after: String?,
     val run: Any = Any(),
 ) {
-    val items = foldTurns(entries)
+    val items = foldTurns(entries, gap = after != null)
 
     fun separated(loadedFrom: String?): Boolean = after != null &&
         (loadedFrom == null || compareDecimal(after, loadedFrom) < 0)
 
-    fun history(live: List<ChatItem>, loadedFrom: String?): List<ChatItem> {
+    fun history(live: List<ChatItem>, loadedFrom: String?, start: HistoryStart? = null): List<ChatItem> {
         val boundary = loadedFrom ?: return items
         if (separated(boundary)) return items
-        // The index can be ahead of the subscription. Keep the requested page until
-        // the live list catches up rather than replacing it with an older tail.
-        val last = live.lastOrNull()?.cursor() ?: return items
-        if (items.lastOrNull()?.cursor()?.let { compareDecimal(it, last) > 0 } == true) return items
-        // A fold can straddle the seam. Only its earlier messages survive in that case.
+        // The index can be ahead of the subscription. Don't replace the requested
+        // page with an older tail or leave a partial fold at the live end.
+        val last = start?.last ?: live.lastOrNull()?.cursor()
+        if (last == null || entries.lastOrNull()?.first?.cursor?.let { compareDecimal(it, last) > 0 } == true) {
+            return if (after == null) items else foldTurns(entries)
+        }
+
+        // Resume folding at the last completion before the seam. An interruption
+        // or refusal may still need a later turn, and the final text and turn_end
+        // can be on opposite sides. Keep the already folded rows everywhere else.
+        val split = entries.binarySearch { compareDecimal(it.first.cursor, boundary) }.let { if (it < 0) -it - 1 else it }
+        val older = entries.subList(0, split)
+        val completed = older.indexOfLast { (event, _) ->
+            (event.payload as? EventPayload.TurnEnd)?.reason == EventPayload.TurnEnd.COMPLETED
+        }
+        val tail = older.subList(completed + 1, split)
+        val before = tail.firstOrNull()?.first?.cursor ?: boundary
         return buildList {
             for (item in items) {
-                if (item is ChatItem.Fold) {
-                    if (compareDecimal(item.key.removePrefix("fold:"), boundary) >= 0) {
-                        addAll(item.items.takeWhile { compareDecimal(checkNotNull(eventCursor(it.key)), boundary) < 0 })
-                        break
-                    }
-                } else if (compareDecimal(checkNotNull(eventCursor(item.key)), boundary) >= 0) break
+                if (compareDecimal(item.cursor(), before) >= 0) break
                 add(item)
             }
-            // Individual events can arrive before the range actually loaded in pages.
-            // They do not establish overlap and may already be in the page above.
-            val start = live.indexOfFirst { compareDecimal(it.cursor(), boundary) >= 0 }
-            if (start >= 0) addAll(live.subList(start, live.size))
+            var resume = boundary
+            if (tail.isNotEmpty()) {
+                addAll(foldTurns(tail + start?.turn.orEmpty(), laterTurn = start?.laterTurn == true))
+                if (start != null) resume = start.resume ?: return@buildList
+            }
+            // Isolated events before the live range do not establish overlap.
+            val index = live.indexOfFirst { compareDecimal(it.cursor(), resume) >= 0 }
+            if (index >= 0) addAll(live.subList(index, live.size))
         }
     }
 }
