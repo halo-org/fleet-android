@@ -1,13 +1,19 @@
 package org.halo.fleet.ui.queue
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
@@ -18,11 +24,13 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.withKeyDown
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import java.io.File
 import java.io.IOException
@@ -43,6 +51,7 @@ import org.halo.fleet.api.WriteOperation
 import org.halo.fleet.sync.ContentBlock
 import org.halo.fleet.sync.FleetJson
 import org.halo.fleet.ui.SampleConversation
+import org.halo.fleet.ui.WithComposer
 import org.halo.fleet.ui.composer.AgentComposer
 import org.halo.fleet.ui.composer.Composer
 import org.halo.fleet.ui.composer.DraftStore
@@ -440,6 +449,28 @@ class QueueSheetTest {
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         stackLine("Queued: Compare these, 2 images").assertExists()
         assertTrue(writes.isEmpty())
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h300dp-xxhdpi")
+    fun `a failed edit with attachments leaves the field and Retry usable at large text`() {
+        answer = { throw IOException("Connection lost") }
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
+                FleetTheme(lightColorScheme()) {
+                    WithComposer(true, composer = {
+                        AgentComposer(composer, "7", chat, known = true, role = null, SampleConversation.images, queues, trace = false)
+                    }) { Box(Modifier.fillMaxSize()) }
+                }
+            }
+        }
+        open("Queued: Compare these")
+        compose.onNodeWithText("Edit").performClick()
+        compose.onNode(hasSetTextAction()).performTextReplacement("Updated")
+        compose.onNodeWithText("Save").performClick()
+        compose.onNodeWithText("Could not confirm the edit. Retry to confirm it.").assertExists()
+        compose.onNode(hasSetTextAction()).performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithText("Retry").performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(40.dp)
     }
 
     @Test

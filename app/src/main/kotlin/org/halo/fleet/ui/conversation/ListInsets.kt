@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import org.halo.fleet.ui.composer.ShortMessages
 
 /**
  * Content that floats over the bottom of the lists below it, such as the
@@ -37,6 +38,12 @@ class BottomOverlay {
     var height by mutableIntStateOf(0)
     internal var attachments by mutableIntStateOf(0)
     internal var actions by mutableIntStateOf(0)
+    internal var editHeader by mutableIntStateOf(0)
+    internal var editError by mutableIntStateOf(0)
+    internal var queued by mutableStateOf(false)
+    internal var messages by mutableStateOf<ShortMessages?>(null)
+    internal var feedback by mutableIntStateOf(0)
+    internal var navigationSpace by mutableIntStateOf(0)
 }
 
 /** What floats over the bottom of the lists below, or null when nothing does. */
@@ -64,6 +71,9 @@ internal class ListInsets(private val window: WindowInsets, private val overlay:
     /** How far up from the list's bottom it is covered, in pixels. Read in layout or drawing, it changes without recomposing. */
     val covered: Int
         get() = (window.getBottom(density) - consumed.getBottom(density)).coerceAtLeast(0) + (overlay?.height ?: 0) + reserved
+
+    // Transient feedback must not cover the controls or move the list.
+    val controls: Int get() = covered + (overlay?.feedback ?: 0)
 
     /**
      * Padding that keeps a list's end [gap] clear of what covers its bottom,

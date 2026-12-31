@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.KeyboardActionHandler
@@ -52,6 +53,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -96,6 +98,7 @@ import org.halo.fleet.ui.RoleChip
 import org.halo.fleet.ui.menuItemShapes
 import org.halo.fleet.api.AttachmentLimits
 import org.halo.fleet.ui.conversation.BlobImages
+import org.halo.fleet.ui.conversation.BottomOverlay
 import org.halo.fleet.ui.conversation.LocalEnclosingOverlay
 import org.halo.fleet.ui.queue.QueuedMessage
 
@@ -167,6 +170,7 @@ fun ComposerBar(
         // Unlike Enter, an explicit Send includes the keyboard's still-underlined word.
         onImeSend = { if (enabled && !sending) send(null) },
         menu = menu,
+        queued = queued.isNotEmpty(),
         above = {
             // Queued messages sit on the composer's top edge, as tabs on a folder. They take the room the composer leaves.
             QueuedStack(
@@ -222,6 +226,7 @@ internal fun ComposerInput(
     onImeSend: KeyboardActionHandler? = null,
     readOnly: Boolean = false,
     menu: DeliveryMenu? = null,
+    queued: Boolean = false,
     above: @Composable ColumnScope.() -> Unit = {},
     header: @Composable () -> Unit = {},
     supporting: @Composable () -> Unit = {},
@@ -276,9 +281,19 @@ internal fun ComposerInput(
         menu?.close()
         attachMenu.close()
     }
+    val overlay = LocalEnclosingOverlay.current
+    // A scrolling composer would clip the snackbar. Its host belongs above the whole stack.
+    if (overlay != null) DisposableEffect(overlay, messages, queued) {
+        overlay.messages = messages
+        overlay.queued = queued
+        onDispose {
+            overlay.messages = null
+            overlay.queued = false
+        }
+    }
     Column(modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 8.dp)) {
         // Short messages float above the composer rather than pushing the conversation up.
-        if (messages != null) ShortMessageHost(messages, Modifier.above())
+        if (overlay == null && messages != null) ShortMessageHost(messages, Modifier.above())
         above()
         Surface(
             shape = MaterialTheme.shapes.extraLarge,
@@ -289,11 +304,10 @@ internal fun ComposerInput(
                 .contentReceiver(receiver),
         ) {
             Column {
-                header()
+                Column(Modifier.wrapContentHeight(unbounded = true).onSizeChanged { overlay?.editHeader = it.height }) { header() }
                 // The row keeps its last tiles while it goes.
                 var tiles by remember { mutableStateOf(draft.images) }
                 if (draft.images.isNotEmpty()) tiles = draft.images
-                val overlay = LocalEnclosingOverlay.current
                 Column(Modifier.onSizeChanged { overlay?.attachments = it.height }) {
                     AnimatedVisibility(
                         visible = draft.images.isNotEmpty(),
@@ -322,7 +336,7 @@ internal fun ComposerInput(
                         state = draft.text,
                         modifier = fieldModifier
                             .weight(1f, fill = false)
-                            .yielding(lineHeight)
+                            .yielding(lineHeight, overlay)
                             .easedHeight(near = motion.fastSpatialSpec(), far = motion.defaultSpatialSpec(), step = step, overlay = overlay)
                             .fillMaxWidth()
                             .onPreviewKeyEvent { event ->
@@ -365,7 +379,7 @@ internal fun ComposerInput(
                         ),
                     )
                 }
-                supporting()
+                Column(Modifier.wrapContentHeight(unbounded = true).onSizeChanged { overlay?.editError = it.height }) { supporting() }
                 Row(
                     Modifier.fillMaxWidth().onSizeChanged { overlay?.actions = it.height }.padding(start = 4.dp, end = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -410,13 +424,16 @@ private val ComposerKeyboard = PlatformTextInputInterceptor { request, next ->
  * keeps some, but no less than [MIN_LINES] lines of [lineHeight] while the
  * room has them. The field scrolls what it cannot show.
  */
-private fun Modifier.yielding(lineHeight: TextUnit): Modifier = layout { measurable, constraints ->
+private fun Modifier.yielding(lineHeight: TextUnit, overlay: BottomOverlay?): Modifier = layout { measurable, constraints ->
     val room = constraints.maxHeight
     val limit = if (room == Constraints.Infinity) {
         room
     } else {
         val least = (lineHeight.toPx() * MIN_LINES + FIELD_PADDING.toPx()).roundToInt()
-        maxOf(room / 2, least).coerceAtMost(room)
+        // Keep the original half-height budget unless the field itself would cover navigation.
+        val original = room + (overlay?.navigationSpace ?: 0)
+        val queue = if (overlay?.queued == true) 42.dp.roundToPx() else 0
+        maxOf(minOf(original / 2, room - queue), least).coerceAtMost(room)
     }
     val placeable = measurable.measure(constraints.copy(maxHeight = limit))
     layout(placeable.width, placeable.height) { placeable.place(0, 0) }

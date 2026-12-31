@@ -76,7 +76,7 @@ internal fun MessageDock(
     if (!navigation.historyReady) return
     val generation = navigation.generation
     val overlay = LocalBottomOverlay.current
-    val inset = with(LocalDensity.current) { (overlay?.height ?: 0).toDp() }
+    val inset = with(LocalDensity.current) { ((overlay?.height ?: 0) + (overlay?.feedback ?: 0)).toDp() }
     val focus = LocalFocusManager.current
     val panel = if (active) navigation.panel else null
     val currentHistory by rememberUpdatedState(history)

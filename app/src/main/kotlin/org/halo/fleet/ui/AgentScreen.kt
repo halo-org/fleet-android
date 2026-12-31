@@ -9,23 +9,29 @@ import androidx.compose.animation.shrinkVertically
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
@@ -91,6 +97,8 @@ import org.halo.fleet.ui.composer.QueuedStack
 import org.halo.fleet.ui.queue.WithQueue
 import org.halo.fleet.ui.queue.QueueView
 import org.halo.fleet.ui.composer.AgentComposer
+import org.halo.fleet.ui.composer.ShortMessageHost
+import org.halo.fleet.ui.composer.ShortMessages
 import org.halo.fleet.ui.connection.ConnectionPillState
 import org.halo.fleet.ui.conversation.BottomOverlay
 import org.halo.fleet.ui.conversation.ChatState
@@ -268,8 +276,10 @@ fun AgentScreen(
                 },
                 composer = {
                     if (subagentQueue != null) {
-                        SubagentQueue(agent.id, subagentQueue, signedIn)
-                        role?.let { SubagentRole(roleTitles.roleTitle(it)) { chrome.onOpenRole(it) } }
+                        Column {
+                            Box(Modifier.weight(1f, fill = false)) { SubagentQueue(agent.id, subagentQueue, signedIn) }
+                            role?.let { SubagentRole(roleTitles.roleTitle(it)) { chrome.onOpenRole(it) } }
+                        }
                     } else {
                         AgentComposer(
                             composer = signedIn.composer,
@@ -397,36 +407,79 @@ fun WithComposer(
                         .onSizeChanged { overlay.height = it.height },
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Column(Modifier.widthIn(max = MAX_COMPOSER_WIDTH)) {
-                        AnimatedVisibility(
-                            visibleState = noticeState,
-                            enter = expandVertically(motion.defaultSpatialSpec(), expandFrom = Alignment.Bottom) + fadeIn(motion.defaultEffectsSpec()),
-                            exit = shrinkVertically(motion.fastSpatialSpec(), shrinkTowards = Alignment.Bottom) + fadeOut(motion.fastEffectsSpec()),
-                        ) {
-                            shown?.invoke()
+                    BoxWithConstraints(Modifier.widthIn(max = MAX_COMPOSER_WIDTH)) {
+                        // Only scroll the stack if the buttons, tiles and field can't fit together.
+                        // Keep the bottom (Send and the field) in view when the keyboard comes up.
+                        val lines = if (navigation?.panel != null && attachments > 0) 1 else 2
+                        val minimum = with(LocalDensity.current) {
+                            val fixed = attachments + actions + overlay.editHeader + overlay.editError
+                            val queue = if (overlay.queued) 42.dp else 0.dp
+                            fixed.toDp() + 40.dp + line.toDp() * lines + queue
                         }
-                        if (showComposer) CompositionLocalProvider(LocalEnclosingOverlay provides overlay, content = composer)
+                        val composerHeight = maxOf(maxHeight, minimum)
+                        val overflow = if (maxHeight < minimum || noticeState.currentState || noticeState.targetState) {
+                            Modifier.verticalScroll(rememberScrollState(), reverseScrolling = true)
+                        } else Modifier
+                        Column(overflow) {
+                            AnimatedVisibility(
+                                visibleState = noticeState,
+                                enter = expandVertically(motion.defaultSpatialSpec(), expandFrom = Alignment.Bottom) + fadeIn(motion.defaultEffectsSpec()),
+                                exit = shrinkVertically(motion.fastSpatialSpec(), shrinkTowards = Alignment.Bottom) + fadeOut(motion.fastEffectsSpec()),
+                            ) {
+                                shown?.invoke()
+                            }
+                            if (showComposer) Column(Modifier.heightIn(max = composerHeight)) {
+                                CompositionLocalProvider(LocalEnclosingOverlay provides overlay, content = composer)
+                            }
+                        }
                     }
                 }
+                overlay.messages?.let { ComposerFeedback(it) }
             }
         },
         modifier = Modifier.fillMaxSize(),
     ) { measurables, constraints ->
         // Give long drafts less room while searching, but keep the field above the keyboard.
         val available = (constraints.maxHeight - bottom.getBottom(this)).coerceAtLeast(0)
-        val reserve = if (navigation?.panel != null) {
+        // Even with a multiline warning leave the action row and navigation reachable.
+        val controls = 80.dp.roundToPx()
+        val actionRow = minOf(64.dp.roundToPx(), available / 3)
+        val warningLimit = maxOf(available / 3, available - controls - actionRow)
+        val feedback = measurables.getOrNull(2)?.measure(constraints.copy(minWidth = 0, minHeight = 0, maxHeight = warningLimit))
+        overlay.feedback = feedback?.height ?: 0
+        val room = (available - overlay.feedback).coerceAtLeast(0)
+        val searching = navigation?.panel != null
+        val reserve = if (searching) {
             // Account for the actual tiles and actions before dividing the remaining space.
             val chrome = attachments + actions + 44.dp.roundToPx()
             val lines = if (attachments > 0) 1 else 2
             val draft = chrome + lines * line.roundToPx()
-            minOf(275.dp.roundToPx(), (available - draft).coerceAtLeast(0))
-        } else 0
-        val floating = measurables.getOrNull(1)?.measure(constraints.copy(minHeight = 0, maxHeight = constraints.maxHeight - reserve))
+            minOf(275.dp.roundToPx(), maxOf(controls, room - draft))
+        } else controls
+        // A compact dock (or Trace's arrow) should still fit above a long queue.
+        val held = minOf(reserve, room - actionRow)
+        overlay.navigationSpace = if (searching) 0 else held + overlay.feedback
+        val budget = room - held
+        val floating = measurables.getOrNull(1)?.measure(constraints.copy(minHeight = 0, maxHeight = constraints.maxHeight - available + budget))
         val main = measurables[0].measure(constraints)
         layout(main.width, main.height) {
             main.place(0, 0)
+            feedback?.place((main.width - feedback.width) / 2, (main.height - (floating?.height ?: 0) - feedback.height).coerceAtLeast(0))
             floating?.place(0, main.height - floating.height)
         }
+    }
+}
+
+/** Line up with the start of the field, including when the snackbar is narrower on a tablet.
+ * A warning taller than its viewport scrolls, starting with the recovery button in view. */
+@Composable
+private fun ComposerFeedback(messages: ShortMessages) {
+    BoxWithConstraints(Modifier.widthIn(max = MAX_COMPOSER_WIDTH).fillMaxWidth().padding(horizontal = 12.dp)) {
+        var height by remember { mutableIntStateOf(0) }
+        val overflow = if (height > constraints.maxHeight) {
+            Modifier.verticalScroll(rememberScrollState(), reverseScrolling = true)
+        } else Modifier.wrapContentHeight(Alignment.Bottom, unbounded = true)
+        ShortMessageHost(messages, overflow.onSizeChanged { height = it.height })
     }
 }
 
