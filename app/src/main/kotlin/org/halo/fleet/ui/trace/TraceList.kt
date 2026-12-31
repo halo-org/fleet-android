@@ -77,6 +77,7 @@ import org.halo.fleet.sync.compareDecimal
 import org.halo.fleet.ui.conversation.ChatScroll
 import org.halo.fleet.ui.conversation.END_GAP
 import org.halo.fleet.ui.conversation.edgeFades
+import org.halo.fleet.ui.conversation.historyWhileScrolling
 import org.halo.fleet.ui.conversation.rememberListInsets
 import org.halo.fleet.ui.conversation.uncovered
 import org.halo.fleet.ui.conversation.OlderHistory
@@ -121,14 +122,17 @@ fun TraceList(
     var positioned by remember { mutableStateOf(false) }
     val focus = remember { TraceFocus() }
     val header = LocalHeaderFocus.current
+    val currentOlder by rememberUpdatedState(older)
     val currentLoadOlder by rememberUpdatedState(onLoadOlder)
     val currentLeave by rememberUpdatedState(onLeave)
     val currentRevealed by rememberUpdatedState(onRevealed)
-    val rows = trace.rows
+    val rows = scroll.historyWhileScrolling(trace.rows) { it.key }
+    val currentRows by rememberUpdatedState(rows)
     val live = trace.live
     val pending = trace.pending
     val indicator = trace.indicator
-    val running = trace.running
+    val timelineSize = rows.size + live.size + pending.size + (if (indicator != null) 1 else 0)
+    val running = scroll.historyWhileScrolling(trace.running, start = timelineSize + 1) { it.id }
     val selected = trace.selected
     val select: (String) -> Unit = remember(scroll, onSelectRow) {
         { key ->
@@ -138,11 +142,37 @@ fun TraceList(
         }
     }
 
+    fun indexOf(position: ReadingPosition): Int? {
+        val key = position.key
+        if (key?.startsWith("running:") != true) return rows.indexOfPosition(position)
+        val id = key.removePrefix("running:")
+        val call = running.indexOfFirst { it.id == id }
+        return if (call >= 0) timelineSize + 1 + call else null
+    }
+
+    // A page can move the anchor beyond lazy layout's key lookup range. A batch of
+    // completed calls can do the same thing to a reader in the running list.
+    val previousRows = remember { arrayOf(rows) }
+    val previousRunning = remember { arrayOf(running) }
+    if (previousRows[0] !== rows || previousRunning[0] !== running) {
+        SideEffect {
+            previousRows[0] = rows
+            previousRunning[0] = running
+            if (positioned && !scroll.following && !list.isScrollInProgress) {
+                val position = scroll.readingPosition()
+                val first = list.firstVisibleItemIndex
+                if (rows.getOrNull(first)?.key != position.key) {
+                    val index = indexOf(position)
+                    if (index != null && index != first) list.requestScrollToItem(index, position.offset)
+                }
+            }
+        }
+    }
+
     // The first layout already shows where the reader left off, a call it was opened at, or the end.
     val restore = remember { trace.restore?.takeUnless { it.end } }
-    val restoreIndex = remember { restore?.let { rows.indexOfPosition(it) } }
-    val itemCount = rows.size + live.size + pending.size + (if (indicator != null) 1 else 0) +
-        (if (running.isNotEmpty()) running.size + 1 else 0) + (if (trace.empty) 1 else 0)
+    val restoreIndex = remember { restore?.let { indexOf(it) } }
+    val itemCount = timelineSize + (if (running.isNotEmpty()) running.size + 1 else 0) + (if (trace.empty) 1 else 0)
     val requested = remember { BooleanArray(1) }
     SideEffect {
         if (!requested[0] && itemCount > 0) {
@@ -161,16 +191,17 @@ fun TraceList(
         scroll.keepFollowing()
     }
     LaunchedEffect(scroll) {
-        snapshotFlow { positioned && older == OlderHistory.Available && list.firstVisibleItemIndex < OLDER_AHEAD }
+        snapshotFlow { positioned && currentOlder == OlderHistory.Available && currentRows === trace.rows && list.firstVisibleItemIndex < OLDER_AHEAD }
             .collect { if (it) currentLoadOlder() }
     }
     LaunchedEffect(scroll) {
         // A call shown from the running list comes into view once its row exists.
-        snapshotFlow { trace.reveal?.let { key -> key to trace.rows.indexOfFirst { it.key == key } } }
+        snapshotFlow { if (!positioned) null else trace.reveal?.let { key -> key to currentRows.indexOfFirst { it.key == key } } }
             .collect { found ->
                 val (key, index) = found ?: return@collect
-                if (index >= 0 && positioned) {
+                if (index >= 0) {
                     scroll.place(index, 0)
+                    scroll.stopFollowing()
                     currentRevealed(key)
                 }
             }
@@ -179,8 +210,6 @@ fun TraceList(
         // Sending a message glides to the end and follows again, as in chat.
         snapshotFlow(latestRequests).drop(1).collect { if (positioned) scroll.toLatest(smooth = true) }
     }
-    val oldest = rows.firstOrNull()?.key
-    LaunchedEffect(oldest) { scroll.stopGlide() }
     DisposableEffect(scroll) {
         trace.position = { scroll.eventPosition { key -> trace.rows.find { it.key == key }?.cursor } }
         onDispose {

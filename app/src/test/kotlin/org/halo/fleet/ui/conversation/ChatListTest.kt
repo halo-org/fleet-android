@@ -835,6 +835,74 @@ class ChatListTest {
     }
 
     @Test
+    fun `the dock skips a message when only its trailing gap is visible`() {
+        val offset = with(compose.density) { 60.dp.roundToPx() }
+        val chat = ChatState(load = LoadState.Ready, history = messages(1..60),
+            restore = ReadingPosition(end = false, key = "event:15", offset = offset))
+        compose.setContent {
+            ChatList(chat, images, {}, {}) { _, _, _, _, _ -> Spacer(Modifier.height(48.dp)) }
+        }
+        compose.waitForIdle()
+        assertEquals("event:15", chat.position?.invoke()?.key)
+        assertEquals("16", chat.position?.invoke()?.cursor)
+    }
+
+    @Test
+    fun `a long page above a drag keeps its anchor during and after the gesture`() {
+        val chat = ChatState(load = LoadState.Ready, history = messages(1..1) + messages(201..300), restore = ReadingPosition(end = false, key = "event:204"))
+        show(chat)
+        val list = compose.onNode(hasScrollAction())
+        val row = compose.onNodeWithText("Message 204")
+        list.performTouchInput { down(center); moveBy(Offset(0f, 100f)) }
+        val before = row.getUnclippedBoundsInRoot()
+        chat.history = messages(1..300)
+        compose.waitForIdle()
+        assertEquals(before, row.getUnclippedBoundsInRoot())
+        list.performTouchInput { cancel() }
+        compose.waitForIdle()
+        assertEquals(before, row.getUnclippedBoundsInRoot())
+    }
+
+    @Test
+    fun `a preview keeps its place through a large prepend and committing during a drag`() {
+        val text = (1..50).joinToString("\n\n") { "Step $it" }
+        val chat = ChatState(load = LoadState.Ready, history = messages(201..201),
+            preview = listOf(streaming(ChatItem.PREVIEW, text)), restore = ReadingPosition(false, key = ChatItem.PREVIEW, offset = 90))
+        chat.previewAfter = "201"
+        show(chat)
+        chat.history = messages(101..201)
+        compose.waitForIdle()
+        assertEquals(ChatItem.PREVIEW, chat.position?.invoke()?.key)
+        val list = compose.onNode(hasScrollAction())
+        list.performTouchInput { down(center); moveBy(Offset(0f, -100f)) }
+        val top = compose.onNodeWithText("Step 9").getUnclippedBoundsInRoot().top
+        compose.runOnIdle {
+            chat.history = messages(1..201) + reply("event:202", text)
+            chat.preview = emptyList()
+        }
+        compose.waitForIdle()
+        assertEquals(top, compose.onNodeWithText("Step 9").getUnclippedBoundsInRoot().top)
+        list.performTouchInput { cancel() }
+        compose.waitForIdle()
+        assertEquals("event:202", chat.position?.invoke()?.key)
+        assertEquals(top, compose.onNodeWithText("Step 9").getUnclippedBoundsInRoot().top)
+    }
+
+    @Test
+    fun `a page arriving during a jump does not strand the reader halfway down`() {
+        val chat = ChatState(load = LoadState.Ready, history = messages(11..40), restore = ReadingPosition(end = false, key = "event:18"))
+        show(chat)
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Scroll to latest").performClick()
+        compose.mainClock.advanceTimeBy(64)
+        chat.history = messages(1..40)
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        compose.onNodeWithText("Message 40").assertIsDisplayed()
+        compose.onNode(hasScrollAction()).assert(hasScrollToEnd())
+    }
+
+    @Test
     fun `leaving remembers whether the reader was at the end`() {
         val positions = mutableListOf<ReadingPosition>()
         val chat = ChatState(load = LoadState.Ready, history = messages(1..60))

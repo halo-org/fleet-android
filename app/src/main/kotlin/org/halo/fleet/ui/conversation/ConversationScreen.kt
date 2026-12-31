@@ -242,10 +242,17 @@ internal fun ChatList(
     val header = LocalHeaderFocus.current
     // Read here rather than in the list's content, so that the replies in progress leave the list with the
     // history that answers them, and the reader's place is kept by the replies that took their place.
-    val previewKeys = remember { derivedStateOf { if (chat.hasGap) emptyList() else chat.preview.map { it.key } } }.value
+    val liveKeys = remember { derivedStateOf { if (chat.hasGap) emptyList() else chat.preview.map { it.key } } }.value
     // A fold the reader opens or closes draws its messages itself until it settles, how open it is.
     val motions = remember { mutableStateMapOf<String, Animatable<Float, AnimationVector1D>>() }
-    val history = foldsSettled(rows, chat.folds, motions.keys)
+    val ready = foldsSettled(rows, chat.folds, motions.keys)
+    val history = scroll.historyWhileScrolling(ready, earlier?.run) { it.key }
+    val deferred by rememberUpdatedState(history !== ready)
+    // Keep a preview with the page it was drawn on until its replacement can take its place.
+    // Only the preview items observe the streaming text.
+    val placedPreview = remember { arrayOf(emptyList<String>()) }
+    val placedReplies = remember { arrayOf(emptyList<ChatItem.AgentReply>()) }
+    val previewKeys = if (deferred) placedPreview[0] else liveKeys
     listed[0] = history
     val pending = if (gap) emptyList() else chat.pending
     val growingReply by rememberUpdatedState(if (pending.isEmpty()) null else previewKeys.lastOrNull())
@@ -262,7 +269,6 @@ internal fun ChatList(
     val closing = remember { mutableStateMapOf<String, Closing>() }
     val foldSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     // The replies in progress last placed, and the cursor they followed.
-    val placedPreview = remember { arrayOf(emptyList<String>()) }
     val placedAfter = remember { arrayOfNulls<String>(1) }
     val placedRun = remember { arrayOfNulls<Any>(1) }
     if (placed[0] !== history) {
@@ -274,13 +280,16 @@ internal fun ChatList(
                 streamedKeys(rows, placedPreview[0], placedAfter[0]).entries.associate { (key, previewKey) -> previewKey to key }
             }
             closing += list.closedFolds(history, streamed, motions.keys)
-            list.keepPlace(history, streamed)
+            list.keepPlace(history, streamed, previewKeys)
         }
         placed[0] = history
     }
     placedRun[0] = earlier?.run
-    placedPreview[0] = previewKeys
-    placedAfter[0] = chat.previewAfter
+    if (!deferred) {
+        placedPreview[0] = previewKeys
+        placedAfter[0] = chat.previewAfter
+        placedReplies[0] = Snapshot.withoutReadObservation { chat.preview }
+    }
 
     // The first layout already shows where the reader left off, or the end.
     val restore = remember { chat.restore?.takeUnless { it.end } }
@@ -312,7 +321,7 @@ internal fun ChatList(
     }
     LaunchedEffect(scroll) {
         // Earlier history loads as its top comes into view.
-        snapshotFlow { chat.earlier == null && (positioned || empty) && chat.older == OlderHistory.Available && list.firstVisibleItemIndex < OLDER_AHEAD }
+        snapshotFlow { chat.earlier == null && !deferred && (positioned || empty) && chat.older == OlderHistory.Available && list.firstVisibleItemIndex < OLDER_AHEAD }
             .collect { if (it) currentLoadOlder() }
     }
     LaunchedEffect(scroll) {
@@ -328,9 +337,6 @@ internal fun ChatList(
             if (positioned) scroll.toLatest(smooth = !fromEarlier)
         }
     }
-    // Earlier history moves everything below it, so a glide's place is no longer where it was.
-    val oldest = rows.firstOrNull()?.key
-    LaunchedEffect(oldest) { scroll.stopGlide() }
     DisposableEffect(scroll) {
         chat.position = { scroll.eventPosition { key -> chat.timeline.cursorOf(key as? String) } }
         chat.reading = { key -> scroll.inView(key) }
@@ -414,7 +420,9 @@ internal fun ChatList(
                     }
                 }
                 items(previewKeys, key = { it }, contentType = { REPLY }) { key ->
-                    chat.preview.find { it.key == key }?.let {
+                    val replies = if (deferred) placedReplies[0] else chat.preview
+                    if (!deferred) SideEffect { placedReplies[0] = replies }
+                    replies.find { it.key == key }?.let {
                         val motion = Modifier.itemMotion(this, move = false, fadeOut = false)
                         // Make room for new lines gradually so the steering messages below never jump down.
                         val reply = if (key == growingReply) motion.fillMaxWidth().animateContentSize(ReplyGrowth) else motion
@@ -448,7 +456,7 @@ internal fun ChatList(
         }
         if (earlier == null || navigation == null) {
             OlderHistoryStatus(chat.older, onLoadOlder, Modifier.align(Alignment.TopCenter))
-        } else {
+        } else if (!deferred) {
             HistoryEdges(chat, navigation.index, earlier, list, gap, Modifier.align(Alignment.TopCenter))
         }
         // Back deactivates navigation before the outgoing chat has finished drawing.
@@ -591,11 +599,19 @@ private fun foldsSettled(rows: List<ChatItem>, open: Set<String>, moving: Set<St
  * view in place while it stays. Otherwise the first item in view that
  * stays, or that took the place of one in progress, keeps its offset.
  */
-private fun LazyListState.keepPlace(after: List<ChatItem>, streamed: Map<String, String>) {
+private fun LazyListState.keepPlace(after: List<ChatItem>, streamed: Map<String, String>, preview: List<String>) {
     val visible = Snapshot.withoutReadObservation { layoutInfo.visibleItemsInfo }
-    val first = visible.firstOrNull()?.key ?: return
-    val indices = after.withIndex().associate { (index, item) -> item.key to index }
-    if (first in indices) return
+    val firstIndex = Snapshot.withoutReadObservation { firstVisibleItemIndex }
+    val first = visible.firstOrNull { it.index == firstIndex }?.key ?: return
+    val indices = buildMap {
+        after.forEachIndexed { index, item -> put(item.key, index) }
+        preview.forEachIndexed { index, key -> put(key, after.size + index) }
+    }
+    val kept = indices[first]
+    if (kept != null) {
+        if (kept != firstIndex && !isScrollInProgress) requestScrollToItem(kept, firstVisibleItemScrollOffset)
+        return
+    }
     for (item in visible) {
         val index = indices[streamed[item.key] ?: item.key] ?: continue
         requestScrollToItem(index, -item.offset)

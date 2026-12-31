@@ -5,13 +5,17 @@ import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.LazyListItemInfo
 import androidx.compose.foundation.lazy.LazyListLayoutInfo
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -25,6 +29,27 @@ import kotlin.coroutines.coroutineContext
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.pow
+
+/** A large prepend can put the anchor outside lazy layout's key lookup window. Wait until
+ * a drag or fling ends so restoring it by index doesn't cancel the gesture. A new seek
+ * changes [run] and must never be delayed. */
+@Composable
+internal fun <T> ChatScroll.historyWhileScrolling(rows: List<T>, run: Any? = null, start: Int = 0, key: (T) -> String): List<T> {
+    val placed = remember(run) { arrayOf(rows) }
+    val previous = placed[0]
+    if (previous === rows) return rows
+    if (!following && list.isScrollInProgress && list.anchorMoves(previous, rows, start, key)) return previous
+    SideEffect { placed[0] = rows }
+    return rows
+}
+
+// A page can fill a gap after an isolated event. Check the actual anchor, including
+// readers past this section (e.g. inside the streaming reply), only when the data changes.
+private fun <T> LazyListState.anchorMoves(previous: List<T>, rows: List<T>, start: Int, key: (T) -> String): Boolean {
+    val index = Snapshot.withoutReadObservation { firstVisibleItemIndex } - start
+    if (index >= previous.size) return previous.size != rows.size
+    return index >= 0 && key(previous[index]) != rows.getOrNull(index)?.let(key)
+}
 
 /** How following moves the view: [by] pixels down, whether it still follows, and whether it glides. */
 data class FollowStep(val by: Float, val follow: Boolean, val smooth: Boolean)
@@ -212,11 +237,15 @@ class ChatScroll(
             glideTo(::distanceFromEnd)
         } else {
             stopGlide()
-            val last = list.layoutInfo.totalItemsCount - 1
-            if (last >= 0) list.scrollToItem(last)
-            val remaining = distanceFromEnd()
-            if (remaining > 0f) list.scrollBy(remaining)
+            settleAtEnd()
         }
+    }
+
+    private suspend fun settleAtEnd() {
+        val last = list.layoutInfo.totalItemsCount - 1
+        if (last >= 0) list.scrollToItem(last)
+        val remaining = distanceFromEnd()
+        if (remaining > 0f) list.scrollBy(remaining)
     }
 
     /** Places the item at [index] scrolled [offset] pixels past its top, for the reader to go on from. */
@@ -309,7 +338,7 @@ class ChatScroll(
         if (position.end) return position
         val info = list.layoutInfo
         val cursor = info.visibleItemsInfo.firstNotNullOfOrNull { item ->
-            cursorOf(item.key).takeIf { item.offset + item.size > info.viewportStartOffset }
+            if (item.index < list.firstVisibleItemIndex || item.offset + item.size <= info.viewportStartOffset) null else cursorOf(item.key)
         }
         return position.copy(cursor = cursor)
     }
@@ -345,6 +374,9 @@ class ChatScroll(
                         if (now >= 1f) break
                     }
                 }
+                // An explicit jump may have spent even its final frame using an estimate
+                // (uneven items, or a page arriving). Finish against the measured tail.
+                if (seekingEnd && following && list.canScrollForward && distanceFromEnd() > END_SLACK) settleAtEnd()
             } finally {
                 if (glide === coroutineContext[Job]) {
                     glide = null

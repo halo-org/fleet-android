@@ -1,20 +1,25 @@
 package org.halo.fleet.ui.trace
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import kotlinx.coroutines.Dispatchers
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -309,6 +314,38 @@ class TraceListTest {
     }
 
     @Test
+    fun `a large batch of completed calls leaves the running call being read in place`() {
+        val trace = TraceState()
+        trace.rows = traceRows(listOf(input("1", "First")))
+        trace.running = (1..1000).map { BackgroundCall("$it", "read", "worker-$it", true) }
+        trace.restore = ReadingPosition(end = false, key = "running:500")
+        show(trace)
+        val row = compose.onNodeWithContentDescription("worker-500 · Show call", substring = true)
+        val list = compose.onNode(hasScrollToIndexAction())
+        list.performTouchInput { down(center); moveBy(Offset(0f, 65f)) }
+        val top = row.assertIsDisplayed().fetchSemanticsNode().positionInRoot
+        trace.running = trace.running.drop(450)
+        compose.waitForIdle()
+        assertEquals(top, row.fetchSemanticsNode().positionInRoot)
+        list.performTouchInput { cancel() }
+        compose.waitForIdle()
+        assertEquals(top, row.fetchSemanticsNode().positionInRoot)
+    }
+
+    @Test
+    fun `opening while older history is loading observes the next page becoming available`() {
+        val trace = TraceState()
+        trace.rows = traceRows(listOf(input("10", "First")))
+        val older = mutableStateOf(OlderHistory.Loading)
+        var loads = 0
+        compose.setContent { TraceList(trace, older.value, { 0 }, {}, {}, {}, { loads++ }, {}) }
+        compose.waitForIdle()
+        older.value = OlderHistory.Available
+        compose.waitForIdle()
+        assertEquals(1, loads)
+    }
+
+    @Test
     fun `running background calls show their count and no agents`() {
         val trace = TraceState()
         val events = listOf(response("2", call("a", async = true)))
@@ -398,6 +435,40 @@ class TraceListTest {
 
         compose.onNodeWithContentDescription("Your message · Message 40").assertIsDisplayed()
         compose.onNodeWithContentDescription("Your message · Message 60").assertIsNotDisplayed()
+    }
+
+    @Test
+    fun `revealing a call near the end keeps the selected row in view`() {
+        val trace = TraceState()
+        val events = (1..99).map { input("$it", "Message $it") } + response("100", call("a", async = true))
+        trace.rows = traceRows(events)
+        show(trace)
+        trace.selected = "tool:a"
+        trace.reveal = "tool:a"
+        compose.waitForIdle()
+        assertEquals(false, trace.position?.invoke()?.end)
+        trace.rows = traceRows(events + (101..125).map { input("$it", "Message $it") })
+        compose.waitForIdle()
+        assertEquals(false, trace.position?.invoke()?.end)
+    }
+
+    @Test
+    fun `history above an active drag keeps the same trace row in place`() {
+        val trace = TraceState()
+        val events = (201..300).map { input("$it", "Message $it") }
+        trace.rows = traceRows(listOf(input("1", "Message 1")) + events)
+        trace.restore = ReadingPosition(end = false, key = "event:204")
+        show(trace)
+        val list = compose.onNode(hasScrollToIndexAction())
+        val row = compose.onNodeWithContentDescription("Your message · Message 204")
+        list.performTouchInput { down(center); moveBy(Offset(0f, 65f)) }
+        val before = row.getUnclippedBoundsInRoot()
+        trace.rows = traceRows((1..200).map { input("$it", "Message $it") } + events)
+        compose.waitForIdle()
+        assertEquals(before, row.getUnclippedBoundsInRoot())
+        list.performTouchInput { cancel() }
+        compose.waitForIdle()
+        assertEquals(before, row.getUnclippedBoundsInRoot())
     }
 
     @Test
