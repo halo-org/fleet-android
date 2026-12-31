@@ -234,9 +234,17 @@ class ConversationCache(
         update()
     }
 
+    fun stashUnsupported(agent: String) {
+        entries[agent]?.conversation?.stashUnsupported()
+    }
+
     /** Merges a read of [agent]'s pending messages into its conversation, if this session holds it. */
     fun readMessages(agent: String, read: MessagesRead) {
         val entry = entries[agent] ?: return
+        if (read.stashed) {
+            entry.conversation.readStash(read.records, read.revision)
+            return
+        }
         entry.conversation.readMessages(read.records, read.revision)
         val held = entry.messagesRead
         if (held == null || compareDecimal(read.revision, held.revision) > 0) entry.messagesRead = read

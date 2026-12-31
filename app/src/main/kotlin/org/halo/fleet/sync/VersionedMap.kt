@@ -55,6 +55,14 @@ class VersionedMap<V : Any>(order: Comparator<String>? = null) {
         return changed
     }
 
+    /** Merge a complete read even if the stream has already advanced past it. */
+    fun replace(values: Iterable<V>, revision: String, key: (V) -> String): Boolean {
+        if (floor?.let { compareDecimal(revision, it) <= 0 } == true) return false
+        val changed = page(values, revision, key)
+        floor = revision
+        return changed
+    }
+
     operator fun get(id: String): V? = records[id]?.value
 
     /** Forgets a record entirely, tombstone included. */

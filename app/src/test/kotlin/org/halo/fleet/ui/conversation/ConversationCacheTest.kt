@@ -78,12 +78,13 @@ class ConversationCacheTest {
                 .onCompletion { open -= path }
         }
 
-        /** Answers the five reads of opening agent [id], whose events are inputs with cursors [cursors]. */
+        /** Answers the six reads of opening agent [id], whose events are inputs with cursors [cursors]. */
         fun agent(id: String, revision: String, vararg cursors: Int) {
             val base = "/agents/$id"
             answers[base] = ApiResponse(buildJsonObject { put("id", id); put("role", "test"); put("metadata_version", "1") }, revision)
             answers["$base/events?direction=backward&limit=100"] = ApiResponse(JsonArray(cursors.sortedDescending().map { input("$it").raw }), revision)
             answers["$base/messages"] = ApiResponse(JsonArray(emptyList()), revision)
+            answers["$base/stash"] = ApiResponse(JsonArray(emptyList()), revision)
             answers["$base/activity"] = ApiResponse(buildJsonObject { put("turn", "idle") }, revision)
             answers["$base/tool-calls"] = ApiResponse(JsonArray(emptyList()), revision)
         }
@@ -184,7 +185,7 @@ class ConversationCacheTest {
         assertEquals(listOf("event:1", "event:2"), again.keys)
         runCurrent()
         // The conversation is not read again. Whether it has subagents is, as it had none.
-        assertEquals(5, fleet.reads.count { !it.startsWith("/agents?parent=") })
+        assertEquals(6, fleet.reads.count { !it.startsWith("/agents?parent=") })
         assertEquals("/agents/7/subscription" to "14", fleet.subscriptions.last { it.first == updates("7") })
         assertEquals(previews("7") to null, fleet.subscriptions.last())
     }
@@ -213,7 +214,7 @@ class ConversationCacheTest {
         again.model.showTrace(true)
         runCurrent()
         assertEquals(3L, again.model.trace.running.single().subagents)
-        assertEquals(5, fleet.readsOf("7"))
+        assertEquals(6, fleet.readsOf("7"))
         assertEquals(updates("7") to "12", fleet.subscriptions.last { it.first == updates("7") })
 
         // An update from before the count it holds, as a resumed stream can replay, leaves it; a newer one raises it.
@@ -240,7 +241,7 @@ class ConversationCacheTest {
         runCurrent()
 
         assertEquals(listOf("event:1", "event:2"), again.keys)
-        assertEquals(5, fleet.readsOf("7"))
+        assertEquals(6, fleet.readsOf("7"))
         assertEquals(updates("7") to "12", fleet.subscriptions.last { it.first == updates("7") })
         assertEquals(emptyList<String>(), cache.live)
     }
@@ -258,7 +259,7 @@ class ConversationCacheTest {
         fleet.gate = CompletableDeferred()
         val again = show("7", cache)
         runCurrent()
-        assertEquals(10, fleet.readsOf("7"))
+        assertEquals(11, fleet.readsOf("7"))
         assertEquals(LoadState.Ready, again.model.chat.load)
         assertEquals(listOf("event:1"), again.keys)
 
@@ -370,7 +371,7 @@ class ConversationCacheTest {
         assertEquals(LoadState.Loading(), again.model.chat.load)
         runCurrent()
 
-        assertEquals(10, fleet.readsOf("1"))
+        assertEquals(12, fleet.readsOf("1"))
         assertEquals(LoadState.Ready, again.model.chat.load)
     }
 
@@ -404,7 +405,7 @@ class ConversationCacheTest {
         val again = show("7", cache, agents)
         runCurrent()
         assertEquals(LoadState.Deleted, again.model.chat.load)
-        assertEquals(5, fleet.readsOf("7"))
+        assertEquals(6, fleet.readsOf("7"))
     }
 
     @Test
@@ -456,7 +457,7 @@ class ConversationCacheTest {
                         if (!path.contains("preview")) streams.put(exchange)
                     }
                     path.contains("/events") -> exchange.respond(200, JsonArray(listOf(input("1").raw)).toString(), headers = revision)
-                    path.endsWith("/messages") || path.endsWith("/tool-calls") -> exchange.respond(200, "[]", headers = revision)
+                    path.endsWith("/messages") || path.endsWith("/tool-calls") || path.endsWith("/stash") -> exchange.respond(200, "[]", headers = revision)
                     path.endsWith("/activity") -> exchange.respond(200, """{"turn":"idle"}""", headers = revision)
                     else -> exchange.respond(200, """{"id":"7","role":"test","metadata_version":"1"}""", headers = revision)
                 }
@@ -511,7 +512,7 @@ class ConversationCacheTest {
             withTimeout(10.seconds) { while (again.keys.size < 3) delay(10) }
             val subscriptions = requests.filter { it.startsWith("/agents/7/subscription") }
             assertEquals(listOf("/agents/7/subscription 10", "/agents/7/subscription 14", "/agents/7/subscription 15"), subscriptions)
-            assertEquals(5, requests.count { !it.contains("subscription") && !it.startsWith("/agents?parent=") })
+            assertEquals(6, requests.count { !it.contains("subscription") && !it.startsWith("/agents?parent=") })
             again.leave()
         } finally {
             scope.cancel()

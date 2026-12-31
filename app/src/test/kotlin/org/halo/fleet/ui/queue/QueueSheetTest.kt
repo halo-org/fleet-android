@@ -22,6 +22,8 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
@@ -58,6 +60,7 @@ import org.halo.fleet.ui.composer.DraftStore
 import org.halo.fleet.ui.composer.AttachmentRef
 import org.halo.fleet.ui.conversation.ChatState
 import org.halo.fleet.ui.conversation.LoadState
+import org.halo.fleet.ui.conversation.TurnState
 import org.halo.fleet.ui.theme.FleetTheme
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -129,11 +132,17 @@ class QueueSheetTest {
     /** Makes a change as Fleet does, which reports the queue as it then is. */
     private fun make(operation: WriteOperation) {
         val id = operation.path.split("/")[4]
-        val message = fleet.single { it.id == id }
+        val stashed = operation.path.startsWith("/agents/7/stash/")
+        val list = if (stashed) chat.stash!! else fleet
+        val message = list.single { it.id == id }
         val body = operation.body as? JsonObject
-        fleet = when {
-            operation.method == "DELETE" -> fleet - message
-            operation.path.endsWith("/content") -> fleet.map {
+        val updated = when {
+            operation.method == "DELETE" || operation.path.endsWith("/send") -> list - message
+            operation.path.endsWith("/stash") -> {
+                chat.stash = listOf(message.copy(id = body!!.getValue("id").jsonPrimitive.content)) + chat.stash!!
+                list - message
+            }
+            operation.path.endsWith("/content") -> list.map {
                 if (it.id == id) it.edited(body!!["content"]!!.jsonArray.map { block -> FleetJson.decodeFromJsonElement(ContentBlock.serializer(), block) }) else it
             }
             else -> {
@@ -143,6 +152,7 @@ class QueueSheetTest {
                 rest.take(at) + message + rest.drop(at)
             }
         }
+        if (stashed) chat.stash = updated else fleet = updated
     }
 
     private val showingTrace = mutableStateOf(false)
@@ -162,6 +172,76 @@ class QueueSheetTest {
     private fun open(text: String) {
         stackLine(text).performClick()
         compose.waitForIdle()
+    }
+
+    private fun confirmRemoval() {
+        compose.onNodeWithText("Remove queued message?").assertExists()
+        compose.onAllNodesWithText("Remove").onLast().performClick()
+    }
+
+    @Test
+    fun `queue offers Stash only with support and only for client messages`() {
+        show(trace = true)
+        open("Queued: Then update")
+        compose.onNodeWithText("Stash").assertDoesNotExist()
+        chat.stash = emptyList()
+        compose.onNodeWithContentDescription("Browse stash", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Stash").assertExists()
+        compose.onNodeWithText("The nightly build failed").performClick()
+        compose.onNodeWithText("Stash").assertDoesNotExist()
+        compose.onNodeWithText("Then update the changelog").performClick()
+        compose.onNodeWithText("Stash").performClick()
+        compose.waitForIdle()
+        assertEquals("/agents/7/messages/1/stash", writes.single().path)
+        compose.onNodeWithContentDescription("Browse stash, 1 stashed message").assertExists()
+    }
+
+    @Test
+    fun `stash edits and releases leave an unrelated draft and its files alone`() {
+        chat.stash = listOf(queued("8", "For later", images = 2))
+        show()
+        compose.onNode(hasSetTextAction()).performTextReplacement("My draft")
+        compose.runOnIdle { composer.attachments.restore("7", listOf(AttachmentRef("9", "draft.png", 123))) }
+        compose.onNodeWithContentDescription("Browse stash, 1 stashed message").performClick()
+        compose.onNodeWithText("For later").performClick()
+        compose.onNodeWithContentDescription("Move up").assertDoesNotExist()
+        compose.onNodeWithText("Send now").assertExists()
+        compose.onNodeWithText("Edit").performClick()
+        compose.onNodeWithText("Edit stashed message").assertExists()
+        compose.onNodeWithContentDescription("Remove Image 1").performClick()
+        compose.onNode(hasSetTextAction()).performTextReplacement("Edited")
+        chat.load = LoadState.Failed(notFound = false)
+        compose.onNodeWithText("Edit stashed message").assertExists()
+        compose.onNodeWithText("Edited").assertExists()
+        chat.load = LoadState.Ready
+        compose.onNodeWithText("Save").performClick()
+        compose.onNodeWithText("Stashed messages").assertExists()
+        compose.onNodeWithText("Edited").assertExists()
+        assertEquals("/agents/7/stash/8/content", writes.single().path)
+        assertEquals(listOf(ContentBlock.Text("Edited"), ContentBlock.Image("2")), chat.stash!!.single().content)
+        chat.turn = TurnState(interruptible = true)
+        compose.onNodeWithText("Steer").assertExists()
+        compose.onNodeWithText("Queue").performClick()
+        compose.onNodeWithText("Stashed messages").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Browse stash, 1 stashed message").assertDoesNotExist()
+        compose.onNodeWithText("My draft").assertExists()
+        compose.onNodeWithContentDescription("Remove draft.png").assertExists()
+        assertEquals("/agents/7/stash/8/send", writes.last().path)
+        assertEquals("queue", writes.last().body!!.jsonObject.getValue("mode").jsonPrimitive.content)
+    }
+
+    @Test
+    fun `mixed media are previewable in a queued message`() {
+        fleet = listOf(QueuedMessage("19", listOf(
+            ContentBlock.Text("Preview these"), ContentBlock.Image("1"),
+            ContentBlock.Attachment("80", "audio/mp4", "Meeting.m4a"),
+            ContentBlock.Attachment("81", "video/mp4", "Screen.mp4"),
+        )))
+        show()
+        open("Queued: Preview these")
+        compose.onNodeWithContentDescription("Preview Image").assertExists()
+        compose.onNodeWithContentDescription("Preview Meeting.m4a").assertExists()
+        compose.onNodeWithContentDescription("Preview Screen.mp4").assertExists()
     }
 
     private val moves get() = writes.filter { it.path.endsWith("/moves") }.map { it.path.split("/")[4] to (it.body as JsonObject)["before"].let { before -> if (before is JsonNull) null else before?.jsonPrimitive?.content } }
@@ -200,6 +280,7 @@ class QueueSheetTest {
         open("Queued from a background task: The nightly build failed")
         compose.onNodeWithText("Edit").assertExists()
         compose.onNodeWithText("Remove").performClick()
+        confirmRemoval()
         compose.waitForIdle()
         assertEquals("/agents/7/messages/3", writes.single().path)
         assertTrue(fleet.isEmpty())
@@ -374,6 +455,7 @@ class QueueSheetTest {
         show()
         open("Queued: Then update")
         compose.onNodeWithText("Remove").performClick()
+        confirmRemoval()
         compose.waitForIdle()
         assertEquals("DELETE", writes.single().method)
         val line = stackLine("Queued: Then update").fetchSemanticsNode()
@@ -551,6 +633,7 @@ class QueueSheetTest {
         val remove = compose.onNodeWithText("Remove")
         remove.requestFocus()
         remove.performClick()
+        confirmRemoval()
         compose.waitForIdle()
         compose.onNodeWithText("Compare these").assertIsFocused()
         gate.complete(ApiResponse(null, null))

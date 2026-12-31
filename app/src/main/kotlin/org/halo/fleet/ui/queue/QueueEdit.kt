@@ -68,7 +68,7 @@ private val ContentBlock.isOther: Boolean get() = this !is ContentBlock.Text && 
 
 /** An unsaved draft just for this edit. Existing attachments are already on Fleet. */
 @Stable
-class QueueEdit(val agent: String, original: QueuedMessage, private val uploads: Attachments) {
+class QueueEdit(val agent: String, original: QueuedMessage, private val uploads: Attachments, val stashed: Boolean = false) {
     val id = original.id
     val fromTask = original.fromTask
     private val initial = messageText(original.content)
@@ -131,7 +131,9 @@ class QueueEdit(val agent: String, original: QueuedMessage, private val uploads:
 
     fun close() {
         closed = true
-        images.forEach(uploads::release)
+        // A session write may outlive its screen. Do not discard uploads
+        // before Fleet can claim them; unclaimed uploads expire server-side.
+        if (!saving) images.forEach(uploads::release)
     }
 
     /** Keep Fleet's latest blocks on a text-only edit, including attachments changed elsewhere. */
@@ -179,9 +181,9 @@ class QueueEditor(private val queues: MessageQueues, private val uploads: Attach
     private var queued: List<QueuedMessage> = emptyList()
     private var editable = false
 
-    fun start(agent: String, message: QueuedMessage) {
+    fun start(agent: String, message: QueuedMessage, stashed: Boolean = false) {
         if (edit != null) return
-        edit = QueueEdit(agent, message, uploads)
+        edit = QueueEdit(agent, message, uploads, stashed)
         queues.editing = agent to message.id
     }
 
@@ -190,11 +192,11 @@ class QueueEditor(private val queues: MessageQueues, private val uploads: Attach
         val edit = edit ?: return
         if (message == null || !edit.canSave(message)) return
         val result = if (edit.uncertain) {
-            queues.retryEdit(edit.agent, edit.id)
+            queues.retryEdit(edit.agent, edit.id, edit.stashed)
         } else {
             val content = edit.content(message) ?: return end(edit)
             if (content.isEmpty()) return
-            queues.edit(edit.agent, edit.id, content)
+            queues.edit(edit.agent, edit.id, content, edit.stashed)
         }
         if (result == null) return end(edit)
         edit.saving = true
@@ -207,10 +209,10 @@ class QueueEditor(private val queues: MessageQueues, private val uploads: Attach
                 throw e
             } catch (e: Exception) {
                 edit.uncertain = isUncertain(e)
-                edit.message = MessageQueues.describe(e, QueueChangeKind.Edit)
+                edit.message = MessageQueues.describe(e, MessageQueues.editKind(edit.stashed))
             } finally {
                 edit.saving = false
-                follow(queued, editable)
+                finishIfGone()
             }
         }
     }
@@ -222,10 +224,14 @@ class QueueEditor(private val queues: MessageQueues, private val uploads: Attach
         end(edit)
     }
 
-    /** Ends the edit once its message is no longer among [queued], or can no longer be changed, unless it is being saved. */
-    fun follow(queued: List<QueuedMessage>, editable: Boolean) {
-        this.queued = queued
+    /** Ends the edit once its message is no longer in its list, or can no longer be changed, unless it is being saved. */
+    fun follow(messages: List<QueuedMessage>, editable: Boolean, stash: List<QueuedMessage>? = null) {
+        this.queued = if (edit?.stashed == true) stash.orEmpty() else messages
         this.editable = editable
+        finishIfGone()
+    }
+
+    private fun finishIfGone() {
         val edit = edit ?: return
         if (!edit.saving && (!editable || queued.none { it.id == edit.id })) end(edit)
     }
@@ -234,7 +240,7 @@ class QueueEditor(private val queues: MessageQueues, private val uploads: Attach
         if (this.edit !== edit) return
         this.edit = null
         edit.close()
-        queues.cancelEdit(edit.agent, edit.id)
+        queues.cancelEdit(edit.agent, edit.id, edit.stashed)
         if (queues.editing == edit.agent to edit.id) queues.editing = null
     }
 
@@ -264,7 +270,7 @@ internal fun QueueEditBar(
     val resolver = LocalContext.current.contentResolver
     val scope = rememberCoroutineScope()
     val canSave = edit.canSave(message)
-    val title = stringResource(R.string.queued_edit_title)
+    val title = stringResource(if (edit.stashed) R.string.stashed_edit_title else R.string.queued_edit_title)
     ComposerInput(
         draft = edit.draft,
         placeholder = stringResource(R.string.queued_edit_field),

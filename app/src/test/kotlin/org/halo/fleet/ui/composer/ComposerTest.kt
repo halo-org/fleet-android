@@ -48,7 +48,7 @@ class ComposerTest {
     private val removals = MutableSharedFlow<List<String>>(extraBufferCapacity = 8)
     private val events = mutableListOf<ComposerEvent>()
 
-    private fun TestScope.composer(): Composer {
+    private fun TestScope.composer(load: Boolean = true): Composer {
         val composer = Composer(
             backgroundScope,
             DraftStore(file, backgroundScope, StandardTestDispatcher(testScheduler)),
@@ -62,7 +62,7 @@ class ComposerTest {
             removals = removals,
         )
         backgroundScope.launch { composer.events.collect { events += it } }
-        runCurrent()
+        if (load) runCurrent()
         return composer
     }
 
@@ -107,6 +107,84 @@ class ComposerTest {
         assertNull(composer.unconfirmed)
         assertEquals(false, composer.sending)
         assertNull(saved().unconfirmed)
+    }
+
+    @Test
+    fun `stash keeps the draft and repeats its exact request after a lost response and restart`() = runTest {
+        val first = composer()
+        type(first, "7", "Later")
+        first.attachments.restore("7", listOf(AttachmentRef("42", "diagram.png", 500)))
+        failWith(IOException("reset"))
+        first.send("7", Delivery.Stash)
+        runCurrent()
+        val operation = writes.single()
+        assertEquals("/agents/7/stash", operation.path)
+        assertEquals("POST", operation.method)
+        assertEquals(setOf("id", "content"), operation.message.keys)
+        assertEquals(JsonPrimitive("42"), operation.message.getValue("content").jsonArray.last().jsonObject["blob_id"])
+        val second = composer()
+        assertEquals("Later", second.draft("7").text.text.toString())
+        assertEquals(SendStart.Ignored, second.send("7"))
+        assertEquals(SendStart.Started, second.send("7", Delivery.Stash))
+        runCurrent()
+        assertEquals(listOf(operation, operation), writes)
+        assertTrue(second.draft("7").images.isEmpty())
+        assertTrue(second.draft("7").text.text.isEmpty())
+    }
+
+    @Test
+    fun `startup cannot replace a persisted stash and a downgrade need not block other sends`() = runTest {
+        val first = composer()
+        type(first, "7", "Later")
+        failWith(IOException("reset"))
+        first.send("7", Delivery.Stash)
+        runCurrent()
+        val second = composer(load = false)
+        second.draft("7").text.setTextAndPlaceCursorAtEnd("Later")
+        assertEquals(SendStart.Ignored, second.send("7", Delivery.Stash))
+        runCurrent()
+        assertEquals(writes.single(), second.unconfirmed!!.operation)
+        type(second, "8", "Different message")
+        assertEquals(SendStart.Ignored, second.send("8"))
+        val forget = second.messages.current!!.action!!
+        assertEquals("Forget request", forget.label)
+        forget.run()
+        assertEquals(SendStart.Started, second.send("8"))
+        runCurrent()
+        assertEquals("/agents/8/messages", writes.last().path)
+        assertEquals("Later", second.draft("7").text.text.toString())
+        assertNull(saved().unconfirmed)
+    }
+
+    @Test
+    fun `manual completion invalidates an earlier stash Retry`() = runTest {
+        val composer = composer()
+        type(composer, "7", "A")
+        failWith(IOException("reset"))
+        composer.send("7", Delivery.Stash)
+        runCurrent()
+        val retry = composer.messages.current!!.action!!
+        composer.send("7", Delivery.Stash)
+        runCurrent()
+        assertNull(composer.messages.current)
+        type(composer, "7", "B")
+        retry.run()
+        runCurrent()
+        assertEquals(2, writes.size)
+        assertEquals(writes.first(), writes.last())
+        assertEquals("B", composer.draft("7").text.text.toString())
+    }
+
+    @Test
+    fun `stash waits for picked files and is never a new agent mode`() = runTest {
+        val composer = composer()
+        type(composer, NEW_AGENT, "New")
+        assertEquals(SendStart.Ignored, composer.send(NEW_AGENT, Delivery.Stash))
+        type(composer, "7", "Wait")
+        backgroundScope.launch { composer.attach("7") { CompletableDeferred<List<AttachmentFile>>().await() } }
+        runCurrent()
+        assertEquals(SendStart.Ignored, composer.send("7", Delivery.Stash))
+        assertTrue(writes.isEmpty())
     }
 
     @Test

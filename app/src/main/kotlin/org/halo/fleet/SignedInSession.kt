@@ -176,7 +176,12 @@ class SignedInSession(
         discardUpload = { api.discardUpload(session, it) },
         isDeleted = agents::isDeleted,
         removals = agents.removals,
+        createStash = ::createStash,
     )
+
+    private suspend fun createStash(agent: String, submit: suspend () -> Unit) {
+        queues.of(agent).createStash(submit)
+    }
 
     /** Where each agent was left, for when it opens again this session. */
     val positions = ReadingPositions()
@@ -197,6 +202,7 @@ class SignedInSession(
         read = { api.request(session, it) },
         messages = composer.messages,
         onRead = conversations::readMessages,
+        onStashUnsupported = conversations::stashUnsupported,
         removals = agents.removals,
     )
 
@@ -322,7 +328,7 @@ class SignedInSession(
             sharing.withLock {
                 val draft = shared.agent ?: NEW_AGENT
                 shared.text?.let { composer.share(draft, it) }
-                if (shared.images.isNotEmpty()) composer.attach(draft, attachmentFiles(resolver, shared.images))
+                if (shared.images.isNotEmpty()) composer.attach(draft) { attachmentFiles(resolver, shared.images) }
             }
         }
     }

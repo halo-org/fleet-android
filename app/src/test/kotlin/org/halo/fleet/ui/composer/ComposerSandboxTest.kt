@@ -77,6 +77,7 @@ class ComposerSandboxTest {
             put("text", List(60) { "word$it" }.joinToString(" "))
             put("delay_ms", 150)
         }
+        withTimeout(20.seconds) { while (!composer.ready) delay(10) }
         type(NEW_AGENT, script.toString())
         val created = scope.async { composer.events.first() as ComposerEvent.Created }
         assertEquals(

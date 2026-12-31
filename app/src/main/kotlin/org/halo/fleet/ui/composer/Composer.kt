@@ -5,6 +5,7 @@ import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.setValue
@@ -50,6 +51,7 @@ private fun attachmentTitle(files: List<AttachmentRef>): String = when {
 @Stable
 class Draft internal constructor(val key: String, val text: TextFieldState, val images: List<Attachment>) {
     internal var saving: Job? = null
+    internal var reading by mutableIntStateOf(0)
 }
 
 /** What became of asking to send. */
@@ -93,6 +95,8 @@ class Composer(
     discardUpload: suspend (uploadId: String) -> Unit,
     private val isDeleted: (agent: String) -> Boolean,
     removals: Flow<List<String>>,
+    /** Reserve the agent's write order before saving the request to disk. */
+    private val createStash: suspend (String, suspend () -> Unit) -> Unit = { _, submit -> submit() },
 ) {
     val messages = ShortMessages()
 
@@ -127,6 +131,9 @@ class Composer(
     private val drafts = HashMap<String, Draft>()
     private var savedTexts = HashMap<String, String>()
     private val loaded = CompletableDeferred<Unit>()
+    var ready by mutableStateOf(false)
+        private set
+    private var retryMessage: ShortMessage? = null
 
     init {
         scope.launch {
@@ -137,7 +144,8 @@ class Composer(
                 if (draft.text.text.isEmpty()) savedTexts[key]?.let(draft.text::setTextAndPlaceCursorAtEnd)
             }
             for ((key, images) in saved.images) if (attachments.of(key).isEmpty()) attachments.restore(key, images)
-            unconfirmed = unconfirmed ?: saved.unconfirmed
+            unconfirmed = saved.unconfirmed?.takeUnless { isDeleted(it.agentId) }
+            ready = true
             loaded.complete(Unit)
             save()
         }
@@ -155,6 +163,18 @@ class Composer(
             }
         }
         draft
+    }
+
+    /** Cover the interval between a picker result and the upload tiles appearing. */
+    suspend fun attach(key: String, read: suspend () -> List<AttachmentFile>) {
+        val draft = draft(key)
+        draft.reading++
+        try {
+            val files = read()
+            if (drafts[key] === draft) attach(key, files)
+        } finally {
+            draft.reading--
+        }
     }
 
     /** Attaches [files] to draft [key], once the saved drafts are read, so that they join any attachments saved with it. */
@@ -184,8 +204,8 @@ class Composer(
     /**
      * Sends draft [key]: a message to that agent, or for [NEW_AGENT] a new
      * agent with [newAgent]'s role and parameters. [delivery] is the choice
-     * of steer or queue. Without one, the unconfirmed send is retried as it
-     * was first sent, and anything else steers. A different message is
+     * of steer, queue or stash. A plain send retries a prior send as it
+     * was sent, but never stashes. A different message is
      * blocked while a send is unconfirmed. [focused] says the composer had
      * focus, which a created agent's composer then takes.
      */
@@ -198,11 +218,12 @@ class Composer(
         val draft = draft(key)
         val text = draft.text.text.toString().trim()
         val images = attachments.ready(key)
-        if (sending || attachments.pending(key) || (text.isEmpty() && images.isEmpty())) return SendStart.Ignored
+        if (!ready || sending || draft.reading != 0 || attachments.pending(key) || (text.isEmpty() && images.isEmpty())) return SendStart.Ignored
         val agent = key.takeUnless { it == NEW_AGENT }
         var role: String? = null
         var parameters: JsonObject? = null
         if (agent == null) {
+            if (delivery == Delivery.Stash) return SendStart.Ignored
             when (val request = newAgent()) {
                 NewAgentInput.NoRole -> return SendStart.NeedsRole
                 is NewAgentInput.Invalid -> return SendStart.Ignored
@@ -212,21 +233,39 @@ class Composer(
                 }
             }
         }
-        val mode = delivery?.mode ?: unconfirmed?.fingerprint?.mode ?: Delivery.Steer.mode
+        val prior = unconfirmed?.fingerprint?.mode
+        // Tap/Enter must never silently become Stash after a lost response.
+        val mode = delivery?.mode ?: prior?.takeUnless { it == Delivery.Stash.mode } ?: Delivery.Steer.mode
         val fingerprint = SendFingerprint(agent, text, images, mode, role, parameters)
         val held = unconfirmed
         if (held != null && held.fingerprint != fingerprint) {
-            messages.show(
-                BLOCKED,
-                ShortMessage.Action(RESTORE) { restore(held) },
-                agent = held.agentId,
-            )
+            if (prior == Delivery.Stash.mode) {
+                // A server downgrade can make retry impossible. Forget only the
+                // outstanding request, never the draft or its attachments.
+                messages.show(
+                    "An earlier stash may have succeeded. Choose Stash again to retry or forget the request.",
+                    ShortMessage.Action("Forget request") {
+                        if (!sending && unconfirmed === held) {
+                            unconfirmed = null
+                            retryMessage = null
+                            save()
+                        }
+                    },
+                    agent = held.agentId,
+                )
+            } else {
+                messages.show(BLOCKED, ShortMessage.Action(RESTORE) { restore(held) }, agent = held.agentId)
+            }
             return SendStart.Ignored
         }
+        retryMessage?.let(messages::dismiss)
+        retryMessage = null
         val pending = held ?: prepare(fingerprint)
         unconfirmed = pending
         sending = true
-        scope.launch { deliver(key, pending, retry = { send(key, null, newAgent, focused) }, focused) }
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            deliver(key, pending, retry = { send(key, delivery, newAgent, focused) }, focused)
+        }
         return SendStart.Started
     }
 
@@ -263,17 +302,19 @@ class Composer(
 
     /** Drops an unconfirmed message to [agent], which Fleet says does not exist. */
     fun agentMissing(agent: String) {
-        if (unconfirmed?.operation?.path == "/agents/$agent/messages") {
+        if (unconfirmed?.fingerprint?.agent == agent) {
             unconfirmed = null
+            retryMessage = null
             save()
         }
     }
 
     private fun prepare(fingerprint: SendFingerprint): UnconfirmedSend {
         val agent = fingerprint.agent ?: newId()
+        val stash = fingerprint.mode == Delivery.Stash.mode
         val message = buildJsonObject {
             put("id", newId())
-            put("mode", fingerprint.mode)
+            if (!stash) put("mode", fingerprint.mode)
             putJsonArray("content") {
                 if (fingerprint.text.isNotEmpty()) {
                     addJsonObject {
@@ -289,7 +330,8 @@ class Composer(
             }
         }
         val operation = if (fingerprint.agent != null) {
-            prepareWrite("/agents/${fingerprint.agent}/messages", message)
+            val path = if (stash) "stash" else "messages"
+            prepareWrite("/agents/${fingerprint.agent}/$path", message)
         } else {
             prepareWrite(
                 "/agents",
@@ -309,9 +351,11 @@ class Composer(
         val fingerprint = pending.fingerprint
         try {
             // Saved before the request starts, so that a lost answer or a restart can still repeat it.
-            loaded.await()
-            store.saveNow(snapshot())
-            write(pending.operation)
+            suspend fun submit() {
+                store.saveNow(snapshot())
+                if (!isDeleted(pending.agentId)) write(pending.operation)
+            }
+            if (fingerprint.mode == Delivery.Stash.mode) createStash(key, ::submit) else submit()
             if (unconfirmed == pending) unconfirmed = null
             attachments.clear(key, fingerprint.images)
             val draft = drafts[key]
@@ -334,7 +378,21 @@ class Composer(
             if (fingerprint.images.isNotEmpty() && e is ApiError && e.status == 404 && e.code == "not_found") {
                 messages.show("An attachment expired or was deleted. Remove it and attach it again.", agent = pending.agentId)
             } else {
-                messages.show("${failureMessage(e)} Your draft is kept.", ShortMessage.Action(RETRY, retry), agent = pending.agentId)
+                // Never let an old snackbar act on another draft, even after
+                // a manual retry of this operation has succeeded.
+                lateinit var notice: ShortMessage
+                val action = ShortMessage.Action(RETRY) {
+                    if (retryMessage === notice && !sending) {
+                        if (fingerprint.mode == Delivery.Stash.mode &&
+                            (drafts[key]?.text?.text?.toString()?.trim() != fingerprint.text || attachments.ready(key) != fingerprint.images)
+                        ) {
+                            messages.show("The draft changed. Choose Stash again to stash it.", agent = key)
+                        } else retry()
+                    }
+                }
+                notice = ShortMessage("${failureMessage(e)} Your draft is kept.", action, agent = pending.agentId)
+                retryMessage = notice
+                messages.show(notice)
             }
         } finally {
             sending = false
@@ -362,6 +420,7 @@ class Composer(
             interruptingAgents.remove(agent)
             stoppingAgents.remove(agent)
         }
+        if (retryMessage?.agent in agents) retryMessage = null
         messages.forget(agents)
         save()
     }

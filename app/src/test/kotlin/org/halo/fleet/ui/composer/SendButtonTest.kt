@@ -42,14 +42,14 @@ class SendButtonTest {
 
     private val action = mutableStateOf<ComposerAction>(ComposerAction.Send(enabled = false, chooseDelivery = false))
 
-    private fun show(action: ComposerAction) {
+    private fun show(action: ComposerAction, canStash: Boolean = false) {
         val first = this.action.value == ComposerAction.Send(enabled = false, chooseDelivery = false)
         this.action.value = action
         if (first) {
             compose.setContent {
                 FleetTheme(lightColorScheme()) {
                     inputMode = LocalInputModeManager.current
-                    SendButton(this.action.value, menu, onSend = { sent += it }, onInterrupt = { interrupts++ })
+                    SendButton(this.action.value, menu, onSend = { sent += it }, onInterrupt = { interrupts++ }, canStash = canStash)
                 }
             }
         }
@@ -68,6 +68,19 @@ class SendButtonTest {
         // Long-press opens the menu rather than sending.
         button.performSemanticsAction(SemanticsActions.OnLongClick)
         assertEquals(2, sent.size)
+    }
+
+    @Test
+    fun `supported agents offer Stash alongside only the applicable delivery options`() {
+        show(ComposerAction.Send(enabled = true, chooseDelivery = false), canStash = true)
+        val button = compose.onNodeWithContentDescription("Send message. Hold for delivery options.")
+        fun actions() = button.fetchSemanticsNode().config[SemanticsActions.CustomActions]
+        assertEquals(listOf("Send", "Stash"), actions().map { it.label })
+        actions().last().action()
+        show(ComposerAction.Send(enabled = true, chooseDelivery = true), canStash = true)
+        assertEquals(listOf("Steer", "Queue", "Stash"), actions().map { it.label })
+        button.performClick()
+        assertEquals(listOf(Delivery.Stash, null), sent)
     }
 
     @Test

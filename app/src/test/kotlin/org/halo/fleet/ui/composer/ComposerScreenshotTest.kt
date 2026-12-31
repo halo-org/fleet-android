@@ -30,6 +30,7 @@ import org.halo.fleet.api.AttachmentFile
 import org.halo.fleet.api.AttachmentUpload
 import org.halo.fleet.api.SubscriptionStatus
 import org.halo.fleet.sync.AgentList
+import org.halo.fleet.sync.ContentBlock
 import org.halo.fleet.sync.AgentListState
 import org.halo.fleet.ui.AgentNavigation
 import org.halo.fleet.ui.AgentScreenContent
@@ -93,7 +94,7 @@ internal class ComposerScreenshotTest(appearance: Appearance) : ComposerScreens(
     /** A draft for a working agent, which can steer or queue, and two queued messages. */
     @Test
     fun composer() = capture("composer") {
-        AgentWithComposer(quiet(), draft("Also run the flaky tests twice"), steerOrQueue, queued = queued)
+        AgentWithComposer(quiet(), draft("Also run the flaky tests twice"), steerOrQueue, queued = queued, stashCount = 12)
     }
 
     /** A long reply that goes on behind the composer and two queued messages, fading as it goes. */
@@ -203,7 +204,27 @@ internal class ComposerScreenshotTest(appearance: Appearance) : ComposerScreens(
     @Test
     fun deliveryMenu() = capture("composer_delivery_menu", only = Appearance.PhoneLight) {
         val menu = remember { DeliveryMenu().apply { open() } }
-        AgentWithComposer(quiet(), draft("Use the staging database instead"), steerOrQueue, menu = menu)
+        AgentWithComposer(quiet(), draft("Use the staging database instead"), steerOrQueue, menu = menu, stashCount = 12)
+    }
+
+    @Test
+    fun idleMenu() = capture("composer_idle_menu", only = Appearance.PhoneLight) {
+        val menu = remember { DeliveryMenu().apply { open() } }
+        AgentWithComposer(quiet(), draft("Check this next"), ComposerAction.Send(true, false), menu = menu, stashCount = 0)
+    }
+
+    @Test
+    fun stashSheet() = capture("stash_sheet") {
+        val rows = listOf(
+            queued("1", "Compare both layouts", images = 2),
+            QueuedMessage("2", listOf(ContentBlock.Attachment("80", "audio/mp4", "Meeting.m4a"))),
+            QueuedMessage("3", listOf(ContentBlock.Text("Check the transition"), ContentBlock.Attachment("81", "video/mp4", "Screen.mp4"))),
+        )
+        AgentWithComposer(quiet(), draft("Separate draft"), steerOrQueue, stashCount = rows.size)
+        QueueSheet(
+            rows, editable = true, expanded = "1", wide = wide, messages = remember { ShortMessages() },
+            {}, {}, {}, { _, _ -> }, {}, images = SampleConversation.images, stashed = true, working = true, onTransfer = { _, _ -> },
+        )
     }
 
     /** The composer stays below Trace, as in chat. */
@@ -220,7 +241,10 @@ internal class ComposerScreenshotTest(appearance: Appearance) : ComposerScreens(
     @Test
     fun queueSheet() = capture("queue_sheet") {
         AgentWithComposer(quiet(), draft(""), ComposerAction.Interrupt(pending = false, enabled = true), queued = sheetQueue, trace = SampleTrace.end())
-        QueueSheet(sheetQueue, editable = true, expanded = "2", wide = wide, messages = remember { ShortMessages() }, {}, {}, {}, { _, _ -> }, {})
+        QueueSheet(
+            sheetQueue, editable = true, expanded = "2", wide = wide, messages = remember { ShortMessages() },
+            {}, {}, {}, { _, _ -> }, {}, images = SampleConversation.images, onTransfer = { _, _ -> },
+        )
     }
 
     /** Hold a closed row by the handle, partway over its neighbour. */
@@ -241,14 +265,14 @@ internal class ComposerScreenshotTest(appearance: Appearance) : ComposerScreens(
             check(row.fetchSemanticsNode().boundsInRoot.top > start)
         }) {
             AgentWithComposer(quiet(), draft(""), steerOrQueue, queued = queue)
-            QueueSheet(queue, editable = true, expanded = "First", wide = false, messages = remember { ShortMessages() }, {}, {}, {}, { _, _ -> }, {})
+            QueueSheet(queue, editable = true, expanded = "First", wide = false, messages = remember { ShortMessages() }, {}, {}, {}, { _, _ -> }, {}, images = SampleConversation.images)
         }
     }
 
     /** A subagent's queue, which opens but can't be changed. */
     @Test
     fun queueSheetSubagent() = capture("queue_sheet_subagent", only = Appearance.PhoneLight) {
-        QueueSheet(sheetQueue.dropLast(1), editable = false, expanded = null, wide = false, messages = remember { ShortMessages() }, {}, {}, {}, { _, _ -> }, {})
+        QueueSheet(sheetQueue.dropLast(1), editable = false, expanded = null, wide = false, messages = remember { ShortMessages() }, {}, {}, {}, { _, _ -> }, {}, images = SampleConversation.images)
     }
 
     /** Editing a queued message's text, which keeps its images. */
@@ -453,6 +477,7 @@ internal abstract class ComposerScreens(protected val appearance: Appearance) {
         messages: ShortMessages = remember { ShortMessages() },
         trace: TraceState? = null,
         editing: QueuedMessage? = null,
+        stashCount: Int? = null,
     ) {
         val list = AgentListState(AgentList().apply { page(SampleAgents.all) }.snapshot, complete = true, status = SubscriptionStatus.Live)
         val backStack = remember { NavBackStack<Destination>(Destination.AgentList, Destination.Agent(SampleAgents.READY)) }
@@ -483,7 +508,8 @@ internal abstract class ComposerScreens(protected val appearance: Appearance) {
                                     action = action,
                                     enabled = true,
                                     sending = false,
-                                    role = "Assistant",
+                                    role = if (stashCount == null) "Assistant" else "Fleet Android developer",
+                                    stashCount = stashCount,
                                     queued = QueueView(queued, trace != null).visible,
                                     messages = messages,
                                     images = SampleConversation.images,

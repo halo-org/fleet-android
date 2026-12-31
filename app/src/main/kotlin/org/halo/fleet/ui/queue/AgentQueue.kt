@@ -14,18 +14,28 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import org.halo.fleet.ui.composer.Composer
+import org.halo.fleet.ui.composer.Delivery
 import org.halo.fleet.ui.conversation.BlobImages
 
 /** Whether an agent's queue shows, and which of its messages is open in it. */
 @Stable
-class QueueSheetState(open: Boolean = false, expanded: String? = null) {
+class QueueSheetState(open: Boolean = false, expanded: String? = null, stashed: Boolean = false) {
+    var stashed by mutableStateOf(stashed)
+        private set
     var open: Boolean by mutableStateOf(open)
         private set
     var expanded: String? by mutableStateOf(expanded)
 
     /** Shows the queue with message [id] open. */
     fun show(id: String) {
+        stashed = false
         expanded = id
+        open = true
+    }
+
+    fun showStash() {
+        stashed = true
+        expanded = null
         open = true
     }
 
@@ -36,8 +46,8 @@ class QueueSheetState(open: Boolean = false, expanded: String? = null) {
 
     companion object {
         val Saver = listSaver<QueueSheetState, Any?>(
-            save = { listOf(it.open, it.expanded) },
-            restore = { QueueSheetState(it[0] as Boolean, it[1] as String?) },
+            save = { listOf(it.open, it.expanded, it.stashed) },
+            restore = { QueueSheetState(it[0] as Boolean, it[1] as String?, it[2] as Boolean) },
         )
     }
 }
@@ -60,43 +70,58 @@ fun WithQueue(
     images: BlobImages,
     modifier: Modifier = Modifier,
     onTop: Boolean = true,
+    stash: List<QueuedMessage>? = null,
+    working: Boolean = false,
     content: @Composable (QueueSheetState) -> Unit,
 ) {
     val sheet = rememberQueueSheet()
     val messages = composer.messages
     val editor = viewModel(key = "queue-editor:$agent") { QueueEditor(queues, composer.attachments) }
-    LaunchedEffect(queue.all, editable) { editor.follow(queue.all, editable) }
-    val empty = queue.visible.isEmpty()
-    LaunchedEffect(empty) { if (empty) sheet.close() }
+    val stashed = sheet.stashed
+    val rows = if (stashed) stash.orEmpty() else queue.visible
     val edit = editor.edit?.takeIf { editable && it.agent == agent }
     val hidden = edit?.fromTask == true && !queue.trace
+    LaunchedEffect(queue.all, editable, stash, edit) { editor.follow(queue.all, editable, stash) }
+    LaunchedEffect(rows.isEmpty(), hidden) {
+        if (rows.isEmpty() || hidden) sheet.close()
+    }
     LaunchedEffect(edit?.message) {
-        if (hidden) edit?.message?.let { messages.show("$it Review the edit in Trace.", agent = agent) }
+        if (hidden) edit.message?.let { messages.show("$it Review the edit in Trace.", agent = agent) }
     }
     if (edit == null || hidden) {
         content(sheet)
     } else {
-        val message = queue.visible.find { it.id == edit.id }
+        val message = (if (edit.stashed) stash.orEmpty() else queue.visible).find { it.id == edit.id }
         QueueEditBar(edit, message, messages, images, onSave = { editor.save(message) }, onCancel = editor::cancel, modifier, onTop)
     }
-    if (sheet.open && !empty) {
+    // Leave the selected row in place behind the editor for Save and Cancel.
+    if (sheet.open && rows.isNotEmpty() && (edit == null || hidden)) {
         val window = LocalWindowInfo.current.containerSize.width
         val wide = with(LocalDensity.current) { window.toDp() } >= WIDE_QUEUE
         QueueSheet(
-            queued = queue.visible,
+            queued = rows,
             editable = editable,
             expanded = sheet.expanded,
             wide = wide,
             messages = messages,
             onExpand = { sheet.expanded = it },
             onEdit = {
-                sheet.close()
-                if (edit == null) editor.start(agent, it)
-                else messages.show("Finish editing the queued message in Trace first.", agent = agent)
+                if (edit == null) editor.start(agent, it, stashed)
+                else {
+                    sheet.close()
+                    messages.show("Finish editing the queued message in Trace first.", agent = agent)
+                }
             },
-            onRemove = { queues.remove(agent, it) },
+            onRemove = { queues.remove(agent, it, stashed) },
             onMove = { id, before -> queues.move(agent, id, queue.moveTarget(id, before)) },
             onDismiss = sheet::close,
+            images = images,
+            stashed = stashed,
+            working = working,
+            onTransfer = if (stash == null || !editable) null else { message, delivery ->
+                if (delivery == Delivery.Stash) queues.stash(agent, message)
+                else queues.release(agent, message.id, delivery)
+            },
         )
     }
 }

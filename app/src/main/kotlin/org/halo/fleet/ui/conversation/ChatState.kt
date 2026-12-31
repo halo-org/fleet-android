@@ -208,6 +208,9 @@ class ChatState(
 
     /** Messages waiting for the next turn, in Fleet's order, shown by the composer. */
     var queued: List<QueuedMessage> by mutableStateOf(emptyList())
+
+    /** Null until this agent's stash endpoint is known to work. */
+    var stash: List<QueuedMessage>? by mutableStateOf(null)
         internal set
 
     /** Counts requests to glide to the end and follow, such as sending a message. */

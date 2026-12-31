@@ -22,6 +22,12 @@ class Conversation {
 
     private val events = VersionedMap<Event>(DecimalOrder)
     private val messages = VersionedMap<MessageRecord>()
+    // Not part of history, pending work or the chat/Trace render input. Buffer
+    // deltas during discovery, but expose nothing until a complete read succeeds.
+    private val stashed = VersionedMap<MessageRecord>()
+    private val mutableStash = MutableStateFlow<StashSnapshot?>(null)
+    val stash = mutableStash.asStateFlow()
+
     private val tools = VersionedMap<ToolCallRecord>()
     private val counts = HashMap<String, SubagentCount>()
     private val loadedRanges = mutableListOf<LoadedRange>()
@@ -102,12 +108,26 @@ class Conversation {
      * an update since says otherwise.
      */
     fun readMessages(records: List<MessageRecord>, revision: String) {
-        if (messages.page(records, revision) { it.id }) {
+        if (messages.replace(records, revision) { it.id }) {
             pendingMessagesCache = null
             changed = true
         }
         publish()
         publishView()
+    }
+
+    fun readStash(records: List<MessageRecord>, revision: String) {
+        stashed.replace(records.filter { it.status == RecordStatus.STASHED }, revision) { it.id }
+        publishStash()
+    }
+
+    fun stashUnsupported() {
+        mutableStash.value = StashSnapshot(null)
+    }
+
+    private fun publishStash() {
+        val newest = stashed.values().sortedWith { a, b -> compareDecimal(b.position ?: "0", a.position ?: "0") }
+        mutableStash.value = StashSnapshot(newest)
     }
 
     /** Sets the pending tool calls from `GET /agents/{id}/tool-calls`. */
@@ -159,6 +179,12 @@ class Conversation {
                 pendingMessagesCache = null
                 changed = true
             }
+        }
+        if (update.stash.isNotEmpty()) {
+            for (message in update.stash) {
+                stashed.set(message.id, message.takeIf { it.status == RecordStatus.STASHED }, revision)
+            }
+            if (mutableStash.value?.records != null) publishStash()
         }
         for (tool in update.toolCalls) {
             if (tools.set(tool.id, tool.takeIf { it.status == RecordStatus.PENDING }, revision)) {
@@ -302,6 +328,9 @@ class Conversation {
         val committingTypes = setOf(EventPayload.MODEL_RESPONSE, EventPayload.COMPACTION, EventPayload.TURN_END)
     }
 }
+
+/** A completed stash read. Null records mean the endpoint is unavailable. */
+data class StashSnapshot(val records: List<MessageRecord>?)
 
 /** A preview that ended before what it streamed arrived, held for views as one hold of its own. */
 class EndedPreview(val preview: Preview)

@@ -28,6 +28,9 @@ data class QueuedMessage(
     /** Sent by one of the agent's own tool calls, a background task. */
     val fromTask: Boolean get() = origin.fromTask
 
+    // Before origins were added, messages without an origin were from clients.
+    val canStash get() = !removing && (origin == null || origin.type == MessageOrigin.CLIENT)
+
     /** This message with its content as an edit leaves it. */
     fun edited(content: List<ContentBlock>): QueuedMessage = copy(content = content)
 }

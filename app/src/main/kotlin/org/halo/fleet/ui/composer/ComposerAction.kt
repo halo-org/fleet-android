@@ -9,6 +9,9 @@ enum class Delivery(val mode: String) {
 
     /** Waits for the next turn. */
     Queue("queue"),
+
+    /** Local fingerprint only. Stashing uses a separate endpoint, never a wire mode. */
+    Stash("stash"),
 }
 
 /** What the composer's main button does, as Fleet Web's `composerAction` decides. */

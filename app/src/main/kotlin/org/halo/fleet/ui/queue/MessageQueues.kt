@@ -13,6 +13,7 @@ import org.halo.fleet.api.ApiResponse
 import org.halo.fleet.api.WriteOperation
 import org.halo.fleet.api.failureMessage
 import org.halo.fleet.sync.ContentBlock
+import org.halo.fleet.ui.composer.Delivery
 import org.halo.fleet.ui.composer.ShortMessage
 import org.halo.fleet.ui.composer.ShortMessages
 
@@ -34,6 +35,7 @@ class MessageQueues(
     private val onRead: (agent: String, MessagesRead) -> Unit,
     removals: Flow<List<String>>,
     private val decoding: CoroutineDispatcher = Dispatchers.Default,
+    private val onStashUnsupported: (String) -> Unit = {},
 ) {
     /** Agents with changes not yet replaced by what Fleet reports, or kept for Retry. Read by what the queues show. */
     private val queues = mutableStateMapOf<String, QueueChanges>()
@@ -51,35 +53,52 @@ class MessageQueues(
         QueueChanges(agent, scope, write, read, onRead = { read ->
             if (read != null) onRead(agent, read)
             retire(agent)
-        }, decoding)
+        }, decoding, onStashUnsupported = { onStashUnsupported(agent) })
     }
 
     /** [agent]'s [queued] messages in Fleet's order, as the reader's changes make them. */
     fun shown(agent: String, queued: List<QueuedMessage>): List<QueuedMessage> = queues[agent]?.apply(queued) ?: queued
+
+    fun reconcile(agent: String, queued: List<QueuedMessage>, stash: List<QueuedMessage>?) {
+        val queue = queues[agent] ?: return
+        queue.reconcile(queued, stash)
+        retire(agent)
+    }
+
+    fun shownStash(agent: String, stash: List<QueuedMessage>): List<QueuedMessage> =
+        queues[agent]?.apply(stash, stashed = true) ?: stash
+
+    fun stash(agent: String, message: QueuedMessage) {
+        if (message.canStash) change(agent, QueueChangeKind.Stash, message.id) { it.stash(message.id) }
+    }
+
+    fun release(agent: String, id: String, delivery: Delivery) =
+        change(agent, QueueChangeKind.Release, id) { it.release(id, delivery.mode) }
 
     /** Forgets [agent]'s changes once none is left, sending or kept for Retry. */
     private fun retire(agent: String) {
         if (queues[agent]?.let { it.changes.isEmpty() && !it.sending } == true) queues.remove(agent)
     }
 
-    fun edit(agent: String, id: String, content: List<ContentBlock>): Deferred<Boolean> =
-        change(agent, QueueChangeKind.Edit, id) { it.edit(id, content) }
+    fun edit(agent: String, id: String, content: List<ContentBlock>, stashed: Boolean = false): Deferred<Boolean> =
+        change(agent, editKind(stashed), id) { it.edit(id, content, stashed) }
 
     /** Sends again the edit of message [id] whose result was uncertain, or null when there is none. */
-    fun retryEdit(agent: String, id: String): Deferred<Boolean>? {
+    fun retryEdit(agent: String, id: String, stashed: Boolean = false): Deferred<Boolean>? {
         val queue = of(agent)
-        val failed = queue.failed(QueueChangeKind.Edit, id) ?: return null
-        return change(agent, QueueChangeKind.Edit, id) { it.send(failed) }
+        val failed = queue.failed(editKind(stashed), id) ?: return null
+        return change(agent, editKind(stashed), id) { it.send(failed) }
     }
 
     /** Gives up an edit of message [id] whose result was uncertain. */
-    fun cancelEdit(agent: String, id: String) {
+    fun cancelEdit(agent: String, id: String, stashed: Boolean = false) {
         val queue = queues[agent] ?: return
-        queue.forget(queue.failed(QueueChangeKind.Edit, id))
+        queue.forget(queue.failed(editKind(stashed), id))
         retire(agent)
     }
 
-    fun remove(agent: String, id: String): Deferred<Boolean> = change(agent, QueueChangeKind.Remove, id) { it.remove(id) }
+    fun remove(agent: String, id: String, stashed: Boolean = false): Deferred<Boolean> =
+        change(agent, if (stashed) QueueChangeKind.RemoveStash else QueueChangeKind.Remove, id) { it.remove(id, stashed) }
 
     /** Moves message [id] before message [before], or to the end with null. */
     fun move(agent: String, id: String, before: String?): Deferred<Boolean> =
@@ -90,12 +109,14 @@ class MessageQueues(
         val result = start(queue)
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
-                result.await()
+                if (!result.await() && (kind.stashed || kind.transfer)) {
+                    messages.show(if (kind.stashed) "This message is no longer stashed." else "This message is no longer queued.", agent = agent)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 retire(agent)
-                if (kind == QueueChangeKind.Edit && editing == agent to id) return@launch
+                if (kind == editKind(kind.stashed) && editing == agent to id) return@launch
                 val failed = queue.failed(kind, id)
                 val retry = failed?.let {
                     ShortMessage.Action(RETRY) {
@@ -109,19 +130,24 @@ class MessageQueues(
     }
 
     companion object {
+        fun editKind(stashed: Boolean) = if (stashed) QueueChangeKind.EditStash else QueueChangeKind.Edit
+
         private const val RETRY = "Retry"
 
         /** What to say about a change of [kind] that failed with [error]. */
         fun describe(error: Throwable, kind: QueueChangeKind): String = when {
             isUnsupported(error) -> when (kind) {
+                QueueChangeKind.EditStash, QueueChangeKind.RemoveStash, QueueChangeKind.Stash, QueueChangeKind.Release ->
+                    "This version of Fleet doesn’t support stashed messages."
                 QueueChangeKind.Edit -> "This version of Fleet can’t edit queued messages."
                 QueueChangeKind.Remove -> "This version of Fleet can’t remove queued messages."
                 QueueChangeKind.Move -> "This version of Fleet can’t reorder queued messages."
             }
             !isUncertain(error) -> failureMessage(error)
             else -> when (kind) {
-                QueueChangeKind.Edit -> "Could not confirm the edit. Retry to confirm it."
-                QueueChangeKind.Remove -> "Could not confirm the removal. Retry to confirm it."
+                QueueChangeKind.Stash, QueueChangeKind.Release -> "Could not confirm the transfer. Retry to confirm it."
+                QueueChangeKind.Edit, QueueChangeKind.EditStash -> "Could not confirm the edit. Retry to confirm it."
+                QueueChangeKind.Remove, QueueChangeKind.RemoveStash -> "Could not confirm the removal. Retry to confirm it."
                 QueueChangeKind.Move -> "Could not confirm the move. Retry to confirm it."
             }
         }

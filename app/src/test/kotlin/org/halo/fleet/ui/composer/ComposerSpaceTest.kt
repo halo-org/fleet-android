@@ -87,9 +87,8 @@ class ComposerSpaceTest {
     @Config(qualifiers = "w412dp-h500dp")
     fun `a long draft above the keyboard keeps the buttons and image whole and scrolls itself`() {
         show()
-        for (button in listOf("Attach media", "Queue for the next turn")) {
-            compose.onNodeWithContentDescription(button).assertHeightIsEqualTo(40.dp).assertTouchHeightIsEqualTo(48.dp).assertTouchWidthIsEqualTo(48.dp)
-        }
+        compose.onNodeWithContentDescription("Queue for the next turn").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Attach media").assertHeightIsEqualTo(40.dp).assertTouchHeightIsEqualTo(48.dp).assertTouchWidthIsEqualTo(48.dp)
         compose.onNodeWithContentDescription(SEND).assertHeightIsEqualTo(48.dp).assertWidthIsEqualTo(48.dp)
         compose.onNodeWithContentDescription("photo.png", useUnmergedTree = true).assertWidthIsEqualTo(72.dp).assertHeightIsEqualTo(72.dp)
         // Twelve lines of 24 dp do not fit, so the field scrolls them, and still shows more than two.

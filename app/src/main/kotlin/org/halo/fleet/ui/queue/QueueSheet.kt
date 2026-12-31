@@ -24,6 +24,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -48,6 +51,9 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -76,7 +82,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import kotlinx.coroutines.launch
 import org.halo.fleet.R
-import org.halo.fleet.ui.composer.QueuedMark
+import org.halo.fleet.ui.composer.Delivery
+import org.halo.fleet.ui.conversation.BlobImages
 import org.halo.fleet.ui.composer.ShortMessageHost
 import org.halo.fleet.ui.composer.ShortMessages
 import org.halo.fleet.ui.composer.queueStep
@@ -107,8 +114,15 @@ fun QueueSheet(
     onRemove: (id: String) -> Unit,
     onMove: (id: String, before: String?) -> Unit,
     onDismiss: () -> Unit,
+    images: BlobImages,
+    stashed: Boolean = false,
+    working: Boolean = false,
+    onTransfer: ((QueuedMessage, Delivery) -> Unit)? = null,
 ) {
-    val title = stringResource(R.string.queued_messages)
+    val title = stringResource(if (stashed) R.string.stashed_messages else R.string.queued_messages)
+    val list = @Composable {
+        QueueList(queued, editable, expanded, messages, onExpand, onEdit, onRemove, onMove, onDismiss, images, stashed, working, onTransfer)
+    }
     if (wide) {
         BasicAlertDialog(onDismissRequest = onDismiss, modifier = Modifier.semantics { paneTitle = title }) {
             Surface(
@@ -118,12 +132,12 @@ fun QueueSheet(
             ) {
                 Column {
                     Row(Modifier.padding(start = 24.dp, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        QueueTitle(editable, Modifier.weight(1f))
+                        QueueTitle(title, stashed, editable, Modifier.weight(1f))
                         IconButton(onClick = onDismiss) {
-                            Icon(painterResource(R.drawable.ic_close), stringResource(R.string.queued_close))
+                            Icon(painterResource(R.drawable.ic_close), stringResource(if (stashed) R.string.close else R.string.queued_close))
                         }
                     }
-                    QueueList(queued, editable, expanded, messages, onExpand, onEdit, onRemove, onMove, onDismiss)
+                    list()
                 }
             }
         }
@@ -133,27 +147,26 @@ fun QueueSheet(
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             modifier = Modifier.semantics { paneTitle = title },
         ) {
-            QueueTitle(editable, Modifier.padding(horizontal = 24.dp))
-            QueueList(queued, editable, expanded, messages, onExpand, onEdit, onRemove, onMove, onDismiss)
+            QueueTitle(title, stashed, editable, Modifier.padding(horizontal = 24.dp))
+            list()
         }
     }
 }
 
 @Composable
-private fun QueueTitle(editable: Boolean, modifier: Modifier) {
+private fun QueueTitle(title: String, stashed: Boolean, editable: Boolean, modifier: Modifier) {
     Column(modifier) {
         Text(
-            stringResource(R.string.queued_messages),
+            title,
             style = MaterialTheme.typography.titleLarge,
             modifier = Modifier.semantics { heading() },
         )
-        if (!editable) {
-            Text(
-                stringResource(R.string.queued_read_only),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        val detail = when {
+            !editable -> R.string.queued_read_only
+            stashed -> R.string.stashed_detail
+            else -> R.string.queued_detail
         }
+        Text(stringResource(detail), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -168,6 +181,10 @@ private fun QueueList(
     onRemove: (id: String) -> Unit,
     onMove: (id: String, before: String?) -> Unit,
     onDismiss: () -> Unit,
+    images: BlobImages,
+    stashed: Boolean,
+    working: Boolean,
+    onTransfer: ((QueuedMessage, Delivery) -> Unit)?,
 ) {
     val list = rememberLazyListState(initialFirstVisibleItemIndex = queued.indexOfFirst { it.id == expanded }.coerceAtLeast(0))
     val density = LocalDensity.current
@@ -225,13 +242,18 @@ private fun QueueList(
         LazyColumn(
             state = list,
             modifier = Modifier.weight(1f, fill = false).sheetCatchPoint(list),
-            contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 12.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             itemsIndexed(shown, key = { _, message -> message.id }, contentType = { _, _ -> QUEUED }) { index, message ->
                 val dragging = reorder.key == message.id
+                var gripTop by remember { mutableFloatStateOf(0f) }
                 QueueRow(
                     message = message,
+                    images = images,
+                    stashed = stashed,
+                    working = working,
+                    onTransfer = onTransfer,
                     open = expanded == message.id,
                     editable = editable,
                     first = index == 0,
@@ -250,10 +272,13 @@ private fun QueueList(
                         .itemMotion(this, move = !dragging)
                         .zIndex(if (dragging) 1f else 0f)
                         .graphicsLayer { if (dragging) translationY = reorder.translation },
-                    handle = Modifier.pointerInput(message.id) {
+                    handle = Modifier.onPlaced { gripTop = it.positionInParent().y }.pointerInput(message.id) {
                         detectDragGestures(
-                            onDragStart = { at ->
-                                if (reorder.start(message.id, currentQueued.map { it.id }, grip = at.y)) {
+                            orientationLock = null,
+                            shouldAwaitTouchSlop = { true },
+                            onDragStart = { _, trigger, overslop ->
+                                val grip = gripTop + trigger.position.y - overslop.y
+                                if (reorder.start(message.id, currentQueued.map { it.id }, grip)) {
                                     haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
                                 }
                             },
@@ -276,12 +301,16 @@ private fun QueueList(
 }
 
 /**
- * One queued message: its mark, its text cut to three lines or whole once
+ * One queued message: its mark, its text cut to two lines or whole once
  * [open], and its handle. Open in an [editable] queue, it offers its actions.
  */
 @Composable
 private fun QueueRow(
     message: QueuedMessage,
+    images: BlobImages,
+    stashed: Boolean,
+    working: Boolean,
+    onTransfer: ((QueuedMessage, Delivery) -> Unit)?,
     open: Boolean,
     editable: Boolean,
     first: Boolean,
@@ -296,7 +325,12 @@ private fun QueueRow(
     handle: Modifier,
 ) {
     val changeable = editable && !message.removing
-    val extras = queuedExtras(message)
+    val movable = changeable && !stashed
+    val files = remember(message.content) { messageMedia(message.content) }
+    val firstFile = files.firstOrNull()
+    val extras = if (files.size == 1 && firstFile != null && (firstFile.audio != null || firstFile.video)) {
+        stringResource(firstFile.label)
+    } else queuedExtras(message)
     val text = if (open) remember(message.content) { messageText(message.content).trim() } else message.text
     val toggle = stringResource(if (open) R.string.queued_show_less else R.string.queued_show_whole)
     val state = stringResource(
@@ -321,7 +355,7 @@ private fun QueueRow(
         else -> 0f
     }
     val background by animateColorAsState(
-        if (open) lerp(colors.secondaryContainer, colors.onSecondaryContainer, highlight) else colors.onSurface.copy(alpha = highlight),
+        lerp(colors.surface, colors.onSurface, highlight),
         motion.fastEffectsSpec(),
         label = "queue row",
     )
@@ -340,12 +374,11 @@ private fun QueueRow(
         color = if (dragging) colors.primaryContainer else background,
         contentColor = when {
             dragging -> colors.onPrimaryContainer
-            open -> colors.onSecondaryContainer
             else -> colors.onSurface
         },
     ) {
         Column(Modifier.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())) {
-            Row(verticalAlignment = Alignment.Top) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Row(
                     Modifier
                         .weight(1f)
@@ -356,23 +389,24 @@ private fun QueueRow(
                             if (!message.removing) onToggle()
                         }
                         .onPreviewKeyEvent { event ->
-                            val by = queueStep(event)?.takeIf { changeable } ?: return@onPreviewKeyEvent false
+                            val by = queueStep(event)?.takeIf { movable } ?: return@onPreviewKeyEvent false
                             onStep(by)
                             true
                         }
                         .semantics {
                             stateDescription = state
-                            if (changeable) {
+                            if (movable) {
                                 customActions = listOfNotNull(
                                     CustomAccessibilityAction(up) { onStep(-1); true }.takeIf { !first },
                                     CustomAccessibilityAction(down) { onStep(1); true }.takeIf { !last },
                                 )
                             }
                         }
-                        .padding(start = 16.dp, end = if (changeable) 0.dp else 16.dp, top = 16.dp, bottom = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        .padding(start = 14.dp, end = if (movable) 0.dp else 16.dp, top = 12.dp, bottom = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    QueuedMark(message.fromTask, Modifier.padding(top = 2.dp).size(20.dp))
+                    if (!open && firstFile != null) Thumbnail(firstFile, images, Modifier.size(56.dp))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         if (message.fromTask) {
                             Text(
@@ -381,20 +415,24 @@ private fun QueueRow(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        if (text.isNotEmpty()) {
+                        val summary = text.ifBlank { firstFile?.name.orEmpty() }
+                        if (summary.isNotEmpty()) {
                             Text(
-                                text,
+                                summary,
                                 style = MaterialTheme.typography.bodyLarge,
                                 maxLines = if (open) Int.MAX_VALUE else CLOSED_LINES,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        if (extras.isNotEmpty()) {
+                        if (extras.isNotEmpty() && (!open || files.isEmpty() || summary.isEmpty())) {
                             Text(extras, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
+                    if (stashed) {
+                        Icon(painterResource(R.drawable.ic_expand_more), null, Modifier.size(20.dp).rotate(if (open) 180f else 0f), colors.onSurfaceVariant)
+                    }
                 }
-                if (changeable) {
+                if (movable) {
                     // Moves have their own buttons and actions, so the handle is for touch and pointers alone.
                     Box(
                         handle.size(48.dp, 56.dp).clearAndSetSemantics {},
@@ -408,37 +446,72 @@ private fun QueueRow(
                     }
                 }
             }
+            if (open && files.isNotEmpty()) Previews(files, images)
             if (open && changeable) {
+                var confirming by remember { mutableStateOf(false) }
+                if (confirming) {
+                    AlertDialog(
+                        onDismissRequest = { confirming = false },
+                        title = { Text(stringResource(if (stashed) R.string.remove_stashed else R.string.remove_queued)) },
+                        text = { Text(stringResource(if (stashed) R.string.remove_stashed_detail else R.string.remove_queued_detail)) },
+                        confirmButton = {
+                            TextButton(onClick = { confirming = false; onRemove() }) { Text(stringResource(R.string.queued_remove), color = colors.error) }
+                        },
+                        dismissButton = { TextButton(onClick = { confirming = false }) { Text(stringResource(R.string.cancel)) } },
+                    )
+                }
                 FlowRow(
-                    Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, bottom = 4.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = onEdit) {
-                            Icon(painterResource(R.drawable.ic_edit), null, Modifier.size(18.dp))
-                            Text(stringResource(R.string.queued_edit), Modifier.padding(start = 8.dp))
-                        }
-                        TextButton(onClick = onRemove) { Text(stringResource(R.string.queued_remove), color = colors.error) }
+                        TextButton(onClick = onEdit) { Text(stringResource(R.string.queued_edit)) }
+                        TextButton(onClick = { confirming = true }) { Text(stringResource(R.string.queued_remove), color = colors.error) }
                     }
-                    Row {
-                        IconButton(
-                            onClick = { onStep(-1) },
-                            enabled = !first,
-                            modifier = Modifier.focusRequester(focus.up(message.id)).onFocusChanged { focus.onMoveButton(-1, it.isFocused) },
-                        ) {
-                            Icon(painterResource(R.drawable.ic_arrow_upward), up)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                        if (movable) Row {
+                            IconButton(
+                                onClick = { onStep(-1) },
+                                enabled = !first,
+                                modifier = Modifier.focusRequester(focus.up(message.id)).onFocusChanged { focus.onMoveButton(-1, it.isFocused) },
+                            ) {
+                                Icon(painterResource(R.drawable.ic_arrow_upward), up)
+                            }
+                            IconButton(
+                                onClick = { onStep(1) },
+                                enabled = !last,
+                                modifier = Modifier.focusRequester(focus.down(message.id)).onFocusChanged { focus.onMoveButton(1, it.isFocused) },
+                            ) {
+                                Icon(painterResource(R.drawable.ic_arrow_downward), down)
+                            }
                         }
-                        IconButton(
-                            onClick = { onStep(1) },
-                            enabled = !last,
-                            modifier = Modifier.focusRequester(focus.down(message.id)).onFocusChanged { focus.onMoveButton(1, it.isFocused) },
-                        ) {
-                            Icon(painterResource(R.drawable.ic_arrow_downward), down)
+                        if (onTransfer != null && (stashed || message.canStash)) {
+                            TransferButtons(stashed, working) { onTransfer(message, it) }
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun TransferButtons(stashed: Boolean, working: Boolean, transfer: (Delivery) -> Unit) {
+    val padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+    if (!stashed) {
+        FilledTonalButton({ transfer(Delivery.Stash) }, contentPadding = padding) {
+            Icon(painterResource(R.drawable.ic_bookmark), null, Modifier.size(18.dp))
+            Text(stringResource(R.string.stash), Modifier.padding(start = 6.dp))
+        }
+    } else {
+        if (working) FilledTonalButton({ transfer(Delivery.Queue) }, contentPadding = padding) {
+            Icon(painterResource(R.drawable.ic_schedule), null, Modifier.size(18.dp))
+            Text(stringResource(R.string.queue), Modifier.padding(start = 6.dp))
+        }
+        Button({ transfer(Delivery.Steer) }, contentPadding = padding) {
+            Icon(painterResource(R.drawable.ic_arrow_upward), null, Modifier.size(18.dp))
+            Text(stringResource(if (working) R.string.steer else R.string.send_now), Modifier.padding(start = 6.dp))
         }
     }
 }
@@ -663,5 +736,5 @@ internal class QueueReorder(private val list: LazyListState, private val edge: F
 private const val QUEUED = "queued"
 private val DRAG_EDGE = 40.dp
 private val DRAG_SCROLL_STEP = 8.dp
-private const val CLOSED_LINES = 3
+private const val CLOSED_LINES = 2
 private const val REMOVING_ALPHA = 0.5f

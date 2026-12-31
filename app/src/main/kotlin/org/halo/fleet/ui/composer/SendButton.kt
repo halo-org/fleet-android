@@ -95,6 +95,7 @@ class DeliveryMenu {
 
     fun close() {
         open = false
+        bounds.clear()
         held = false
         highlighted = null
     }
@@ -116,11 +117,20 @@ fun SendButton(
     onSend: (Delivery?) -> Unit,
     onInterrupt: () -> Unit,
     modifier: Modifier = Modifier,
+    canStash: Boolean = false,
 ) {
     val send by rememberUpdatedState(onSend)
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val choose = action is ComposerAction.Send && action.chooseDelivery
+    val working = action is ComposerAction.Send && action.chooseDelivery
+    val choose = action is ComposerAction.Send && action.enabled && (working || canStash)
+    val options = remember(working, canStash) {
+        buildList {
+            add(Delivery.Steer)
+            if (working) add(Delivery.Queue)
+            if (canStash) add(Delivery.Stash)
+        }
+    }
     val interrupt = action is ComposerAction.Interrupt
     var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val colors = MaterialTheme.colorScheme
@@ -152,20 +162,28 @@ fun SendButton(
     )
     val label = when (action) {
         is ComposerAction.Interrupt -> stringResource(if (action.pending) R.string.interrupting else R.string.interrupt_agent)
-        is ComposerAction.Send -> stringResource(if (choose) R.string.send_now_or_hold else R.string.send_message)
+        is ComposerAction.Send -> stringResource(when {
+            choose && canStash -> R.string.send_hold_delivery
+            choose -> R.string.send_now_or_hold
+            else -> R.string.send_message
+        })
     }
     val motion = MaterialTheme.motionScheme
     val enter = fadeIn(motion.fastEffectsSpec()) + scaleIn(motion.fastSpatialSpec(), initialScale = 0.6f)
     val exit = fadeOut(motion.fastEffectsSpec()) + scaleOut(motion.fastSpatialSpec(), targetScale = 0.6f)
-    val steer = stringResource(R.string.steer)
-    val queue = stringResource(R.string.queue)
+    val actions = options.map { option ->
+        CustomAccessibilityAction(stringResource(option.label(working))) {
+            send(option)
+            true
+        }
+    }
     Box(modifier) {
         Box(
             Modifier
                 .size(48.dp)
                 .onGloballyPositioned { coordinates = it }
                 .onSecondaryClick { if (choose) menu.open() }
-                .pointerInput(choose) {
+                .pointerInput(choose, options) {
                     if (!choose) return@pointerInput
                     awaitPointerEventScope {
                         while (true) {
@@ -204,7 +222,7 @@ fun SendButton(
                     indication = ripple(),
                     enabled = action.enabled,
                     role = Role.Button,
-                    onLongClickLabel = if (choose) stringResource(R.string.steer_or_queue) else null,
+                    onLongClickLabel = if (choose) stringResource(if (canStash) R.string.delivery_choices else R.string.steer_or_queue) else null,
                     onLongClick = if (choose) {
                         {
                             menu.open()
@@ -229,18 +247,7 @@ fun SendButton(
                 }
                 .semantics {
                     contentDescription = label
-                    if (choose) {
-                        customActions = listOf(
-                            CustomAccessibilityAction(steer) {
-                                send(Delivery.Steer)
-                                true
-                            },
-                            CustomAccessibilityAction(queue) {
-                                send(Delivery.Queue)
-                                true
-                            },
-                        )
-                    }
+                    if (choose) customActions = actions
                 },
             contentAlignment = Alignment.Center,
         ) {
@@ -256,7 +263,7 @@ fun SendButton(
                 }
             }
         }
-        DeliveryOptions(menu, onChoose = { option ->
+        DeliveryOptions(menu, options, onChoose = { option ->
             menu.close()
             send(option)
         })
@@ -271,10 +278,16 @@ private val ComposerAction.icon: ButtonIcon
         is ComposerAction.Send -> ButtonIcon.Send
     }
 
-/** **Steer** and **Queue**, just above the send button. A menu opened by touch leaves the keyboard up. */
+private fun Delivery.label(working: Boolean) = when (this) {
+    Delivery.Steer -> if (working) R.string.steer else R.string.send_idle
+    Delivery.Queue -> R.string.queue
+    Delivery.Stash -> R.string.stash
+}
+
+/** Delivery options just above the send button. A menu opened by touch leaves the keyboard up. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun DeliveryOptions(menu: DeliveryMenu, onChoose: (Delivery) -> Unit) {
+private fun DeliveryOptions(menu: DeliveryMenu, options: List<Delivery>, onChoose: (Delivery) -> Unit) {
     val gap = with(LocalDensity.current) { MENU_GAP.roundToPx() }
     val position = remember(gap) { AboveButton(gap) }
     DropdownMenuPopup(
@@ -283,7 +296,7 @@ private fun DeliveryOptions(menu: DeliveryMenu, onChoose: (Delivery) -> Unit) {
         popupPositionProvider = position,
         properties = PopupProperties(focusable = menu.byKeyboard),
     ) {
-        DeliveryOptionsGroup(menu.highlighted, onChoose, onPlaced = { option, bounds -> menu.bounds[option] = bounds })
+        DeliveryOptionsGroup(menu.highlighted, onChoose, options, onPlaced = { option, bounds -> menu.bounds[option] = bounds })
     }
 }
 
@@ -326,21 +339,31 @@ internal val MENU_GAP = 8.dp
 fun DeliveryOptionsGroup(
     highlighted: Delivery?,
     onChoose: (Delivery) -> Unit,
+    options: List<Delivery>,
     onPlaced: (Delivery, Rect) -> Unit = { _, _ -> },
 ) {
     val highlightedColors = MenuDefaults.itemColors().copy(containerColor = MaterialTheme.colorScheme.secondaryContainer)
     DropdownMenuGroup(shapes = MenuDefaults.groupShape(0, 1)) {
-        Delivery.entries.forEachIndexed { index, option ->
+        val working = Delivery.Queue in options
+        options.forEachIndexed { index, option ->
             DropdownMenuItem(
                 onClick = { onChoose(option) },
-                text = { Text(stringResource(if (option == Delivery.Steer) R.string.steer else R.string.queue)) },
-                shape = menuItemShapes(index, Delivery.entries.size).shape,
+                text = { Text(stringResource(option.label(working))) },
+                shape = menuItemShapes(index, options.size).shape,
                 supportingText = {
-                    Text(stringResource(if (option == Delivery.Steer) R.string.steer_detail else R.string.queue_detail))
+                    Text(stringResource(when (option) {
+                        Delivery.Steer -> if (working) R.string.steer_detail else R.string.send_idle_detail
+                        Delivery.Queue -> R.string.queue_detail
+                        Delivery.Stash -> R.string.stash_detail
+                    }))
                 },
                 leadingIcon = {
                     Icon(
-                        painterResource(if (option == Delivery.Steer) R.drawable.ic_arrow_upward else R.drawable.ic_schedule),
+                        painterResource(when (option) {
+                            Delivery.Steer -> R.drawable.ic_arrow_upward
+                            Delivery.Queue -> R.drawable.ic_schedule
+                            Delivery.Stash -> R.drawable.ic_bookmark
+                        }),
                         contentDescription = null,
                     )
                 },

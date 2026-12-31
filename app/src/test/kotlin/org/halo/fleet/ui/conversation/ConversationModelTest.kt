@@ -83,6 +83,7 @@ class ConversationModelTest {
             answer("$BASE/messages", revisions[2], JsonArray(emptyList()))
             answer("$BASE/activity", revisions[3], buildJsonObject { put("turn", "idle") })
             answer("$BASE/tool-calls", revisions[4], JsonArray(emptyList()))
+            fail("$BASE/stash", 404)
         }
 
         fun update(id: String, events: List<Event>) {
@@ -170,11 +171,68 @@ class ConversationModelTest {
         model.start()
         runCurrent()
 
-        assertEquals(listOf(BASE, FIRST_PAGE, "$BASE/messages", "$BASE/activity", "$BASE/tool-calls"), fleet.reads)
+        assertEquals(listOf(BASE, FIRST_PAGE, "$BASE/messages", "$BASE/activity", "$BASE/tool-calls", "$BASE/stash"), fleet.reads)
+        assertNull(model.chat.stash)
         assertEquals(listOf(UPDATES to "9", PREVIEWS to null), fleet.subscriptions)
         assertEquals(LoadState.Ready, model.chat.load)
         assertEquals(listOf("event:1", "event:2"), model.keys)
         assertEquals(OlderHistory.None, model.chat.older)
+    }
+
+    @Test
+    fun `stash reads and replayed updates are ordered by revision separately from pending messages`() = runTest {
+        fleet.agent(listOf(input("1")))
+        val one = """{"status":"stashed","id":"1","position":"9","content":[{"type":"text","text":"Later"}]}"""
+        val two = """{"status":"stashed","id":"2","position":"11","content":[{"type":"text","text":"Newest"}]}"""
+        val json = org.halo.fleet.sync.FleetJson
+        fleet.answer("$BASE/stash", "12", json.parseToJsonElement("[$one]"))
+        val model = model()
+        model.start()
+        runCurrent()
+        assertEquals("Later", model.chat.stash!!.single().text)
+        fun update(revision: String, delta: String) {
+            fleet.streams.getValue(UPDATES).trySend(ServerSentEvent("update", """{"stash":[$delta]}""", revision))
+            runCurrent()
+        }
+        update("11", two)
+        assertEquals(listOf("1"), model.chat.stash!!.map { it.id })
+        update("13", two)
+        assertEquals(listOf("2", "1"), model.chat.stash!!.map { it.id })
+        update("14", """{"status":"deleted","id":"1"}""")
+        model.stop()
+        model.start()
+        runCurrent()
+        update("13", one)
+        assertEquals(listOf("2"), model.chat.stash!!.map { it.id })
+        assertTrue(model.chat.queued.isEmpty())
+        assertEquals(listOf("event:1"), model.keys)
+        assertTrue(UPDATES to "14" in fleet.subscriptions)
+    }
+
+    @Test
+    fun `rate limiting discovery is temporary and does not restart chat`() = runTest {
+        fleet.agent(emptyList())
+        fleet.fail("$BASE/stash", 429)
+        val model = model()
+        model.start()
+        runCurrent()
+        assertNull(model.chat.stash)
+        assertEquals(LoadState.Ready, model.chat.load)
+        fleet.answer("$BASE/stash", "12", JsonArray(emptyList()))
+        advanceTimeBy(1_001)
+        assertTrue(model.chat.stash!!.isEmpty())
+        assertEquals(1, fleet.reads.count { it == BASE })
+    }
+
+    @Test
+    fun `405 leaves stash unavailable and chat ready`() = runTest {
+        fleet.agent(emptyList())
+        fleet.fail("$BASE/stash", 405)
+        val model = model()
+        model.start()
+        runCurrent()
+        assertNull(model.chat.stash)
+        assertEquals(LoadState.Ready, model.chat.load)
     }
 
     @Test
@@ -241,7 +299,7 @@ class ConversationModelTest {
         model.start()
         runCurrent()
 
-        assertEquals(5, fleet.reads.size)
+        assertEquals(6, fleet.reads.size)
         assertEquals(listOf(UPDATES to "10", PREVIEWS to null, UPDATES to "14", PREVIEWS to null), fleet.subscriptions)
     }
 
@@ -278,7 +336,7 @@ class ConversationModelTest {
 
         assertEquals(LoadState.Deleted, model.chat.load)
         assertTrue(agents.isDeleted("7"))
-        assertEquals(5, fleet.reads.size)
+        assertEquals(6, fleet.reads.size)
         assertEquals(null, statuses.last())
     }
 
@@ -293,7 +351,7 @@ class ConversationModelTest {
         fleet.streams.getValue(UPDATES).trySend(SubscriptionUpdate.Reset(410))
         runCurrent()
 
-        assertEquals(10, fleet.reads.size)
+        assertEquals(12, fleet.reads.size)
         assertEquals(UPDATES to "20", fleet.subscriptions[2])
         assertEquals(listOf("event:1", "event:2"), model.keys)
         assertEquals(LoadState.Ready, model.chat.load)
@@ -370,7 +428,7 @@ class ConversationModelTest {
         // Once loaded, the streams reconnect by themselves.
         retries.tryEmit(Unit)
         runCurrent()
-        assertEquals(10, fleet.reads.size)
+        assertEquals(11, fleet.reads.size)
     }
 
     @Test

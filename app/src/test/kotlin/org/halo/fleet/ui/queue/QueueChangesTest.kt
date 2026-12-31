@@ -3,12 +3,15 @@ package org.halo.fleet.ui.queue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -82,7 +85,8 @@ class QueueChangesTest {
         fleet::read,
         onRead = { read ->
             reads += read
-            if (read != null) log.readMessages(read.records, read.revision)
+            if (read?.stashed == true) log.readStash(read.records, read.revision)
+            else if (read != null) log.readMessages(read.records, read.revision)
         },
         decoding = StandardTestDispatcher(testScheduler),
     )
@@ -186,6 +190,116 @@ class QueueChangesTest {
         assertEquals("3", moveBefore(ids, "1", 1))
         assertNull(moveBefore(ids, "1", 2))
         assertEquals("3", moveBefore(ids, "2", 1))
+    }
+
+    @Test
+    fun `consumption wins a race to stash a queued message`() = runTest {
+        val fleet = Fleet(respond = { throw conflict("message_not_pending") })
+        val changes = changesFor(conversation(), fleet)
+        assertFalse(changes.stash("12").await())
+        runCurrent()
+        assertTrue(changes.changes.isEmpty())
+        assertEquals(listOf("/agents/7/messages"), fleet.reads)
+    }
+
+    @Test
+    fun `a draft stash joins the transfer sequence and refreshes the stash even without a delta`() = runTest {
+        val gate = CompletableDeferred<ApiResponse>()
+        val fleet = Fleet(respond = { gate.await() })
+        val changes = changesFor(conversation(), fleet)
+        changes.stash("12")
+        var created = false
+        launch { changes.createStash { created = true } }
+        runCurrent()
+        assertFalse(created)
+        gate.complete(ok)
+        runCurrent()
+        assertTrue(created)
+        assertTrue("/agents/7/stash" in fleet.reads)
+        fleet.reads.clear()
+        changes.createStash {}
+        runCurrent()
+        assertEquals(listOf("/agents/7/stash"), fleet.reads)
+    }
+
+    @Test
+    fun `failed confirmation read cannot resurrect a released message`() = runTest {
+        val fleet = Fleet()
+        var unsupported = false
+        var status = 503
+        val changes = QueueChanges(
+            "7", session(), fleet::write,
+            read = { path -> if (path.endsWith("/stash")) throw ApiError(status, null, "Unavailable") else fleet.read(path) },
+            onRead = {}, decoding = StandardTestDispatcher(testScheduler), onStashUnsupported = { unsupported = true },
+        )
+        val rows = listOf(queued("12", "One"))
+        assertTrue(changes.release("12", "steer").await())
+        testScheduler.advanceUntilIdle()
+        assertTrue(changes.apply(rows, stashed = true).isEmpty())
+        assertFalse(unsupported)
+        changes.reconcile(emptyList(), emptyList())
+        assertTrue(changes.changes.isEmpty())
+        status = 405
+        changes.createStash {}
+        testScheduler.advanceUntilIdle()
+        assertTrue(unsupported)
+    }
+
+    @Test
+    fun `a full stash read keeps newer stream changes and bars replay even of unknown IDs`() {
+        val log = Conversation()
+        val old = MessageRecord("stashed", "1", "1")
+        val newest = MessageRecord("stashed", "2", "2")
+        log.update(AgentUpdate(stash = listOf(newest, MessageRecord("deleted", "1"))), "15")
+        assertNull(log.stash.value)
+        log.readStash(listOf(old), "12")
+        log.update(AgentUpdate(stash = listOf(old.copy(id = "3"))), "11")
+        assertEquals(listOf(newest), log.stash.value?.records)
+        log.readStash(emptyList(), "19")
+        log.readStash(listOf(old, newest), "16")
+        assertEquals(emptyList<MessageRecord>(), log.stash.value?.records)
+    }
+
+    @Test
+    fun `transfers allocate destination IDs once and read both collections`() = runTest {
+        val fleet = Fleet(respond = { if (it == 2) throw IOException("Lost response") else ok })
+        val changes = changesFor(conversation(), fleet)
+        assertTrue(changes.stash("1").await())
+        runCurrent()
+        assertEquals(listOf("/agents/7/messages", "/agents/7/stash"), fleet.reads)
+        assertTrue(runCatching { changes.release("2", "queue").await() }.isFailure)
+        assertTrue(changes.release("2", "queue").await())
+        runCurrent()
+        val (stash, send, retry) = fleet.writes
+        assertEquals("/agents/7/messages/1/stash", stash.path)
+        assertEquals(setOf("id"), stash.body!!.jsonObject.keys)
+        assertEquals("/agents/7/stash/2/send", send.path)
+        assertEquals(setOf("mode", "id"), send.body!!.jsonObject.keys)
+        assertEquals(JsonPrimitive("queue"), send.body.jsonObject["mode"])
+        assertNotEquals(send.body.jsonObject["id"], stash.body.jsonObject["id"])
+        assertNotEquals(stash.key, send.key)
+        assertEquals(send, retry)
+    }
+
+    @Test
+    fun `stash edits do not overlay a queue item of the same ID and gone messages refresh`() = runTest {
+        val fleet = Fleet(respond = { if (it == 2) throw conflict("message_not_stashed") else ok })
+        val changes = changesFor(conversation(), fleet)
+        val rows = listOf(queued("12", "Old"))
+        val saved = changes.edit("12", listOf(text("New")), stashed = true)
+        assertEquals("New", changes.apply(rows, stashed = true).single().text)
+        assertEquals("Old", changes.apply(rows).single().text)
+        assertTrue(saved.await())
+        runCurrent()
+        assertFalse(changes.remove("12", stashed = true).await())
+        runCurrent()
+        val (edit, remove) = fleet.writes
+        assertEquals("/agents/7/stash/12/content", edit.path)
+        assertEquals("PUT", edit.method)
+        assertEquals("/agents/7/stash/12", remove.path)
+        assertEquals("DELETE", remove.method)
+        assertEquals(listOf("/agents/7/stash", "/agents/7/stash"), fleet.reads)
+        assertTrue(changes.changes.isEmpty())
     }
 
     @Test

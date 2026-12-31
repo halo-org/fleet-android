@@ -17,6 +17,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonObject
@@ -26,13 +27,19 @@ import org.halo.fleet.api.ApiError
 import org.halo.fleet.api.ApiResponse
 import org.halo.fleet.api.WriteOperation
 import org.halo.fleet.api.prepareWrite
+import org.halo.fleet.api.newId
 import org.halo.fleet.sync.ContentBlock
 import org.halo.fleet.sync.FleetJson
 import org.halo.fleet.sync.MessageRecord
 import org.halo.fleet.sync.contentJson
 import kotlin.time.Duration.Companion.milliseconds
 
-enum class QueueChangeKind { Edit, Remove, Move }
+enum class QueueChangeKind(val stashed: Boolean = false) {
+    Edit, Remove, Move, Stash, EditStash(true), RemoveStash(true), Release(true);
+
+    val transfer get() = this == Stash || this == Release
+    val removesSource get() = transfer || this == Remove || this == RemoveStash
+}
 
 /**
  * One change to a queued message, prepared once so that a retry repeats
@@ -64,16 +71,16 @@ class QueueChange internal constructor(
     }
 }
 
-/** A read of the pending messages, at its read revision. */
-class MessagesRead(val records: List<MessageRecord>, val revision: String)
+/** A complete read of the pending or stashed messages at its read revision. */
+class MessagesRead(val records: List<MessageRecord>, val revision: String, val stashed: Boolean = false)
 
 /**
- * The reader's changes to one agent's queued messages, as Fleet Web's
+ * The reader's changes to one agent's queue and stash, as Fleet Web's
  * `QueueChanges` keeps them: edits, removals and moves, in the order they
  * were made. A change shows from the moment it is made, through [apply].
  * Changes are sent one at a time, so they reach Fleet in that order, in
  * [scope], which outlives the screen. Once none is left to send, one read
- * of the pending messages shows what they did: [onRead] merges it with the
+ * of each affected list shows what they did: [onRead] merges it with the
  * conversation as the changes Fleet made stop showing, so a change never
  * shows after Fleet's own state has taken its place. [onRead] hears null
  * when Fleet made none of them or the read failed, and the subscription
@@ -89,6 +96,7 @@ class QueueChanges(
     private val read: suspend (path: String) -> ApiResponse,
     private val onRead: (MessagesRead?) -> Unit,
     private val decoding: CoroutineDispatcher,
+    private val onStashUnsupported: () -> Unit = {},
 ) {
     /** The changes not yet replaced by what Fleet reports, oldest first. */
     val changes: List<QueueChange> get() = held
@@ -96,18 +104,37 @@ class QueueChanges(
     private val held = mutableStateListOf<QueueChange>()
     private val order = Mutex()
     private var unsent = 0
+    private val refresh = mutableSetOf<Boolean>()
 
     /** Whether a change is on its way to Fleet, or the read after them. */
     var sending: Boolean = false
         private set
 
-    fun edit(id: String, content: List<ContentBlock>): Deferred<Boolean> = send(
-        change(QueueChangeKind.Edit, id, "/content", "PUT", content = content) {
+    fun edit(id: String, content: List<ContentBlock>, stashed: Boolean = false): Deferred<Boolean> = send(
+        change(if (stashed) QueueChangeKind.EditStash else QueueChangeKind.Edit, id, "/content", "PUT", content = content) {
             putJsonArray("content") { for (block in content) add(contentJson(block)) }
         },
     )
 
-    fun remove(id: String): Deferred<Boolean> = send(change(QueueChangeKind.Remove, id, "", "DELETE", body = false))
+    fun remove(id: String, stashed: Boolean = false): Deferred<Boolean> =
+        send(change(if (stashed) QueueChangeKind.RemoveStash else QueueChangeKind.Remove, id, "", "DELETE", body = false))
+
+    /** The server transfers the source atomically. Never recreate it from a local copy. */
+    fun stash(id: String): Deferred<Boolean> {
+        val request = failed(QueueChangeKind.Stash, id)
+            ?: change(QueueChangeKind.Stash, id, "/stash", "POST") { put("id", newId()) }
+        return send(request)
+    }
+
+    fun release(id: String, mode: String): Deferred<Boolean> {
+        require(mode == "queue" || mode == "steer")
+        val retry = failed(QueueChangeKind.Release, id)
+        if (retry != null && (retry.operation.body as? JsonObject)?.get("mode") == JsonPrimitive(mode)) return send(retry)
+        return send(change(QueueChangeKind.Release, id, "/send", "POST") {
+            put("id", newId())
+            put("mode", mode)
+        })
+    }
 
     /** Moves message [id] before message [before], or to the end with null. */
     fun move(id: String, before: String?): Deferred<Boolean> =
@@ -124,22 +151,49 @@ class QueueChanges(
         forget(change)
         held += change
         change.state = QueueChange.State.Sending
+        return scope.async(start = CoroutineStart.UNDISPATCHED) {
+            ordered { submit(change) }
+        }
+    }
+
+    /** The composer owns this write's saved request and its retry, not a row. */
+    suspend fun createStash(submit: suspend () -> Unit) = ordered {
+        submit()
+        refresh += true
+    }
+
+    private suspend fun <T> ordered(submit: suspend () -> T): T {
         unsent++
         sending = true
-        // Started at once, so that changes take their turn in the order they were made.
-        return scope.async(start = CoroutineStart.UNDISPATCHED) {
-            try {
-                order.withLock { write(change.operation) }
-                change.state = QueueChange.State.Sent
-                true
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (isUncertain(e)) change.state = QueueChange.State.Failed else forget(change)
-                if (e is ApiError && e.status == 409 && e.code in SETTLED_CODES) false else throw e
-            } finally {
-                if (--unsent == 0) scope.launch { readPending() }
-            }
+        try {
+            return order.withLock { submit() }
+        } finally {
+            if (--unsent == 0) scope.launch { readPending() }
+        }
+    }
+
+    private suspend fun submit(change: QueueChange): Boolean = try {
+        write(change.operation)
+        refresh += change.kind.stashed
+        if (change.kind.transfer) refresh += !change.kind.stashed
+        change.state = QueueChange.State.Sent
+        true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        if (isUncertain(e)) change.state = QueueChange.State.Failed else forget(change)
+        if (e !is ApiError || e.status != 409 || e.code !in SETTLED_CODES) throw e
+        refresh += change.kind.stashed
+        false
+    }
+
+    /** A confirmed removal cannot become pending again, even when the
+     * confirming read failed. Retire it once the stream has caught up. */
+    internal fun reconcile(queued: List<QueuedMessage>, stash: List<QueuedMessage>?) {
+        held.removeAll { change ->
+            if (change.state != QueueChange.State.Sent || !change.kind.removesSource) return@removeAll false
+            val source = if (change.kind.stashed) stash else queued
+            source != null && source.none { it.id == change.id }
         }
     }
 
@@ -156,16 +210,17 @@ class QueueChanges(
      * The queued [messages] in Fleet's order, as the changes make them. A
      * message being removed is marked [QueuedMessage.removing].
      */
-    fun apply(messages: List<QueuedMessage>): List<QueuedMessage> {
+    fun apply(messages: List<QueuedMessage>, stashed: Boolean = false): List<QueuedMessage> {
         if (held.isEmpty()) return messages
         val shown = messages.toMutableList()
         for (change in held) {
+            if (change.kind.stashed != stashed) continue
             val index = shown.indexOfFirst { it.id == change.id }
             if (change.state == QueueChange.State.Failed || index < 0) continue
             val message = shown[index]
             when (change.kind) {
-                QueueChangeKind.Edit -> shown[index] = change.edit(message)
-                QueueChangeKind.Remove ->
+                QueueChangeKind.Edit, QueueChangeKind.EditStash -> shown[index] = change.edit(message)
+                QueueChangeKind.Remove, QueueChangeKind.RemoveStash, QueueChangeKind.Stash, QueueChangeKind.Release ->
                     if (change.state == QueueChange.State.Sent) shown.removeAt(index) else shown[index] = message.copy(removing = true)
                 QueueChangeKind.Move -> {
                     val before = change.before
@@ -191,7 +246,8 @@ class QueueChanges(
         fields: JsonObjectBuilder.() -> Unit = {},
     ): QueueChange {
         forget(failed(kind, id))
-        val path = "/agents/$agent/messages/$id$suffix"
+        val collection = if (kind.stashed) "stash" else "messages"
+        val path = "/agents/$agent/$collection/$id$suffix"
         return QueueChange(kind, id, content, before, prepareWrite(path, if (body) buildJsonObject(fields) else null, method))
     }
 
@@ -202,33 +258,40 @@ class QueueChanges(
      */
     private suspend fun readPending() {
         val sent = held.filter { it.state == QueueChange.State.Sent }
-        if (sent.isEmpty()) {
+        val lists = refresh.toList()
+        refresh.clear()
+        for (stashed in lists) {
+            val snapshot = try {
+                readWithRetries(stashed)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (stashed && e is ApiError && (e.status == 404 || e.status == 405)) onStashUnsupported()
+                null
+            }
+            for (change in sent) {
+                if (change.kind.stashed == stashed && (snapshot != null || !change.kind.removesSource)) forget(change)
+            }
+            sending = unsent > 0 || lists.last() != stashed
+            onRead(snapshot)
+        }
+        if (lists.isEmpty()) {
             sending = unsent > 0
             if (!sending) onRead(null)
-            return
         }
-        val read = try {
-            readWithRetries()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            null
-        }
-        for (change in sent) forget(change)
-        sending = unsent > 0
-        onRead(read)
     }
 
     /** A read with the retries of a write. */
-    private suspend fun readWithRetries(): MessagesRead {
+    private suspend fun readWithRetries(stashed: Boolean): MessagesRead {
         var attempt = 0
         while (true) {
             try {
-                val response = read("/agents/$agent/messages")
+                val collection = if (stashed) "stash" else "messages"
+                val response = read("/agents/$agent/$collection")
                 val records = withContext(decoding) {
                     FleetJson.decodeFromJsonElement(ListSerializer(MessageRecord.serializer()), response.data ?: JsonNull)
                 }
-                return MessagesRead(records, response.revision ?: "0")
+                return MessagesRead(records, response.revision ?: "0", stashed)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -241,7 +304,7 @@ class QueueChanges(
 
     private companion object {
         /** A message that started its turn or was withdrawn, or a move's place that is gone. */
-        val SETTLED_CODES = setOf("message_not_pending", "conflict")
+        val SETTLED_CODES = setOf("message_not_pending", "message_not_stashed", "conflict")
         const val LAST_READ_ATTEMPT = 2
         val READ_RETRY_DELAY = 400.milliseconds
     }

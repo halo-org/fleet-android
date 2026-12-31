@@ -126,6 +126,19 @@ These need a Fleet with halo-org/fleet#84, which counts the agents each call cre
 - [ ] On a phone, open the role chooser. → The keyboard stays down until the search field is tapped.
 - [ ] In a role with `date` and `time` parameters, open each option and tap its calendar or clock button. → The Material date and time pickers open over the dialog and fill the field.
 
+## Stashed messages
+
+Use a server with the stash API except for the last check. Try chat and Trace.
+
+- [ ] Start with an empty stash and a long role name. → No bookmark or separate queue button. Tap **Send** as usual. Hold it with another draft, slide onto **Stash**, release. → No turn starts. Only the bookmark and count appear beside the role. Tap it. → Only saved messages, newest first, no draft, add or reorder actions.
+- [ ] Hold while idle, then while working. Try Shift+F10, the menu key, right-click and TalkBack actions. → **Send / Stash** or **Steer / Queue / Stash**. Alt+Enter queues only while working. Failed and unfinished uploads block submission until retried or removed.
+- [ ] Stash a queued client message. → Its preview goes away and the count rises. Steering, tool messages in Trace, new agents and read-only subagents never offer that action.
+- [ ] Expand rows with images, voice clips and videos in both lists. → Thumbnails open the gallery or audio player. Try **Edit**, change attachments, rotate, retry a failed upload, save, then edit and cancel. → Both return to the expanded row; closing the sheet reveals the previous draft with its files. **Remove** asks first.
+- [ ] With a separate draft and files, release one with **Send now** while idle, then **Queue** and **Steer** while working. → Each appears once in its destination, the draft stays intact and the last release hides the bookmark.
+- [ ] Lose connectivity during a stash, edit or transfer; reconnect and retry. Delete or release on another client while offline. → No duplicate, stale resurrection or lost draft. Race a queued transfer against consumption. → Only one destination wins.
+- [ ] Use a server returning 404 or 405 for the stash read. → No bookmark or Stash actions. Sending, steering, queue previews, Alt+Enter and holding Send to queue still work.
+- [ ] After an unconfirmed stash, reconnect to a server without stash support. Try a normal send and choose **Forget request**, then send. → The earlier draft is kept; the new send works. Check the stash for a possible prior success before retrying it on a supported server.
+
 ## Queued messages
 
 These need a Fleet with halo-org/fleet#95.
@@ -136,7 +149,7 @@ These need a Fleet with halo-org/fleet#95.
 - [ ] Leave unsent text and an image in the draft. Open a queued message with images and tap **Edit**. → The sheet closes, the composer reads “Edit queued message” and focuses its text above the keyboard. Change the text and save. → The line shows the new text with the same images; the draft returns untouched.
 - [ ] Edit again. Remove an image, add one from Photos and take one with Camera. → Save waits for uploads. Rotate the phone. → The edit stays. Cancel or go back. → The queued message and draft are unchanged. Repeat and save. → Only the queued message changes, including its images.
 - [ ] While editing, attach an image in airplane mode. → Its tile offers Retry and Save stays disabled. Reconnect, retry and save. → The queued message has the new image once.
-- [ ] Remove a message. → It dims and then leaves.
+- [ ] Remove a message and confirm. → It dims and then leaves.
 - [ ] Turn on airplane mode and move a message. → It moves at once; after a while it goes back with “Could not confirm the move.” and **Retry**. Turn airplane mode off and tap **Retry**. → It moves once.
 - [ ] Open a queued message's edit and let the agent's turn end, so the message is sent. → The edit closes and the message shows in the conversation.
 - [ ] With TalkBack, explore the lines above the composer and the queue. → Lines read “Queued: …”; in the queue, the actions **Move up** and **Move down** move a message, and the handle is skipped.

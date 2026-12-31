@@ -20,6 +20,7 @@ val FleetJson: Json = Json {
 /** Inbox states. Kept as strings so a new state does not break decoding. */
 object Inbox {
     const val PENDING = "pending"
+    const val STASHED = "stashed"
     const val BUSY = "busy"
     const val SNOOZED = "snoozed"
     const val SETTLED = "settled"
@@ -206,11 +207,12 @@ data class StallReason(
 /** Record states for messages and tool calls. */
 object RecordStatus {
     const val PENDING = "pending"
+    const val STASHED = "stashed"
 }
 
 /**
- * A message's state (`GET /agents/{id}/messages`). Only `pending` records
- * carry a position, mode and content. Others are `consumed` or `deleted`.
+ * Pending and stashed messages share IDs, positions and content fields.
+ * Only pending messages have a delivery mode. Tombstones carry just status and ID.
  */
 @Serializable
 data class MessageRecord(
@@ -251,4 +253,5 @@ data class AgentUpdate(
     val activity: Activity? = null,
     @SerialName("tool_calls") val toolCalls: List<ToolCallRecord> = emptyList(),
     val events: List<Event> = emptyList(),
+    val stash: List<MessageRecord> = emptyList(),
 )

@@ -2,7 +2,20 @@ package org.halo.fleet.ui.composer
 
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.hasSetTextAction
@@ -26,6 +39,7 @@ import org.halo.fleet.api.WriteOperation
 import org.halo.fleet.ui.SampleConversation
 import org.halo.fleet.ui.conversation.ChatState
 import org.halo.fleet.ui.conversation.LoadState
+import org.halo.fleet.ui.conversation.TurnState
 import org.halo.fleet.ui.queue.MessageQueues
 import org.halo.fleet.ui.theme.FleetTheme
 import org.junit.After
@@ -53,7 +67,7 @@ class ComposerKeyboardTest {
     @After
     fun stop() = scope.cancel()
 
-    private fun show() {
+    private fun show(reading: Boolean = false) {
         val composer = Composer(
             scope,
             DraftStore(File(folder.root, "drafts.json"), scope, dispatcher),
@@ -74,14 +88,62 @@ class ComposerKeyboardTest {
             onRead = { _, _ -> },
             removals = emptyFlow(),
         )
+        if (reading) scope.launch { composer.attach("7") { awaitCancellation() } }
         dispatcher.scheduler.runCurrent()
         compose.setContent {
             view = LocalView.current
             FleetTheme(lightColorScheme()) {
-                AgentComposer(composer, "7", chat, known = true, role = null, SampleConversation.images, queues)
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                    AgentComposer(composer, "7", chat, known = true, role = null, SampleConversation.images, queues)
+                }
             }
         }
         field.performClick()
+    }
+
+    @Test
+    fun `hold and slide to Stash submits once without sending`() {
+        chat.load = LoadState.Ready
+        chat.stash = emptyList()
+        chat.turn = TurnState(interruptible = true)
+        show()
+        field.performTextInput("Keep this")
+        val button = compose.onNodeWithContentDescription("Send message. Hold for delivery options.")
+        button.performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(1000)
+        compose.onNodeWithText("Stash").assertIsDisplayed()
+        button.performTouchInput {
+            moveBy(Offset(0f, -68.dp.toPx()))
+            up()
+        }
+        dispatcher.scheduler.runCurrent()
+        assertEquals("/agents/7/stash", writes.single().path)
+    }
+
+    @Test
+    fun `reading an incoming file blocks both delivery and interrupt`() {
+        chat.load = LoadState.Ready
+        chat.stash = emptyList()
+        chat.turn = TurnState(interruptible = true)
+        show(reading = true)
+        compose.onNodeWithContentDescription("Interrupt agent").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Send message").assertIsNotEnabled()
+        field.performTextInput("Shared text")
+        field.performImeAction()
+        dispatcher.scheduler.runCurrent()
+        assertTrue(writes.isEmpty())
+    }
+
+    @Test
+    fun `Alt Enter still queues when stash is available`() {
+        chat.load = LoadState.Ready
+        chat.stash = emptyList()
+        chat.turn = TurnState(interruptible = true)
+        show()
+        field.performTextInput("After this")
+        field.performKeyInput { withKeyDown(Key.AltLeft) { pressKey(Key.Enter) } }
+        dispatcher.scheduler.runCurrent()
+        assertEquals("queue", writes.single().body!!.jsonObject.getValue("mode").jsonPrimitive.content)
     }
 
     @Test

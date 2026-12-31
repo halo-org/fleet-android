@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -48,17 +49,23 @@ fun AgentComposer(
     val draft = remember(composer, agent) { composer.draft(agent) }
     val queued by remember(queues, agent, chat) { derivedStateOf { queues.shown(agent, chat.queued) } }
     val queue = remember(queued, trace) { QueueView(queued, trace) }
-    WithQueue(agent, queue, editable = known, queues, composer, images, modifier, onTop) { sheet ->
+    val stash by remember(queues, agent, chat, known) {
+        derivedStateOf {
+            if (known) chat.stash?.let { queues.shownStash(agent, it) } else null
+        }
+    }
+    SideEffect { queues.reconcile(agent, chat.queued, chat.stash) }
+    WithQueue(agent, queue, editable = known, queues, composer, images, modifier, onTop, stash, chat.turn.interruptible) { sheet ->
         val focus = remember { FocusRequester() }
         val action by remember(draft, chat) {
             derivedStateOf {
                 composerAction(
                     text = draft.text.text,
-                    hasAttachments = draft.images.isNotEmpty(),
-                    canSend = chat.load == LoadState.Ready && !composer.attachments.pending(agent),
+                    hasAttachments = draft.images.isNotEmpty() || draft.reading != 0,
+                    canSend = composer.ready && chat.load == LoadState.Ready && draft.reading == 0 && !composer.attachments.pending(agent),
                     canInterrupt = chat.turn.interruptible,
                     interruptPending = chat.turn.interruptPending || agent in composer.interrupting,
-                    sending = composer.sending,
+                    sending = composer.sending || !composer.ready,
                 )
             }
         }
@@ -82,7 +89,10 @@ fun AgentComposer(
             messages = composer.messages,
             images = images,
             onSend = { delivery, _ ->
-                if (chat.load == LoadState.Ready && composer.send(agent, delivery) == SendStart.Started) chat.showLatest()
+                if (known && chat.load == LoadState.Ready && (delivery != Delivery.Stash || stash != null)) {
+                    val started = composer.send(agent, delivery) == SendStart.Started
+                    if (started && delivery != Delivery.Stash) chat.showLatest()
+                }
             },
             onInterrupt = { composer.interrupt(agent) },
             onAttach = attach,
@@ -94,6 +104,8 @@ fun AgentComposer(
             // Until Fleet says the agent is a root, its queue may be a subagent's, which can't be changed.
             onStepQueued = if (known) ({ id, by -> queues.step(agent, queue, id, by) }) else null,
             showMessages = !sheet.open,
+            stashCount = stash?.size?.takeIf { chat.load == LoadState.Ready },
+            onOpenStash = sheet::showStash,
         )
     }
 }
@@ -121,8 +133,8 @@ fun NewAgentComposer(
         derivedStateOf {
             composerAction(
                 text = draft.text.text,
-                hasAttachments = draft.images.isNotEmpty(),
-                canSend = hasRole && !composer.attachments.pending(NEW_AGENT),
+                hasAttachments = draft.images.isNotEmpty() || draft.reading != 0,
+                canSend = composer.ready && hasRole && draft.reading == 0 && !composer.attachments.pending(NEW_AGENT),
                 canInterrupt = false,
                 interruptPending = false,
                 sending = composer.sending,
@@ -160,6 +172,6 @@ private fun rememberAttach(composer: Composer, key: String): (List<Uri>) -> Unit
     val resolver = LocalContext.current.contentResolver
     val scope = rememberCoroutineScope()
     return remember(composer, key, resolver) {
-        { uris -> scope.launch { composer.attach(key, attachmentFiles(resolver, uris)) } }
+        { uris -> scope.launch { composer.attach(key) { attachmentFiles(resolver, uris) } } }
     }
 }

@@ -32,6 +32,7 @@ import org.halo.fleet.api.SubscriptionUpdate
 import org.halo.fleet.api.WriteOperation
 import org.halo.fleet.api.failureMessage
 import org.halo.fleet.ui.queue.queuedMessages
+import org.halo.fleet.ui.queue.QueuedMessage
 import org.halo.fleet.sync.Activity
 import org.halo.fleet.sync.AgentCollection
 import org.halo.fleet.sync.AgentDetails
@@ -532,10 +533,45 @@ class ConversationModel(
     }
 
     private suspend fun followAgent(): Unit = coroutineScope {
-        val preview = launch { followPreview(conversation) }
+        // Start after the initial reads: the stream resumes at or before this
+        // snapshot. A missing or slow optional endpoint never delays chat.
+        val log = conversation
+        val stash = launch {
+            if (log.metadata?.parent == null && log.stash.value == null) discoverStash(log)
+        }
+        val preview = launch { followPreview(log) }
         cached.followUpdates(follow, decoding, ::invalidateHistory, onStreamStatus)
         // The stream ends without a reset only when Fleet refused the token, which ends the session.
         preview.cancel()
+        stash.cancel()
+    }
+
+    private suspend fun discoverStash(log: Conversation) {
+        var backoff = 1_000L
+        while (true) {
+            try {
+                val response = read("/agents/$agent/stash")
+                val records = withContext(decoding) {
+                    FleetJson.decodeFromJsonElement(ListSerializer(MessageRecord.serializer()), response.data ?: JsonNull)
+                }
+                log.readStash(records, response.revisionOrZero)
+                return
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ApiError) {
+                if (e.status == 403 || e.status == 404 || e.status == 405) {
+                    log.stashUnsupported()
+                    return
+                }
+            } catch (_: java.io.IOException) {
+                // Try again even if the subscription itself has stayed connected.
+            } catch (_: Exception) {
+                log.stashUnsupported()
+                return
+            }
+            delay(backoff)
+            backoff = (backoff * 2).coerceAtMost(60_000L)
+        }
     }
 
     private suspend fun followPreview(log: Conversation) {
@@ -605,6 +641,13 @@ class ConversationModel(
         // shows lands together with the changes to them that it ends.
         queuing?.cancel()
         queuing = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            launch(start = CoroutineStart.UNDISPATCHED) {
+                // During a stream reset keep the prior list (and any edit) until
+                // the replacement read completes, just as we keep the chat.
+                log.stash.collect { snapshot ->
+                    if (snapshot != null) chat.stash = snapshot.records?.map { QueuedMessage(it.id, it.content) }
+                }
+            }
             log.state.map { it.pendingMessages }.distinctUntilChanged { a, b -> a === b }.collect { chat.queued = queuedMessages(it, chat.queued) }
         }
         stalling?.cancel()

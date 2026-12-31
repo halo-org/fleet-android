@@ -5,10 +5,22 @@ harness. It signs in to a Fleet server with its admin token and does what
 [Fleet Web](https://github.com/halo-org/fleet-web) does: it lists agents by
 inbox, starts agents from the server's roles and their parameters, shows each
 conversation as chat with Markdown and media and the tool calls, models and
-subagents in Trace, and sends, steers, queues and interrupts. Queued messages
-can be reordered, removed or edited until their turn. **Edit** opens the
-message in the composer, where you can change its text and attachments. Saving or
-cancelling brings your unsent draft back. Messages from the agent's own tool
+subagents in Trace, and sends, steers, queues and interrupts.
+
+Tap **Send** to send now, steering if the agent is working. Hold **Send**
+to choose delivery. **Queue** waits for the next turn (also Alt+Enter while
+working). Tap a queued preview to reorder, edit or remove it before then.
+
+On servers with `GET /agents/{id}/stash`, hold **Send** and choose **Stash**
+to keep a message on that agent without sending it. You can also move a
+queued client message to the stash. Tap the bookmark and count beside the
+role to browse, newest first. Choose **Send now** when idle or **Queue** or
+**Steer** while working. Neither list changes the draft when you release a
+message. In either list, expand a row to preview images, audio or video.
+**Edit** opens its text and attachments in the composer; saving or cancelling
+returns to the row and restores your separate draft.
+
+Messages from the agent's own tool
 calls appear only in Trace. Its queue includes them while pending, and once
 the agent receives them their details lead to the sending call. The agent's
 replies appear in chat. When a tool ends a turn, chat leaves the agent's

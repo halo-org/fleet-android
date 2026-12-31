@@ -8,13 +8,15 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandHorizontally
+import androidx.compose.foundation.clickable
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -43,7 +45,11 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenuPopup
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -84,6 +90,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.PlatformTextInputInterceptor
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -141,17 +148,16 @@ fun ComposerBar(
     onOpenQueued: ((id: String) -> Unit)? = null,
     onStepQueued: ((id: String, by: Int) -> Unit)? = null,
     showMessages: Boolean = true,
+    stashCount: Int? = null,
+    onOpenStash: () -> Unit = {},
 ) {
     var focused by remember { mutableStateOf(false) }
     val choose = action is ComposerAction.Send && action.chooseDelivery
+    val canStash = enabled && stashCount != null
     val send: (Delivery?) -> Unit = { onSend(it, focused) }
 
-    // Queueing from the keyboard hides the queue button, so the field takes focus back.
-    var queueFocused by remember { mutableStateOf(false) }
-    LaunchedEffect(choose) {
-        if (choose) return@LaunchedEffect
-        menu.close()
-        if (queueFocused) focusRequester.requestFocus()
+    DisposableEffect(menu, choose, canStash, action.enabled) {
+        onDispose { menu.close() }
     }
 
     ComposerInput(
@@ -182,28 +188,32 @@ fun ComposerBar(
         },
     ) {
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (role != null) RoleChip(role, onOpenRole)
+            if (role != null) RoleChip(role, onOpenRole, Modifier.weight(1f, fill = false))
+            if (canStash && stashCount > 0) StashButton(stashCount, onOpenStash)
             chips()
         }
-        AnimatedVisibility(
-            visible = choose,
-            // It makes its own room beside send, rather than pushing in.
-            enter = expandHorizontally(MaterialTheme.motionScheme.defaultSpatialSpec(), expandFrom = Alignment.End) +
-                fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) +
-                scaleIn(MaterialTheme.motionScheme.fastSpatialSpec()),
-            exit = shrinkHorizontally(MaterialTheme.motionScheme.fastSpatialSpec(), shrinkTowards = Alignment.End) +
-                fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) +
-                scaleOut(MaterialTheme.motionScheme.fastSpatialSpec()),
-        ) {
-            FilledTonalIconButton(
-                onClick = { send(Delivery.Queue) },
-                shapes = IconButtonDefaults.shapes(),
-                modifier = Modifier.onFocusChanged { queueFocused = it.isFocused },
+        SendButton(action, menu, onSend = send, onInterrupt = onInterrupt, canStash = canStash)
+    }
+}
+
+@Composable
+private fun StashButton(count: Int, browse: () -> Unit) {
+    val description = pluralStringResource(R.plurals.browse_stash, count, count)
+    Box(
+        Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).clip(CircleShape)
+            .clickable(role = Role.Button, onClick = browse).semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerLow, contentColor = MaterialTheme.colorScheme.onSurfaceVariant) {
+            Row(
+                Modifier.widthIn(min = 48.dp).heightIn(min = 32.dp).padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
             ) {
-                Icon(painterResource(R.drawable.ic_schedule), contentDescription = stringResource(R.string.queue_next_turn))
+                Icon(painterResource(R.drawable.ic_bookmark), null, Modifier.size(18.dp))
+                Text(count.toString(), Modifier.padding(start = 4.dp).clearAndSetSemantics {}, style = MaterialTheme.typography.labelLarge, maxLines = 1)
             }
         }
-        SendButton(action, menu, onSend = send, onInterrupt = onInterrupt)
     }
 }
 
