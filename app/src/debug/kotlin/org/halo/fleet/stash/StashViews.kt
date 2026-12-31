@@ -101,47 +101,56 @@ internal fun StashRow(
     }
 }
 
+@Composable
+internal fun StashHeading() {
+    Text("Stashed messages", style = MaterialTheme.typography.titleLarge,
+        modifier = Modifier.padding(horizontal = 24.dp).semantics { heading() })
+    Text("Only sent when you choose.", style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 12.dp))
+}
+
+@Composable
+internal fun SaveDraftButton(stashDraft: () -> Unit, modifier: Modifier) {
+    FilledTonalButton(stashDraft, modifier) {
+        Icon(painterResource(R.drawable.ic_stash), null, Modifier.size(18.dp))
+        Text("Stash current draft", Modifier.padding(start = 8.dp))
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun StashSheet(wide: Boolean, dismiss: () -> Unit, stashDraft: (() -> Unit)?, panel: @Composable () -> Unit) {
-    val content = @Composable {
-        Column {
-            Text("Stashed messages", style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(horizontal = 24.dp).semantics { heading() })
-            Text("Only sent when you choose.", style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 12.dp))
-            if (stashDraft != null) {
-                FilledTonalButton(stashDraft, Modifier.padding(start = 20.dp, bottom = 12.dp)) {
-                    Icon(painterResource(R.drawable.ic_stash), null, Modifier.size(18.dp))
-                    Text("Stash current draft", Modifier.padding(start = 8.dp))
-                }
-            }
-            panel()
-        }
-    }
+internal fun StashSheet(wide: Boolean, dismiss: () -> Unit, content: @Composable () -> Unit) {
     if (wide) {
         BasicAlertDialog(onDismissRequest = dismiss) {
             Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                Box(Modifier.padding(top = 24.dp)) { content() }
+                Column(Modifier.padding(top = 24.dp)) { content() }
             }
         }
     } else {
         ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-            content()
+            Column { content() }
         }
     }
 }
 
 @Composable
-internal fun StashList(sample: SampleChat, inline: Boolean, onEdit: (QueuedMessage) -> Unit, onClose: () -> Unit) {
+internal fun StashList(
+    sample: SampleChat, inline: Boolean, onEdit: (QueuedMessage) -> Unit, onClose: () -> Unit,
+    header: (@Composable () -> Unit)? = null,
+) {
     var deleting by remember { mutableStateOf<QueuedMessage?>(null) }
     val colors = MaterialTheme.colorScheme
     LazyColumn(
-        Modifier.heightIn(max = if (inline) 248.dp else 480.dp),
+        Modifier.heightIn(max = when {
+            inline -> 248.dp
+            header != null -> 680.dp
+            else -> 480.dp
+        }),
         contentPadding = PaddingValues(horizontal = if (inline) 8.dp else 16.dp, vertical = if (inline) 6.dp else 12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
+        if (header != null) item(key = "library", contentType = "library") { Column { header() } }
         items(sample.stash, key = { it.id }, contentType = { "stashed" }) { item ->
             Surface(shape = MaterialTheme.shapes.medium, color = colors.surface) {
                 Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, top = 12.dp, bottom = 4.dp)) {

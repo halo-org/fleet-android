@@ -52,6 +52,7 @@ class StashActivity : ComponentActivity() {
                 Surface(Modifier.fillMaxSize()) {
                     var selected by remember { mutableStateOf<Layout?>(null) }
                     var idle by remember { mutableStateOf(false) }
+                    var emptyQueue by remember { mutableStateOf(false) }
                     val layout = selected
                     if (layout == null) {
                         Column(
@@ -64,13 +65,19 @@ class StashActivity : ComponentActivity() {
                                 Text("Start idle", Modifier.weight(1f))
                                 Switch(idle, { idle = it })
                             }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Start without a queue", Modifier.weight(1f))
+                                Switch(idle || emptyQueue, { emptyQueue = it }, enabled = !idle)
+                            }
                             Layout.entries.forEach {
                                 FilledTonalButton({ selected = it }, Modifier.fillMaxWidth()) { Text(it.label) }
                             }
                         }
                     } else {
                         BackHandler { selected = null }
-                        StashDemo(layout, remember { examples(idle, typing = true) })
+                        StashDemo(layout, remember {
+                            examples(idle, typing = true).also { if (emptyQueue) it.getValue("1").queue = emptyList() }
+                        })
                     }
                 }
             }
@@ -139,28 +146,56 @@ private fun DemoComposer(sample: SampleChat, layout: Layout, images: BlobImages)
     val panel = @Composable {
         StashList(sample, inline, onEdit = { editing = it }, onClose = dismiss)
     }
+    val openQueue = { id: String -> expanded = id; queueOpen = true }
+    val library = layout == Layout.Library
+    val hasStash = sample.stash.isNotEmpty()
+    val hasQueue = sample.queue.isNotEmpty()
+    val sharedQueue = layout == Layout.Tray || layout == Layout.Tail
+    val integrated = when (layout) {
+        Layout.Chip, Layout.Shelf -> hasStash
+        Layout.Library -> hasStash || hasQueue
+        Layout.Tray, Layout.Tail -> hasStash && !hasQueue
+        else -> false
+    }
     BackHandler(inline && showing, dismiss)
     ComposerBar(
         draft = sample.draft, placeholder = "Send a message…",
         action = composerAction(sample.draft.text.text, false, true, sample.busy, false, false),
-        enabled = true, sending = false, role = "Assistant", queued = sample.queue,
+        enabled = true, sending = false, role = if (integrated) null else "Assistant",
+        queued = if (library || (sharedQueue && hasStash)) emptyList() else sample.queue,
         messages = sample.messages, images = images,
         onSend = { mode, _ -> sample.send(mode) },
         onInterrupt = { sample.messages.show("Interrupt isn’t part of this demo.") },
         onAttach = { sample.messages.show("Text only in this demo.") }, onRemove = {}, onRetry = {},
-        onOpenQueued = { expanded = it; queueOpen = true },
+        onOpenQueued = openQueue,
+        chips = {
+            if (integrated) MessageControls(sample, layout, hasDraft, open, stashDraft)
+        },
         belowQueue = {
-            if (sample.stash.isNotEmpty() && layout != Layout.Badge) {
+            if (sharedQueue && hasStash && hasQueue) {
+                SharedQueue(sample, layout, openQueue, open)
+            } else if (hasStash && (layout == Layout.Row || layout == Layout.Peek)) {
                 StashRow(sample.stash, inline, showing, sample.queue.isNotEmpty(), onToggle = { showing = !showing }, panel)
             }
         },
         beforeDelivery = {
-            if (layout == Layout.Badge && sample.stash.isNotEmpty()) StashBadge(sample.stash.size, open)
-            else if (hasDraft) StashButton(stashDraft)
+            if (layout == Layout.Badge && hasStash) StashBadge(sample.stash.size, open)
+            else if (hasDraft && !integrated) StashButton(stashDraft)
         },
     )
     if (showing && !inline) {
-        StashSheet(wide, dismiss, if (hasDraft) stashDraft else null, panel)
+        StashSheet(wide, dismiss) {
+            if (library) {
+                StashList(sample, inline = false, onEdit = { editing = it }, onClose = dismiss) {
+                    LibraryHeading(sample) { dismiss(); openQueue(it) }
+                    if (hasDraft) SaveDraftButton(stashDraft, Modifier.padding(start = 4.dp, bottom = 8.dp))
+                }
+            } else {
+                StashHeading()
+                if (hasDraft) SaveDraftButton(stashDraft, Modifier.padding(start = 20.dp, bottom = 12.dp))
+                panel()
+            }
+        }
     }
     if (queueOpen && sample.queue.isNotEmpty()) {
         QueueSheet(

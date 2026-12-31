@@ -20,6 +20,8 @@ import org.halo.fleet.ui.queue.messageText
 
 internal enum class Layout(val label: String) {
     Row("A · Counted row"), Badge("B · Composer badge"), Peek("C · Inline preview"),
+    Chip("I · Stash chip"), Tray("J · Pending tray"), Tail("K · Queue end cap"),
+    Library("L · Message library"), Shelf("M · Draft shelf"),
 }
 
 internal const val FIRST_QUEUE = "Check downloads on mobile data."

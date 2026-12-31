@@ -25,6 +25,39 @@ reset and try another option. The normal app does not enable the demo.
   sample messages, no uploads, real turns, interrupts or queue races.
   Unrelated controls are not wired up. Recreating the activity resets it.
 
+## Integrated controls · I–M
+
+These options keep stash in the existing composer or replace the queue
+itself. No extra row. Turn on **Start without a queue** to keep the agent
+working but remove the queued message. Clear the prefilled draft to see the
+controls at rest.
+
+| Option | With a queue | Without a queue | Saving a draft |
+| --- | --- | --- | --- |
+| I · Stash chip | Labeled count beside Assistant | Same chip | Open the chip, then **Stash current draft** |
+| J · Pending tray | Two separately tappable counts instead of previews | Stashed count by send | **Stash** with a queue; otherwise open the count |
+| K · Queue end cap | Next message, then a separate bookmark count | Bookmark count by send | Same as J |
+| L · Message library | One pill opens Messages with both sections; tap the queued preview to manage the queue | Same pill without the clock | Open Messages, then **Stash current draft** |
+| M · Draft shelf | Most recent stash preview inside the composer | Same preview | While typing, tap **+ Stash** to save or the count to browse |
+
+### Video frames
+
+Under `app/src/test/screenshots/`, replace `x` with `i`, `j`, `k`, `l` or `m`:
+
+| Frame | File |
+| --- | --- |
+| With queue | `stash_x_queue_phone_light.png` |
+| Without queue | `stash_x_noqueue_phone_light.png` |
+| Draft with queue | `stash_x_typing_phone_light.png` |
+| Draft without queue | `stash_x_noqueuetyping_phone_light.png` |
+| Dark with queue | `stash_x_dark_phone_dark.png` |
+| Open from the queued state | `stash_x_open_phone_light.png` |
+
+These are full Pixel 7 native-graphics renders, not device recordings. As
+in A–C, light is 1078 × 2399 and dark is 1076 × 2396. Draft frames show
+the same text as A–C, without the system keyboard. I, J, K and M open the
+same stash sheet. L opens the combined library.
+
 ## Reproduce
 
 ```sh
