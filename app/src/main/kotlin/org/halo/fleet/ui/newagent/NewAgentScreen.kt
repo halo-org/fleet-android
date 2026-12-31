@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -47,6 +48,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.halo.fleet.R
 import org.halo.fleet.form.FieldForm
@@ -131,8 +133,14 @@ fun NewAgentContent(
             Box(Modifier.widthIn(max = MaxContentWidth).fillMaxWidth()) {
                 composer {
                     if (ready != null) {
-                        RoleChooserChip(ready.role, onClick = { picking = true }, Modifier.focusRequester(roleFocus))
-                        if (ready.form.fields.isNotEmpty()) OptionsChip(ready.form, onClick = { onShowOptions(true) })
+                        val options = ready.form.fields.isNotEmpty()
+                        // Leave the Options touch target and the 4 dp gap before it.
+                        val room = if (!options) Modifier else Modifier.layout { child, constraints ->
+                            val chip = child.measure(constraints.offset(horizontal = -52.dp.roundToPx()))
+                            layout(chip.width, chip.height) { chip.place(0, 0) }
+                        }
+                        RoleChooserChip(ready.role, onClick = { picking = true }, room.focusRequester(roleFocus))
+                        if (options) OptionsChip(ready.form, onClick = { onShowOptions(true) })
                     }
                 }
             }

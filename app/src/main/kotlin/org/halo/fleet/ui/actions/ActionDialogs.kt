@@ -3,6 +3,7 @@ package org.halo.fleet.ui.actions
 import android.text.format.DateFormat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -67,6 +68,7 @@ import org.halo.fleet.sync.agentTitle
 import org.halo.fleet.sync.roleTitle
 import org.halo.fleet.ui.DeleteButton
 import org.halo.fleet.ui.agents.LocalClock
+import org.halo.fleet.ui.scrollableDialog
 
 /**
  * The open dialog of [actions], when it belongs here: in the screen of
@@ -130,6 +132,7 @@ fun RenameDialog(
     val focus = remember { FocusRequester() }
     val locked = edit.saving || edit.operation != null
     AlertDialog(
+        modifier = Modifier.scrollableDialog(),
         onDismissRequest = onDismiss,
         properties = properties,
         title = { Text(stringResource(R.string.rename_title)) },
@@ -203,13 +206,14 @@ fun SnoozeDialog(
     val locale = LocalConfiguration.current.locales[0]
     val is24Hour = DateFormat.is24HourFormat(LocalContext.current)
     AlertDialog(
+        modifier = Modifier.scrollableDialog(),
         onDismissRequest = onDismiss,
         properties = properties,
         title = { Text(stringResource(R.string.snooze_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(stringResource(R.string.snooze_until), style = MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val date = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale).format(chosen)
                     val time = DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, if (is24Hour) "Hm" else "hm"), locale)
                         .format(chosen)
@@ -311,6 +315,7 @@ fun DeleteDialog(
     val cancel = remember { FocusRequester() }
     LaunchedEffect(Unit) { cancel.requestFocus() }
     AlertDialog(
+        modifier = Modifier.scrollableDialog(),
         onDismissRequest = onDismiss,
         properties = properties,
         icon = { Icon(painterResource(R.drawable.ic_delete), contentDescription = null) },

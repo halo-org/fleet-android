@@ -291,7 +291,7 @@ fun TokenChart(
                 },
             )
         }
-        SelectedDetail(view, selection, text, seriesColors, exact, top, scale.gutter, Modifier.matchParentSize())
+        SelectedDetail(view, selection, text, seriesColors, exact, top, scale.gutter, Modifier.fillMaxWidth())
     }
 }
 
@@ -499,8 +499,10 @@ private fun BarDetail(view: UsageView, index: Int, text: UsageText, colors: List
             roomAfter >= roomBefore -> (width - edge - size).toFloat()
             else -> edge.toFloat()
         }
-        layout(width, constraints.maxHeight) {
-            detail.place(x.toInt(), top.roundToPx() - 4.dp.roundToPx())
+        // Participate in sizing the chart box so a tall selection never covers the next section.
+        val y = top.roundToPx() - edge
+        layout(width, y + detail.height + edge) {
+            detail.place(x.toInt(), y)
         }
     }
 }

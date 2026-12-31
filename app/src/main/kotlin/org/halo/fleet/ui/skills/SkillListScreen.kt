@@ -130,7 +130,7 @@ private fun SkillEntries(
             ),
             verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
         ) {
-            itemsIndexed(skills, key = { _, skill -> skill.name }, contentType = { _, _ -> "skill" }) { index, skill ->
+            itemsIndexed(skills, key = { _, skill -> "skill:${skill.name}" }, contentType = { _, _ -> "skill" }) { index, skill ->
                 SegmentedListItem(
                     onClick = { actions.onOpen(skill.name) },
                     shapes = ListItemDefaults.segmentedShapes(index, skills.size),

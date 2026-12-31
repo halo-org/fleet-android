@@ -106,7 +106,7 @@ private fun RowLine(row: TraceRow, selected: Boolean, onSelect: (String) -> Unit
             )
             if (outcome != null || agents != null) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (agents != null) SubagentCount(agents, selected)
+                    if (agents != null) SubagentCount(agents, selected = selected)
                     if (outcome != null) {
                         Text(
                             outcome,
@@ -169,12 +169,12 @@ internal fun subagentCount(count: Long): String? =
  * so a row is as tall with a count as without, and stays still when one arrives.
  */
 @Composable
-internal fun SubagentCount(text: String, selected: Boolean = false) {
+internal fun SubagentCount(text: String, modifier: Modifier = Modifier, selected: Boolean = false) {
     // A selected row already has the count's color, so the count stands out from it.
     val color = if (selected) MaterialTheme.colorScheme.surfaceContainerLowest else MaterialTheme.colorScheme.secondaryContainer
     Text(
         text,
-        modifier = Modifier
+        modifier = modifier
             .drawBehind {
                 val outset = COUNT_OUTSET.toPx()
                 drawRoundRect(color, Offset(0f, -outset), Size(size.width, size.height + 2 * outset), CornerRadius(COUNT_CORNER.toPx()))
@@ -183,6 +183,7 @@ internal fun SubagentCount(text: String, selected: Boolean = false) {
         // Figures of one width, so a growing count does not shift the outcome beside it by a hair.
         style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
         color = MaterialTheme.colorScheme.onSecondaryContainer,
+        overflow = TextOverflow.Ellipsis,
         maxLines = 1,
     )
 }

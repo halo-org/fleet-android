@@ -15,7 +15,6 @@ import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -53,6 +52,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalDensity
@@ -64,6 +64,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -210,11 +211,7 @@ internal fun Timeline(
     val elapsed = mediaTime(seconds * 1000).padStart(total.length, '0')
     val style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum")
     val seek = stringResource(R.string.media_seek)
-    Row(
-        modifier.fillMaxWidth().padding(horizontal = 14.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    Layout(modifier = modifier.fillMaxWidth().padding(horizontal = 14.dp), content = {
         Text(elapsed, style = style, maxLines = 1)
         Slider(
             state = slider,
@@ -223,7 +220,7 @@ internal fun Timeline(
                 if (scrubbing && enabled) player.seekTo((slider.value * duration).toLong())
                 scrubbing = false
             },
-            modifier = Modifier.weight(1f)
+            modifier = Modifier
                 // Until the slider can take the gesture, keep a horizontal drag off the gallery pager.
                 .draggable(rememberDraggableState {}, Orientation.Horizontal, enabled = !enabled)
                 .semantics { contentDescription = seek; stateDescription = "$elapsed / $total" },
@@ -234,6 +231,23 @@ internal fun Timeline(
             track = { SeekTrack(it, interactions, tint, enabled, wave && !scrubbing) },
         )
         Text(total, style = style, maxLines = 1)
+    }) { children, constraints ->
+        val width = constraints.maxWidth
+        val gap = 8.dp.roundToPx()
+        val label = constraints.copy(minWidth = 0, minHeight = 0, maxWidth = width / 2)
+        val start = children[0].measure(label)
+        val end = children[2].measure(label)
+        val room = width - start.width - end.width - 2 * gap
+        // Only move the times below the track when it would lose its touch target.
+        val below = room < 48.dp.roundToPx()
+        val track = children[1].measure(Constraints.fixedWidth(if (below) width else room))
+        val labels = maxOf(start.height, end.height)
+        val height = if (below) track.height + labels else maxOf(track.height, labels)
+        layout(width, height) {
+            start.placeRelative(0, if (below) track.height else (height - start.height) / 2)
+            track.placeRelative(if (below) 0 else start.width + gap, if (below) 0 else (height - track.height) / 2)
+            end.placeRelative(width - end.width, if (below) track.height else (height - end.height) / 2)
+        }
     }
 }
 

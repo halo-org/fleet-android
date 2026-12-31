@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -29,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -85,7 +85,13 @@ private fun Rows(node: ValueNode.Rows, onMore: (String) -> Unit) {
             val rowModifier = Modifier.revealTarget(moreFocus, index)
             when {
                 name != null && !row.block -> Row(rowModifier, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Name(name, Modifier.widthIn(max = 160.dp).padding(top = 1.dp))
+                    // Leave up to 72 dp in a narrow row for the value rather than one glyph.
+                    Name(name, Modifier.layout { child, constraints ->
+                        val room = (constraints.maxWidth - 12.dp.roundToPx()).coerceAtLeast(0)
+                        val width = minOf(160.dp.roundToPx(), maxOf(room / 2, room - 72.dp.roundToPx()))
+                        val label = child.measure(constraints.copy(maxWidth = width))
+                        layout(label.width, label.height) { label.place(0, 0) }
+                    }.padding(top = 1.dp))
                     Column(Modifier.weight(1f)) { ValueNodeView(row.value, onMore) }
                 }
                 else -> Column(rowModifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {

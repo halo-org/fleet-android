@@ -33,6 +33,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import org.halo.fleet.R
 import org.halo.fleet.ui.FocusWithKeyboard
+import org.halo.fleet.ui.scrollableDialog
 
 /**
  * A dialog that edits one piece of text, [title], starting from [value].
@@ -53,6 +54,7 @@ fun TextValueDialog(
     var text by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
     val focus = remember { FocusRequester() }
     AlertDialog(
+        modifier = Modifier.scrollableDialog(),
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {

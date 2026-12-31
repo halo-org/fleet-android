@@ -48,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -425,7 +426,12 @@ private fun RunningCall(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (count != null) SubagentCount(count)
+            if (count != null) SubagentCount(count, modifier = Modifier.layout { child, constraints ->
+                // Keep room for the name, two gaps and the Show call arrow even at large text.
+                val room = (constraints.maxWidth - 42.dp.roundToPx()).coerceAtLeast(0)
+                val label = child.measure(constraints.copy(maxWidth = maxOf(room / 2, room - 64.dp.roundToPx())))
+                layout(label.width, label.height) { label.place(0, 0) }
+            })
             Icon(painterResource(R.drawable.ic_arrow_upward), contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

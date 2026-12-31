@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
@@ -286,7 +287,11 @@ internal fun AgentLazyList(
             item(key = EMPTY, contentType = EMPTY) {
                 // Below pins it is a line; on its own it sits in the middle of the list.
                 if (content.pinned.isEmpty()) {
-                    EmptyState(empty.icon, stringResource(empty.text), Modifier.itemMotion(this).fillParentMaxHeight(EMPTY_HEIGHT))
+                    val space = Modifier.fillParentMaxHeight(EMPTY_HEIGHT)
+                    Box(Modifier.itemMotion(this), contentAlignment = Alignment.Center) {
+                        Spacer(space)
+                        EmptyState(empty.icon, stringResource(empty.text))
+                    }
                 } else {
                     EmptyLine(empty, Modifier.itemMotion(this))
                 }

@@ -449,7 +449,11 @@ internal fun ChatList(
                 }
                 if (status.empty) {
                     item(key = EMPTY, contentType = EMPTY) {
-                        NoMessages(Modifier.itemMotion(this, move = false, fadeOut = false).fillParentMaxHeight(EMPTY_HEIGHT))
+                        val space = Modifier.fillParentMaxHeight(EMPTY_HEIGHT)
+                        Box(Modifier.itemMotion(this, move = false, fadeOut = false), contentAlignment = Alignment.Center) {
+                            Spacer(space)
+                            EmptyState(R.drawable.ic_chat, stringResource(R.string.no_messages))
+                        }
                     }
                 }
             }
@@ -958,11 +962,6 @@ private fun BackgroundHint(modifier: Modifier) {
     }
 }
 
-@Composable
-private fun NoMessages(modifier: Modifier) {
-    EmptyState(R.drawable.ic_chat, stringResource(R.string.no_messages), modifier)
-}
-
 /** Earlier history loading, or failing with **Retry**, floating over the top of the chat or Trace. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -983,7 +982,7 @@ internal fun OlderHistoryStatus(older: OlderHistory, onRetry: () -> Unit, modifi
                     Modifier.padding(start = 16.dp, end = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(stringResource(if (newer) R.string.message_failed else R.string.older_failed), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.widthIn(max = 240.dp))
+                    Text(stringResource(if (newer) R.string.message_failed else R.string.older_failed), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f, fill = false).widthIn(max = 240.dp))
                     TextButton(onClick = onRetry) { Text(stringResource(R.string.retry)) }
                 }
             } else {

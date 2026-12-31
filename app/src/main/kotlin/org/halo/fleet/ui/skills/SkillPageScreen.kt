@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -16,8 +17,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -59,6 +62,7 @@ import org.halo.fleet.ui.roles.PageStatus
 import org.halo.fleet.ui.roles.RoleContentWidth
 import org.halo.fleet.ui.roles.RoleScaffold
 import org.halo.fleet.ui.roles.SectionHeading
+import org.halo.fleet.ui.scrollableDialog
 import org.halo.fleet.ui.trace.monospace
 
 /** What a skill's page does, for its owner to carry out. */
@@ -294,6 +298,8 @@ private fun FormStatus(status: String?, error: String?) {
             Modifier
                 .navigationBarsPadding()
                 .imePadding()
+                .heightIn(max = 144.dp)
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
@@ -308,6 +314,7 @@ private fun FormStatus(status: String?, error: String?) {
 private fun NewFileDialog(form: NewFileForm, actions: SkillPageActions) {
     val focus = remember { FocusRequester() }
     AlertDialog(
+        modifier = Modifier.scrollableDialog(),
         onDismissRequest = actions.onStopNewFile,
         properties = DialogProperties(dismissOnBackPress = !form.busy, dismissOnClickOutside = !form.busy),
         title = { Text(stringResource(R.string.new_file)) },
