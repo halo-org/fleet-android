@@ -38,8 +38,6 @@ import org.halo.fleet.ui.RoleChip
 import org.halo.fleet.ui.composer.*
 import org.halo.fleet.ui.conversation.BlobImages
 import org.halo.fleet.ui.conversation.LocalEnclosingOverlay
-import org.halo.fleet.ui.queue.QueueSheet
-import org.halo.fleet.ui.queue.QueueView
 
 /** Like ComposerBar and QueueEditBar, but without any device pickers, camera or URI reads. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -52,7 +50,6 @@ internal fun FlowComposer(flow: StashFlow, images: BlobImages) {
     val focus = remember { FocusRequester() }
     val menu = remember(flow) { DeliveryMenu() }
     val focusManager = LocalFocusManager.current
-    val queue = QueueView(sample.queue, trace = false).visible
     val title = when {
         editor == null -> null
         flow.editingStash -> "Edit stashed message"
@@ -78,7 +75,7 @@ internal fun FlowComposer(flow: StashFlow, images: BlobImages) {
             layout(box.width, 0) { box.place(0, -box.height) }
         })
         if (editor == null) QueuedStack(
-            queue, Modifier.weight(1f, fill = false).padding(horizontal = 20.dp).padding(bottom = 2.dp),
+            flow.queue, Modifier.weight(1f, fill = false).padding(horizontal = 20.dp).padding(bottom = 2.dp),
             onOpen = { flow.open(Panel.Queue, it) }, onStep = flow::step,
         )
         Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge, color = colors.surfaceContainerHigh) {
@@ -170,7 +167,7 @@ internal fun FlowComposer(flow: StashFlow, images: BlobImages) {
                     } else {
                         Box(Modifier.weight(1f)) { RoleAndBookmark(flow) }
                         val action = composerAction(draft.text.text, draft.images.isNotEmpty(), flow.ready, sample.busy, false, flow.locked)
-                        if (action is ComposerAction.Send && action.chooseDelivery) {
+                        if (flow.showClock && action is ComposerAction.Send && action.chooseDelivery) {
                             FilledTonalIconButton({ flow.submit(Delivery.Queue) }, shapes = IconButtonDefaults.shapes()) {
                                 Icon(painterResource(R.drawable.ic_schedule), "Queue for the next turn")
                             }
@@ -183,30 +180,9 @@ internal fun FlowComposer(flow: StashFlow, images: BlobImages) {
             }
         }
     }
-    val dismiss = flow::dismiss
     when (flow.panel) {
-        Panel.Stash -> StashSheet(wide, dismiss) { SavedMessages(flow, images) }
-        Panel.Picker -> StashSheet(wide, dismiss) { FixturePicker(flow, images) }
-        Panel.Queue -> QueueSheet(
-            queue, true, flow.expanded, wide, sample.messages,
-            onExpand = { flow.open(Panel.Queue, it) }, onEdit = flow::startEdit,
-            onRemove = { id ->
-                if (!flow.locked) {
-                    sample.queue = sample.queue.filterNot { it.id == id }
-                    flow.open(if (sample.queue.isEmpty()) null else Panel.Queue)
-                }
-            },
-            onMove = flow::move, onDismiss = dismiss,
-            extraAction = { item ->
-                if (!item.fromTask) Column {
-                    flow.error?.let { ErrorLabel(it) }
-                    TextButton({ flow.stashQueued(item) }, enabled = !flow.locked) {
-                        Icon(painterResource(R.drawable.ic_stash), null, Modifier.size(18.dp))
-                        Text(if (flow.error == null) "Stash" else "Retry", Modifier.padding(start = 6.dp))
-                    }
-                }
-            },
-        )
+        Panel.Stash, Panel.Queue -> MessageSheet(flow, images, wide)
+        Panel.Picker -> DemoSheet("Attach media", wide, flow::dismiss) { FixturePicker(flow, images) }
         null -> Unit
     }
 }
@@ -217,30 +193,24 @@ private fun RoleAndBookmark(flow: StashFlow) {
     val browse = { flow.open(Panel.Stash) }
     val name = flow.scene.role
     val showName = { flow.sample.messages.show(name) }
-    if (flow.scene == Scene.Original && count != 0) {
-        MessageControls(flow.sample, Layout.Chip, flow.hasDraft, browse, { flow.submit(null) }, name, showName)
-        return
-    }
     val colors = MaterialTheme.colorScheme
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val compact = maxWidth < 210.dp || LocalDensity.current.fontScale > 1.3f
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp)) {
             RoleChip(name, showName, Modifier.weight(1f, fill = false))
-            if (count == 0 && !flow.hasDraft) return@Row
-            val enabled = if (count == 0) flow.ready else !flow.locked
-            val label = if (count == 0) "Stash current draft" else "Browse stash, $count stashed"
+            if (count == 0) return@Row
+            val enabled = !flow.locked
             Box(Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).clip(CircleShape)
-                .clickable(enabled = enabled, role = Role.Button) { if (count == 0) flow.submit(null) else browse() }
-                .semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
+                .clickable(enabled = enabled, role = Role.Button, onClick = browse)
+                .semantics { contentDescription = "Browse stash, $count stashed" }, contentAlignment = Alignment.Center) {
                 Surface(shape = CircleShape, color = colors.surfaceContainerLow,
                     contentColor = if (enabled) colors.onSurfaceVariant else colors.onSurface.copy(alpha = 0.38f)) {
-                    Row(Modifier.widthIn(min = if (count == 0) 40.dp else 48.dp).heightIn(min = 32.dp)
+                    Row(Modifier.widthIn(min = 48.dp).heightIn(min = 32.dp)
                         .padding(horizontal = if (compact) 6.dp else 10.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                        Icon(painterResource(if (count == 0) R.drawable.ic_stash else R.drawable.ic_bookmark), null,
-                            Modifier.size(if (count == 0) 20.dp else 18.dp))
-                        if (count > 0) Text(if (count > 99) "99+" else "$count",
+                        Icon(painterResource(R.drawable.ic_bookmark), null, Modifier.size(18.dp))
+                        Text(if (count > 99) "99+" else "$count",
                             Modifier.padding(start = if (compact) 2.dp else 4.dp).clearAndSetSemantics {},
                             style = MaterialTheme.typography.labelLarge, maxLines = 1)
                     }

@@ -37,8 +37,8 @@ import org.halo.fleet.ui.opensContextMenu
 private enum class Choice(val title: String, val detail: String, val icon: Int, val delivery: Delivery?) {
     Steer("Steer", "Join the current turn", R.drawable.ic_arrow_upward, Delivery.Steer),
     Queue("Queue", "Send after this turn", R.drawable.ic_schedule, Delivery.Queue),
-    Now("Send now", "Start a turn", R.drawable.ic_arrow_upward, Delivery.Steer),
-    Stash("Stash", "Keep for later", R.drawable.ic_stash, null),
+    Now("Send", "Start a turn", R.drawable.ic_arrow_upward, Delivery.Steer),
+    Stash("Stash", "Keep for later", R.drawable.ic_bookmark, null),
 }
 
 /** SendButton's press, slide and release interaction. Stash is not a wire Delivery mode. */
@@ -74,14 +74,17 @@ internal fun FlowSend(flow: StashFlow, menu: DeliveryMenu) {
                         if (!menu.held) continue
                         val change = event.changes.firstOrNull() ?: continue
                         val screen = coordinates?.localToScreen(change.position) ?: continue
-                        val option = bounds.entries.firstOrNull { it.value.contains(screen) }?.key
+                        // A tall menu can overlap Send in landscape. Lifting on the button
+                        // must leave the menu open, never select the item drawn over it.
+                        val onButton = Rect(Offset.Zero, size.toSize()).contains(change.position)
+                        val option = if (onButton) null else bounds.entries.firstOrNull { it.value.contains(screen) }?.key
                         if (event.type == PointerEventType.Move) {
                             if (option != null && highlighted != option) haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                             highlighted = option
                         } else if (event.type == PointerEventType.Release) {
                             menu.held = false
                             highlighted = null
-                            if (option != null) choose(option) else if (!Rect(Offset.Zero, size.toSize()).contains(change.position)) menu.close()
+                            if (option != null) choose(option) else if (!onButton) menu.close()
                         }
                     }
                 }
@@ -94,7 +97,7 @@ internal fun FlowSend(flow: StashFlow, menu: DeliveryMenu) {
             .onKeyEvent { event ->
                 opensContextMenu(event).also { if (it) menu.open(byKeyboard = true) }
             }.semantics {
-                contentDescription = "Send now. Hold for delivery options."
+                contentDescription = if (flow.sample.busy) "Send now. Hold for steer, queue or stash." else "Send now. Hold for send or stash."
                 customActions = choices.map { choice -> CustomAccessibilityAction(choice.title) { choose(choice); true } }
             }, contentAlignment = Alignment.Center) {
             Icon(painterResource(R.drawable.ic_arrow_upward), null, tint = MaterialTheme.colorScheme.onPrimary)

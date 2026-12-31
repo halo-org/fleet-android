@@ -1,7 +1,6 @@
 package org.halo.fleet.stash
 
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -19,12 +18,6 @@ import org.halo.fleet.ui.conversation.audioFiles
 import org.halo.fleet.ui.conversation.galleryItems
 import org.halo.fleet.ui.queue.QueuedMessage
 import org.halo.fleet.ui.queue.messageText
-
-internal enum class Layout(val label: String) {
-    Row("A · Counted row"), Badge("B · Composer badge"), Peek("C · Inline preview"),
-    Chip("I · Stash chip"), Tray("J · Pending tray"), Tail("K · Queue end cap"),
-    Library("L · Message library"), Shelf("M · Draft shelf"),
-}
 
 internal const val FIRST_QUEUE = "Check downloads on mobile data."
 internal const val FIRST_STASH = "Try a map of the whole coast."
@@ -51,38 +44,14 @@ internal class SampleChat(
 
     fun message(content: List<ContentBlock>) = QueuedMessage("${next++}", content)
 
-    fun stashDraft() {
-        val text = draft.text.text.toString()
-        if (text.isBlank()) return
-        stash = listOf(message(text)) + stash
-        draft.text.clearText()
-    }
-
     fun stashQueued(item: QueuedMessage) {
         queue = queue - item
         stash = listOf(item) + stash
     }
 
-    fun edit(item: QueuedMessage, text: String) {
-        val replacement = item.edited(listOf(ContentBlock.Text(text)))
-        if (item in stash) stash = stash.map { if (it == item) replacement else it }
-        else queue = queue.map { if (it == item) replacement else it }
-    }
-
-    fun delete(item: QueuedMessage) {
-        stash = stash - item
-    }
-
     fun release(item: QueuedMessage, mode: Delivery) {
         stash = stash - item
         deliver(message(item.content), mode)
-    }
-
-    fun send(mode: Delivery?) {
-        val text = draft.text.text.toString()
-        if (text.isBlank()) return
-        draft.text.clearText()
-        deliver(message(text), mode ?: Delivery.Steer)
     }
 
     fun deliver(item: QueuedMessage, mode: Delivery) {

@@ -1,5 +1,6 @@
 package org.halo.fleet.stash
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -35,7 +36,8 @@ internal class StashFlowScreenshotTest(private val story: Story) : ComposerScree
         Upload("d09_preview", Scene.First), Queue("e04_moved", theme = Appearance.PhoneDark),
         Hold("f02_stashed", theme = Appearance.PhoneWallpaper), Idle("g02_stashed"),
         Delete("h03_deleted"), Cancel("i03_restored"), Steer("j03_steered"), Tablet("tablet", theme = Appearance.TabletLight),
-        Old("role_i", Scene.Original), New("role_new", Scene.Twelve), Narrow("role_narrow", Scene.Twelve),
+        Agents("agents", Scene.Twelve), Clock("role_clock", Scene.Twelve), HoldOnly("role_hold", Scene.Twelve), Narrow("role_narrow", Scene.Twelve),
+        Slide("role_queued", Scene.Twelve), PairedQueue("queue_edit", Scene.Pair), PairedStash("stash_edit", Scene.Pair),
         Large("role_large", Scene.Twelve, Appearance.PhoneLargeFont), LargeSheet("large_sheet", Scene.Twelve, Appearance.PhoneLargeFont),
     }
 
@@ -43,10 +45,17 @@ internal class StashFlowScreenshotTest(private val story: Story) : ComposerScree
         if (story == Story.Narrow) RuntimeEnvironment.setQualifiers("+w320dp")
         if (story == Story.Large || story == Story.LargeSheet) RuntimeEnvironment.setQualifiers("+w360dp")
         val samples = examples(idle = story == Story.First || story == Story.Idle, typing = story.scene != Scene.First)
-        flow = StashFlow(samples.getValue("1"), network, story.scene, failFirst = story == Story.Edit || story == Story.Add)
+        val flows = samples.mapValues { (_, sample) ->
+            StashFlow(sample, network, story.scene, failFirst = story in listOf(Story.Edit, Story.Add, Story.Queue),
+                showClock = story == Story.Clock)
+        }
+        flow = flows.getValue("1")
         val images = fixtureImages(RuntimeEnvironment.getApplication(), Dispatchers.Unconfined)
         captureScreen("flow_${story.last}", beforeCapture = {
             when (story) {
+                Story.Agents -> description("Browse stash").assertDoesNotExist()
+                Story.Slide -> slideToQueue()
+                Story.PairedStash, Story.PairedQueue -> paired()
                 Story.First -> first()
                 Story.Add -> add()
                 Story.Edit -> edit()
@@ -57,17 +66,18 @@ internal class StashFlowScreenshotTest(private val story: Story) : ComposerScree
                     browse(3)
                     tap("Surf.mp3")
                     frame("h01_audio")
-                    click("Delete stashed message")
-                    text("Delete stashed message?").assertIsDisplayed()
+                    tap("Remove")
+                    text("Remove stashed message?").assertIsDisplayed()
                     frame("h02_confirm")
-                    tap("Delete")
+                    compose.onNode(hasText("Remove") and hasAnyAncestor(hasAnyDescendant(hasText("Remove stashed message?")))).performClick()
+                    settle()
                     advance(600)
                     assertEquals(2, flow.sample.stash.size)
                 }
                 Story.Cancel -> {
                     browse(3)
                     tap("Check the missing tiles", substring = true)
-                    click("Edit stashed message")
+                    tap("Edit")
                     click("Remove Image 1")
                     compose.onNode(hasSetTextAction()).performTextClearance()
                     settle()
@@ -95,13 +105,56 @@ internal class StashFlowScreenshotTest(private val story: Story) : ComposerScree
                     tap("Check the missing tiles", substring = true)
                 }
                 else -> {
+                    compose.onNode(hasSetTextAction()).performTextReplacement(DRAFT)
+                    settle()
+                    if (story == Story.Clock) description("Queue for the next turn").assertIsDisplayed()
+                    else description("Queue for the next turn").assertDoesNotExist()
                     description("12 stashed").assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
                     description("Role: ${story.scene.role}").assertIsDisplayed()
                 }
             }
         }) {
-            StashDemo(Layout.Chip, samples, flows = mapOf("1" to flow), media = images)
+            StashDemo(flows, images, startOnList = story == Story.Agents)
         }
+    }
+
+    private fun slideToQueue() {
+        val send = description("Send now. Hold")
+        send.performTouchInput { down(center) }
+        settle()
+        settle()
+        frame("role_menu")
+        send.performTouchInput { moveBy(Offset(0f, -130.dp.toPx())) }
+        settle()
+        frame("role_slide")
+        send.performTouchInput { up() }
+        advance(600)
+        assertEquals(DRAFT, flow.queue.last().text)
+        assertFalse(flow.hasDraft)
+    }
+
+    private fun paired() {
+        val queued = story == Story.PairedQueue
+        val prefix = if (queued) "queue" else "stash"
+        if (queued) {
+            click("Check the missing tiles")
+            tap(TRAIL)
+        } else browse(4)
+        text("Edit").assertDoesNotExist()
+        text("Stash current draft").assertDoesNotExist()
+        frame("${prefix}_closed")
+        tap("Check the missing tiles", substring = true)
+        text("Remove").assertIsDisplayed()
+        frame("${prefix}_open")
+        tap("Overlook.jpg")
+        description("Preview Overlook.jpg").assertIsDisplayed()
+        frame("${prefix}_image")
+        tap("Surf.mp3")
+        frame("${prefix}_audio")
+        tap(CLIP)
+        frame("${prefix}_video")
+        tap("Edit")
+        description(if (queued) "Edit queued message" else "Edit stashed message").assertIsDisplayed()
     }
 
     private fun first() {
@@ -109,9 +162,11 @@ internal class StashFlowScreenshotTest(private val story: Story) : ComposerScree
         frame("a01_empty")
         compose.onNode(hasSetTextAction()).performTextInput(DRAFT)
         settle()
-        description("Stash current draft").assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+        description("Browse stash").assertDoesNotExist()
         frame("a02_draft")
-        click("Stash current draft")
+        hold()
+        frame("a02_menu")
+        tap("Stash")
         assertEquals(DRAFT, flow.draft.text.text.toString())
         advance(600)
         text("Message stashed").assertIsDisplayed()
@@ -133,12 +188,15 @@ internal class StashFlowScreenshotTest(private val story: Story) : ComposerScree
         frame("b01_draft")
         browse(3)
         frame("b02_browse")
-        tap("Stash current draft")
+        compose.runOnIdle { flow.dismiss() }
+        settle()
+        hold()
+        tap("Stash")
         frame("b03_pending")
         advance(600)
         assertEquals(1, flow.draft.images.size)
         frame("b04_error")
-        tap("Retry stash")
+        tap("Retry")
         advance(600)
         assertFalse(flow.hasDraft)
         browse(4)
@@ -149,7 +207,7 @@ internal class StashFlowScreenshotTest(private val story: Story) : ComposerScree
         browse(3)
         tap("Check the missing tiles", substring = true)
         frame("c01_expand")
-        click("Edit stashed message")
+        tap("Edit")
         description("Send now").assertDoesNotExist()
         frame("c02_edit")
         compose.onNode(hasSetTextAction()).performTextReplacement("Zoom at Coast Camp.")
@@ -185,7 +243,7 @@ internal class StashFlowScreenshotTest(private val story: Story) : ComposerScree
         frame("d01_choose")
         tap("Sky Trail.jpg")
         advance(1450)
-        description("Stash current draft").assertIsNotEnabled()
+        description("Browse stash").assertDoesNotExist()
         description("Send message").assertIsNotEnabled()
         frame("d02_progress")
         advance(900)
@@ -195,7 +253,8 @@ internal class StashFlowScreenshotTest(private val story: Story) : ComposerScree
         frame("d04_retry")
         advance(1000)
         frame("d05_ready")
-        click("Stash current draft")
+        hold()
+        tap("Stash")
         advance(600)
         frame("d06_stashed")
         browse(1)
@@ -211,6 +270,9 @@ internal class StashFlowScreenshotTest(private val story: Story) : ComposerScree
         frame("e02_queue")
         tap("Stash")
         advance(600)
+        frame("e02_retry")
+        tap("Retry")
+        advance(600)
         frame("e03_feedback")
         browse(4)
         tap(FIRST_QUEUE)
@@ -218,13 +280,18 @@ internal class StashFlowScreenshotTest(private val story: Story) : ComposerScree
         assertTrue(flow.sample.queue.isEmpty())
     }
 
-    private fun shortcut() {
+    private fun hold() {
         description("Send now. Hold").performSemanticsAction(SemanticsActions.OnLongClick)
         settle()
         text("Stash").assertIsDisplayed()
+        settle()
+    }
+
+    private fun shortcut() {
+        hold()
         if (story == Story.Idle) {
             text("Queue").assertDoesNotExist()
-            text("Send now").assertIsDisplayed()
+            text("Send").assertIsDisplayed()
         } else text("Queue").assertIsDisplayed()
         // The popup window attaches on the next Android traversal.
         settle()

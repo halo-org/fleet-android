@@ -138,8 +138,6 @@ fun ComposerBar(
     onOpenQueued: ((id: String) -> Unit)? = null,
     onStepQueued: ((id: String, by: Int) -> Unit)? = null,
     showMessages: Boolean = true,
-    belowQueue: @Composable () -> Unit = {},
-    beforeDelivery: @Composable () -> Unit = {},
 ) {
     var focused by remember { mutableStateOf(false) }
     val choose = action is ComposerAction.Send && action.chooseDelivery
@@ -177,14 +175,12 @@ fun ComposerBar(
                 onOpen = onOpenQueued,
                 onStep = onStepQueued,
             )
-            belowQueue()
         },
     ) {
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             if (role != null) RoleChip(role, onOpenRole)
             chips()
         }
-        beforeDelivery()
         AnimatedVisibility(
             visible = choose,
             // It makes its own room beside send, rather than pushing in.

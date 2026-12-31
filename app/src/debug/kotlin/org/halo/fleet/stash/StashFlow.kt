@@ -10,6 +10,7 @@ import org.halo.fleet.api.UploadProblem
 import org.halo.fleet.sync.ContentBlock
 import org.halo.fleet.sync.MessageOrigin
 import org.halo.fleet.ui.composer.*
+import org.halo.fleet.ui.queue.QueueView
 import org.halo.fleet.ui.queue.QueueEdit
 import org.halo.fleet.ui.queue.QueuedMessage
 import org.halo.fleet.ui.queue.moveBefore
@@ -19,13 +20,13 @@ internal enum class Scene(val label: String, val role: String) {
     First("First bookmark", "Code reviewer"),
     Mixed("Draft, media & queue", "Release manager"),
     Twelve("12 stashed · long role", "Fleet Android developer"),
-    Original("Compare with I · 12 stashed", "Fleet Android developer"),
+    Pair("Matching queue & stash", "Release manager"),
 }
 
 internal const val TRAIL = "Check the missing tiles on Sky Trail.\n\nZoom in at Coast Camp, switch to airplane mode and follow the loop back to Bear Valley."
 internal const val CLIP = "Compare the zoom animation with this recording."
 internal enum class Panel { Stash, Queue, Picker }
-internal enum class Write { Stash, Move, Send, Queue, Save, Release, Delete }
+internal enum class Write { Stash, Move, Send, Queue, Save, Release, Remove }
 
 /** No session. Writes settle after a short pause; a simulated failure is a definitive rejection. */
 internal class StashFlow(
@@ -33,6 +34,7 @@ internal class StashFlow(
     private val scope: CoroutineScope,
     val scene: Scene,
     private val failFirst: Boolean = false,
+    val showClock: Boolean = false,
 ) {
     private val failures = mutableSetOf<Write>()
     private val failUploads = mutableSetOf<AttachmentFile>()
@@ -68,6 +70,7 @@ internal class StashFlow(
     var releaseMode by mutableStateOf(Delivery.Steer)
         private set
     private var returnTo = Panel.Stash
+    val queue get() = QueueView(sample.queue, trace = false).visible
     val original get() = (if (returnTo == Panel.Stash) sample.stash else sample.queue).find { it.id == edit?.id }
     val editingStash get() = returnTo == Panel.Stash
     val locked get() = pending != null
@@ -83,15 +86,18 @@ internal class StashFlow(
                     add(sample.message(listOf(ContentBlock.Text(TRAIL), Fixture.Map.block)))
                     add(sample.message(listOf(Fixture.Audio.block)))
                     add(sample.message(listOf(ContentBlock.Text(CLIP), Fixture.Video.block)))
-                    if (scene != Scene.Mixed) {
+                    if (scene == Scene.Pair) add(1, sample.message(listOf(Fixture.Sunset.block)))
+                    if (scene == Scene.Twelve) {
                         listOf(FIRST_STASH, "Try a slow connection.", "Check the scale bar.", "Update the legend.",
                             "Show the file size.", "Explain how to clear old maps.", "Test in dark mode.",
                             "Add a trail marker.", "Check battery use.").forEach { add(sample.message(listOf(ContentBlock.Text(it)))) }
                     }
                 }
-                if (scene == Scene.Mixed) uploads.restore(sample.id, listOf(Fixture.Sunset.ref))
+                if (scene == Scene.Mixed || scene == Scene.Pair) uploads.restore(sample.id, listOf(Fixture.Sunset.ref))
             }
-            sample.queue = sample.queue.map { it.copy(content = it.content + Fixture.Map.block, origin = MessageOrigin()) }
+            sample.queue = if (scene == Scene.Pair && sample.queue.isNotEmpty()) {
+                sample.stash.map { sample.message(it.content).copy(origin = MessageOrigin()) }
+            } else sample.queue.map { it.copy(content = it.content + Fixture.Map.block, origin = MessageOrigin()) }
         }
     }
 
@@ -180,13 +186,14 @@ internal class StashFlow(
     fun move(id: String, before: String?) {
         if (locked) return
         val item = sample.queue.find { it.id == id } ?: return
+        val target = QueueView(sample.queue, trace = false).moveTarget(id, before)
         sample.queue = (sample.queue - item).toMutableList().apply {
-            add(if (before == null) size else indexOfFirst { it.id == before }, item)
+            add(if (target == null) size else indexOfFirst { it.id == target }, item)
         }
     }
 
     fun step(id: String, by: Int) {
-        val ids = sample.queue.map { it.id }
+        val ids = queue.map { it.id }
         val target = ids.indexOf(id) + by
         if (target in ids.indices) move(id, moveBefore(ids, id, target))
     }
@@ -201,11 +208,13 @@ internal class StashFlow(
         }
     }
 
-    fun delete(item: QueuedMessage) {
-        if (item !in sample.stash || edit != null) return
-        write(Write.Delete, "Couldn’t delete it. Still stashed.") {
-            sample.delete(item)
-            open(if (sample.stash.isEmpty()) null else Panel.Stash)
+    fun remove(item: QueuedMessage) {
+        if (edit != null) return
+        val queued = panel == Panel.Queue
+        if (item !in (if (queued) queue else sample.stash)) return
+        write(Write.Remove, "Couldn’t remove the message.") {
+            if (queued) sample.queue = sample.queue - item else sample.stash = sample.stash - item
+            open(panel.takeUnless { if (queued) queue.isEmpty() else sample.stash.isEmpty() })
         }
     }
 

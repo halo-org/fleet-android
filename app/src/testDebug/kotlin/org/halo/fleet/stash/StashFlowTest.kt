@@ -139,7 +139,8 @@ class StashFlowTest {
         val first = sample.stash.first()
         assertEquals(1, first.images)
         assertEquals(1, first.others)
-        flow.delete(first)
+        flow.open(Panel.Stash, first.id)
+        flow.remove(first)
         advanceUntilIdle()
         assertFalse(first in sample.stash)
         assertTrue(sample.queue.isEmpty())
@@ -164,5 +165,23 @@ class StashFlowTest {
         flow.attach(Fixture.Sunset, fail = false)
         assertNull(flow.panel)
         assertEquals("You can attach up to 20 files.", flow.sample.messages.current?.text)
+    }
+
+    @Test fun `a failed removal leaves the queue open for retry and the last removal closes it`() = runTest {
+        val flow = chat(fail = true)
+        val item = flow.queue.single()
+        val photo = flow.draft.images.single()
+        flow.open(Panel.Queue, item.id)
+        flow.remove(item)
+        advanceUntilIdle()
+        assertEquals(Write.Remove, flow.failed)
+        assertEquals(item, flow.queue.single())
+        assertEquals(item.id, flow.expanded)
+        flow.remove(item)
+        advanceUntilIdle()
+        assertNull(flow.panel)
+        assertTrue(flow.queue.isEmpty())
+        assertSame(photo, flow.draft.images.single())
+        assertEquals(DRAFT, flow.draft.text.text.toString())
     }
 }
