@@ -77,6 +77,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 import kotlin.math.max
@@ -235,7 +236,7 @@ private fun ItemList(list: MarkdownBlock.Items, depth: Int, modifier: Modifier) 
 
 @Composable
 private fun ListItemView(item: MarkdownBlock.Item, marker: String, column: Dp, depth: Int, modifier: Modifier) {
-    Row(modifier) {
+    Layout(modifier = modifier, content = {
         Box(Modifier.width(column).padding(end = MARKER_GAP), contentAlignment = Alignment.TopEnd) {
             when {
                 item.checked != null -> Icon(
@@ -248,7 +249,18 @@ private fun ListItemView(item: MarkdownBlock.Item, marker: String, column: Dp, d
                 else -> Text(marker, style = bodyStyle(), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             }
         }
-        BlockColumn(item.blocks, inItem = true, depth = depth + 1, Modifier.weight(1f))
+        BlockColumn(item.blocks, inItem = true, depth = depth + 1, Modifier.fillMaxWidth())
+    }) { children, constraints ->
+        val marker = children[0].measure(constraints.copy(minWidth = 0))
+        // Deep nesting or a long ordered marker can otherwise leave no space for the text.
+        val below = constraints.maxWidth - marker.width < 96.dp.roundToPx()
+        val indent = if (below) 0 else marker.width
+        val body = children[1].measure(constraints.offset(horizontal = -indent))
+        val top = if (below) marker.height else 0
+        layout(constraints.maxWidth, maxOf(marker.height, top + body.height)) {
+            marker.placeRelative(0, 0)
+            body.placeRelative(indent, top)
+        }
     }
 }
 
@@ -625,7 +637,11 @@ private fun TableView(table: MarkdownBlock.Table, modifier: Modifier) {
                     (0 until columns).maxOf { column -> cells[row * columns + column].maxIntrinsicHeight(widths[column]) }
                 }
                 val placed = cells.mapIndexed { index, cell ->
-                    cell.measure(Constraints.fixed(widths[index % columns], heights[index / columns]))
+                    val width = widths[index % columns]
+                    val height = heights[index / columns]
+                    // A single enormous cell may not fit a packed fixed height. Let it measure
+                    // naturally; row placement still uses the tallest cell's intrinsic height.
+                    cell.measure(if (height > 65_534) Constraints.fixedWidth(width) else Constraints.fixed(width, height))
                 }
                 layout(widths.sum(), heights.sum()) {
                     var y = 0

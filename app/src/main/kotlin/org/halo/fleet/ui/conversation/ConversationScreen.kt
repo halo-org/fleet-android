@@ -534,7 +534,9 @@ private fun LazyListState.closedFolds(after: List<ChatItem>, streamed: Map<Strin
             val keys = fold.items.mapTo(HashSet()) { it.key }
             val shown = visible.filter { keyOf(it) in keys }
             if (shown.isEmpty()) return@forEachIndexed
-            put(fold.key, Closing(shown.mapTo(HashSet(), keyOf), shown.last().let { it.offset + it.size } - shown.first().offset))
+            // One message can be taller than a fixed Compose constraint can represent.
+            val height = shown.last().let { it.offset + it.size } - shown.first().offset
+            put(fold.key, Closing(shown.mapTo(HashSet(), keyOf), minOf(height, layoutInfo.viewportSize.height)))
         }
     }
 }
@@ -848,7 +850,7 @@ private fun FoldMessages(fold: ChatItem.Fold, viewport: () -> Int, openness: () 
             placed += placeable to top
             bottom = top + placeable.height
         }
-        val shown = (bottom * openness().coerceIn(0f, 1f)).roundToInt()
+        val shown = (minOf(bottom, height) * openness().coerceIn(0f, 1f)).roundToInt()
         layout(constraints.maxWidth, shown) {
             for ((placeable, top) in placed) placeable.place(0, top)
         }

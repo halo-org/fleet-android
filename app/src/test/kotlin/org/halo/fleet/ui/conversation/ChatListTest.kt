@@ -903,6 +903,21 @@ class ChatListTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w360dp-h700dp-xxhdpi")
+    fun `a reply with thousands of code lines can fold and reopen inline`() {
+        val code = "```kt\n" + "println(42)\n".repeat(6000) + "```"
+        val large = reply("event:1", code)
+        val chat = ChatState(load = LoadState.Ready, history = listOf(large))
+        show(chat)
+        chat.showHistory(listOf(ChatItem.Fold("fold:2", listOf(large, reply("event:3", "Checking"))), reply("event:2", "Done")))
+        compose.waitForIdle()
+        compose.onNodeWithText("2 earlier messages").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("println(42)", substring = true).assertExists()
+    }
+
+    @Test
     fun `leaving remembers whether the reader was at the end`() {
         val positions = mutableListOf<ReadingPosition>()
         val chat = ChatState(load = LoadState.Ready, history = messages(1..60))
