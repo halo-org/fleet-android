@@ -70,7 +70,6 @@ internal fun MessageDock(
     chat: ChatState,
     scroll: ChatScroll,
     history: List<ChatItem>,
-    loadOlder: (() -> Unit)?,
     active: Boolean,
 ) {
     if (!navigation.historyReady) return
@@ -144,7 +143,7 @@ internal fun MessageDock(
         }
     }
     if (panel != null) {
-        LaunchedEffect(panel) { panel.open() }
+        if (panel.opening) LaunchedEffect(panel) { panel.open() }
         LaunchedEffect(panel, panel.opening, panel.query, panel.retry) { panel.search() }
         val request = panel.previewRequest
         if (request != null) LaunchedEffect(panel, panel.query, request) { panel.loadPreview() }
@@ -232,7 +231,6 @@ internal fun MessageDock(
                             navigation.panel = shown.filtered(scope)
                         }
                     },
-                    loadOlder = loadOlder?.let { load -> { dismiss(); load() } },
                 )
             }
         }

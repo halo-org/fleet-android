@@ -159,13 +159,16 @@ internal class MessageSelection(
 
     val scale = RulerScale()
     private var marker = pages.marker?.takeIf { index != null && loaded.globalPosition(anchor, it, anchorRun) > 0 }
-    var total by mutableIntStateOf(marker?.total ?: loaded.messages.size)
-        private set
-    var position by mutableIntStateOf(marker?.let { loaded.globalPosition(anchor, it, anchorRun) } ?: loaded.position(anchor, anchorRun))
-        private set
     var opening by mutableStateOf(index != null && marker == null)
         private set
-    var limited by mutableStateOf(false)
+    var openFailed by mutableStateOf(false)
+        private set
+    // Never expose a local position on a scale that needs the server index.
+    var total by mutableIntStateOf(if (opening) 0 else marker?.total ?: loaded.messages.size)
+        private set
+    var position by mutableIntStateOf(
+        if (opening) 0 else marker?.let { loaded.globalPosition(anchor, it, anchorRun) } ?: loaded.position(anchor, anchorRun),
+    )
         private set
     var query by mutableStateOf("")
         private set
@@ -187,7 +190,7 @@ internal class MessageSelection(
     private var localPreview by mutableStateOf<MessagePreview?>(null)
 
     private fun message(at: Int): LoadedMessage? {
-        if (index == null || limited) return loaded.messages.getOrNull(at - 1)
+        if (index == null) return loaded.messages.getOrNull(at - 1)
         return marker?.let { loaded.message(at, it) }
     }
 
@@ -212,11 +215,6 @@ internal class MessageSelection(
         try {
             val initial = index.open(anchor, scope)
             currentCoroutineContext().ensureActive()
-            if (initial == null) {
-                limited = true
-                finishOpening()
-                return
-            }
             val pin = loaded.marker(initial)
             val rows = initial.messages
             val at = when {
@@ -237,13 +235,11 @@ internal class MessageSelection(
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (_: Exception) {
-            // An old server or lost connection is not an empty search of the entire conversation.
-            limited = true
+            openFailed = true
+            opening = false
+            pendingSeek = null
+            return
         }
-        finishOpening()
-    }
-
-    private fun finishOpening() {
         resolvedPosition = position
         opening = false
         pendingSeek?.invoke()
@@ -268,17 +264,20 @@ internal class MessageSelection(
 
     fun retryRead() {
         previewFailed = false
-        if (searchFailed) retry++
+        if (openFailed) {
+            openFailed = false
+            opening = true
+        } else if (searchFailed) retry++
     }
 
     suspend fun search() {
         val text = query
-        if (text.isEmpty() || opening || !searching && !searchFailed) return
+        if (text.isEmpty() || opening || openFailed || !searching && !searchFailed) return
         searching = true
         searchFailed = false
         try {
             delay(200)
-            val matches = if (index != null && !limited) {
+            val matches = if (index != null) {
                 index.search(scope, text, total)
             } else withContext(Dispatchers.Default) {
                 buildList {

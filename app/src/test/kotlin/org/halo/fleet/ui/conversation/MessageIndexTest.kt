@@ -52,30 +52,32 @@ class MessageIndexTest {
     }
 
     @Test
-    fun `a user-only server still searches all inputs but never reports a global agent search`() = runTest {
-        val service = index { path ->
-            when {
-                "author=" in path -> throw ApiError(400, null, "Unknown field")
-                "search=" in path -> """{"positions":[1]}"""
-                else -> """{"total":4,"messages":[{"position":4,"cursor":"18","preview":"Last"}]}"""
+    fun `every author is explicit on both the opening page and the search`() = runTest {
+        for ((scope, name) in listOf(MessageScope.User to "user", MessageScope.Agent to "agent", MessageScope.All to "all")) {
+            val service = index { path ->
+                if ("search=" in path) """{"positions":[1]}""" else {
+                    val author = if (scope == MessageScope.Agent) "agent" else "user"
+                    """{"total":4,"messages":[{"position":4,"cursor":"18","author":"$author","preview":"Last"}]}"""
+                }
             }
+            val panel = MessageSelection(loaded.filtered(scope), "18", true, service)
+            panel.open()
+            panel.edit("invoice")
+            panel.search()
+            assertEquals(listOf(1), panel.hits)
+            assertEquals(4, panel.total)
+            assertEquals("/agents/17/message-index?limit=61&around=18&author=$name", paths[paths.size - 2])
+            assertEquals("/agents/17/message-index?search=invoice&author=$name", paths.last())
         }
-        val all = MessageSelection(loaded, "18", false, service)
-        all.open()
-        assertTrue(all.limited)
-        val agent = all.filtered(MessageScope.Agent)
-        agent.open()
-        assertTrue(agent.limited)
-        assertEquals(0, agent.total)
-        val user = agent.filtered(MessageScope.User)
-        user.open()
-        assertFalse(user.limited)
-        user.edit("invoice")
-        user.search()
-        assertEquals(listOf(1), user.hits)
-        assertEquals(4, user.total)
-        assertEquals(3, paths.size)
-        assertEquals("/agents/17/message-index?search=invoice", paths.last())
+    }
+
+    @Test
+    fun `unlabelled messages cannot establish a conversation scale`() = runTest {
+        val service = index { """{"total":1,"messages":[{"position":1,"cursor":"8","preview":"The invoice"}]}""" }
+        val panel = MessageSelection(loaded, "8", false, service)
+        panel.open()
+        assertTrue(panel.openFailed)
+        assertNull(panel.preview)
     }
 
     @Test
@@ -216,15 +218,21 @@ class MessageIndexTest {
     }
 
     @Test
-    fun `a server without the index explicitly narrows search and never walks the event log`() = runTest {
-        val selection = MessageSelection(loaded, null, true, index { throw ApiError(404, null, "Not found") })
-        selection.open()
-        assertTrue(selection.limited)
-        selection.edit("change")
-        selection.search()
-        selection.loadPreview()
-        assertEquals("15", selection.preview!!.cursor)
-        assertEquals(listOf("/agents/17/message-index?limit=61&author=all"), paths)
+    fun `failed index reads never expose partial previews or search the loaded range`() = runTest {
+        for (status in listOf(400, 404, 503)) {
+            val service = index { throw ApiError(status, null, "Unavailable") }
+            val panel = MessageSelection(loaded, null, true, service)
+            panel.edit("invoice")
+            panel.open()
+            panel.search()
+            panel.loadPreview()
+            assertTrue(panel.openFailed)
+            assertEquals(0, panel.total)
+            assertNull(panel.preview)
+            assertNull(panel.previewRequest)
+            assertTrue(panel.hits.isEmpty())
+        }
+        assertEquals(List(3) { "/agents/17/message-index?limit=61&author=all" }, paths)
     }
 
     @Test
@@ -232,11 +240,11 @@ class MessageIndexTest {
         val service = index { path ->
             when (path) {
                 "/agents/17/message-index?limit=61&around=90000&author=all" ->
-                    """{"total":24000,"messages":[{"position":18360,"cursor":"89999","preview":"Now"}]}"""
+                    """{"total":24000,"messages":[{"position":18360,"cursor":"89999","author":"user","preview":"Now"}]}"""
                 "/agents/17/message-index?search=a%26b%2B&author=all" -> """{"positions":[6647,6653,24001]}"""
                 "/agents/17/message-index?limit=61&offset=6622&highlight=a%26b%2B&author=all" ->
-                    """{"total":24001,"messages":[{"position":6652,"cursor":"7500","preview":"before"},
-                        {"position":6653,"cursor":"7600","preview":"… a&b+"}]}"""
+                    """{"total":24001,"messages":[{"position":6652,"cursor":"7500","author":"user","preview":"before"},
+                        {"position":6653,"cursor":"7600","author":"user","preview":"… a&b+"}]}"""
                 else -> error(path)
             }
         }
@@ -260,7 +268,7 @@ class MessageIndexTest {
 
     @Test
     fun `an early drag uses the final compact span rather than the loaded message count`() = runTest {
-        val service = index { """{"total":5,"messages":[{"position":3,"cursor":"8","preview":"The invoice"}]}""" }
+        val service = index { """{"total":5,"messages":[{"position":3,"cursor":"8","author":"user","preview":"The invoice"}]}""" }
         val selection = MessageSelection(loaded, "8", false, service)
         selection.seek(offset = 32f, width = 252, density = 1f)
         selection.open()
@@ -269,7 +277,7 @@ class MessageIndexTest {
 
     @Test
     fun `opening before the marker arrives pins the loaded range by a shared input`() = runTest {
-        val service = index { """{"total":216,"messages":[{"position":214,"cursor":"8","preview":"The invoice"}]}""" }
+        val service = index { """{"total":216,"messages":[{"position":214,"cursor":"8","author":"user","preview":"The invoice"}]}""" }
         val pages = MessagePages()
         MessageSelection(loaded, "9", false, service, pages).open()
         val next = MessageSelection(loaded, "15", false, service, pages)
@@ -284,14 +292,14 @@ class MessageIndexTest {
         val service = index { path ->
             when {
                 "search=invoice" in path -> """{"positions":[12]}"""
-                "highlight=invoice" in path -> """{"total":216,"messages":[{"position":12,"cursor":"4","preview":"… invoice"}]}"""
-                "offset=0" in path -> """{"total":216,"messages":[{"position":12,"cursor":"4","preview":"First"}]}"""
-                "offset=52" in path -> """{"total":216,"messages":[{"position":83,"cursor":"5","preview":"Second"}]}"""
+                "highlight=invoice" in path -> """{"total":216,"messages":[{"position":12,"cursor":"4","author":"user","preview":"… invoice"}]}"""
+                "offset=0" in path -> """{"total":216,"messages":[{"position":12,"cursor":"4","author":"user","preview":"First"}]}"""
+                "offset=52" in path -> """{"total":216,"messages":[{"position":83,"cursor":"5","author":"user","preview":"Second"}]}"""
                 else -> error(path)
             }
         }
         val pages = MessagePages()
-        val last = MessagePreview(216, "18", "Last")
+        val last = MessagePreview(216, "18", "Last", MessageScope.User)
         pages.pin(MessagePage(216, listOf(last)), MessageMarker("18", 216, 216))
         repeat(2) {
             val panel = MessageSelection(loaded, "15", false, service, pages)
@@ -314,10 +322,11 @@ class MessageIndexTest {
     }
 
     @Test
-    fun `a cancelled index read does not switch to partial search`() = runTest {
+    fun `a cancelled index read is not an opening failure`() = runTest {
         val selection = MessageSelection(loaded, null, false, index { throw CancellationException() })
         assertTrue(runCatching { selection.open() }.exceptionOrNull() is CancellationException)
-        assertFalse(selection.limited)
+        assertFalse(selection.openFailed)
+        assertTrue(selection.opening)
     }
 
     @Test

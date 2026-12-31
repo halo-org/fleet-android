@@ -9,7 +9,6 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonNull
-import org.halo.fleet.api.ApiError
 import org.halo.fleet.api.ApiResponse
 import org.halo.fleet.sync.Event
 import org.halo.fleet.sync.EventPayload
@@ -18,10 +17,9 @@ import org.halo.fleet.sync.compareDecimal
 
 @Serializable
 internal enum class MessageScope(val parameter: String) {
-    @SerialName("all") All("&author=all"),
-    // Omission is the original input-only contract, including on older servers.
-    @SerialName("user") User(""),
-    @SerialName("agent") Agent("&author=agent"),
+    @SerialName("all") All("all"),
+    @SerialName("user") User("user"),
+    @SerialName("agent") Agent("agent"),
 }
 
 /** Positions are relative to the author filter. A response can have several Chat replies. */
@@ -30,7 +28,7 @@ internal data class MessagePreview(
     val position: Int,
     val cursor: String,
     val preview: String,
-    val author: MessageScope = MessageScope.User,
+    val author: MessageScope,
     val run: Int = 0,
 ) {
     val key get() = if (run == 0) "event:$cursor" else "event:$cursor:$run"
@@ -102,7 +100,7 @@ internal class HistorySpan(
 
 private fun ChatItem.cursor() = checkNotNull(eventCursor(if (this is ChatItem.Fold) items.first().key else key))
 
-/** Reads for the message ruler. An older Fleet has only /events, not /message-index. */
+/** Reads for the message ruler in a partially loaded chat. */
 internal class MessageIndex(
     agent: String,
     private val read: suspend (String) -> ApiResponse,
@@ -110,24 +108,8 @@ internal class MessageIndex(
 ) {
     private val base = "/agents/$agent"
 
-    private var unsupported = false
-    private var inputsOnly = false
-
-    /** Probe only on demand. Remember a missing endpoint for this screen, but not a transient failure. */
-    suspend fun open(cursor: String?, scope: MessageScope, limit: Int = PREVIEWS): MessagePage? {
-        if (unsupported || inputsOnly && scope != MessageScope.User) return null
-        return try {
-            page(scope, cursor?.let { "&around=${checked(it)}" }.orEmpty(), limit)
-        } catch (error: ApiError) {
-            when {
-                error.status == 404 -> unsupported = true
-                // Format 18 rejects unknown parameters with 400. Never relabel its inputs as All.
-                error.status == 400 && scope != MessageScope.User -> inputsOnly = true
-                else -> throw error
-            }
-            null
-        }
-    }
+    suspend fun open(cursor: String?, scope: MessageScope, limit: Int = PREVIEWS): MessagePage =
+        page(scope, cursor?.let { "&around=${checked(it)}" }.orEmpty(), limit)
 
     /** Around picks the last run at a cursor. An earlier run can fall before
      * the whole returned page. Runs may have gaps, so don't subtract ordinals. */
@@ -150,7 +132,7 @@ internal class MessageIndex(
     }
 
     private suspend fun page(scope: MessageScope, parameters: String, limit: Int = PREVIEWS): MessagePage {
-        val response = read("$base/message-index?limit=$limit$parameters${scope.parameter}")
+        val response = read("$base/message-index?limit=$limit$parameters&author=${scope.parameter}")
         return withContext(decoding) {
             val page = FleetJson.decodeFromJsonElement(MessagePage.serializer(), response.data ?: JsonNull)
             require(page.total >= 0 && page.messages.size <= limit && page.messages.isEmpty() == (page.total == 0))
@@ -172,7 +154,7 @@ internal class MessageIndex(
 
     /** Matches are compact positions, not one network request per result or a list of entire messages. */
     suspend fun search(scope: MessageScope, query: String, total: Int): List<Int> {
-        val response = read("$base/message-index?search=${encode(query)}${scope.parameter}")
+        val response = read("$base/message-index?search=${encode(query)}&author=${scope.parameter}")
         return withContext(decoding) {
             val hits = FleetJson.decodeFromJsonElement(SearchResults.serializer(), response.data ?: JsonNull).positions
             require(hits.indices.all { hits[it] > if (it == 0) 0 else hits[it - 1] })

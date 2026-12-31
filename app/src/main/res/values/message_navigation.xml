@@ -17,8 +17,6 @@
     <string name="message_no_match">No matches</string>
     <string name="message_no_inputs">No messages here</string>
     <string name="message_attachment">Attachment</string>
-    <string name="message_loaded_only">Loaded messages only</string>
-    <string name="message_load_earlier">Load earlier</string>
     <string name="message_failed">Couldn’t load messages</string>
     <plurals name="message_match_count">
         <item quantity="one">%1$d match</item>

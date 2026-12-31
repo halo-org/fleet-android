@@ -158,9 +158,7 @@ Ctrl+K to search. Taller, thicker ticks mark matches.
 
 Choose **All**, **You** or **Agent** to filter both browsing and search.
 Clearing the search keeps the filter. Agent replies include earlier
-messages inside folds; jumping to one opens its fold. Servers with only
-the original user [message index](MESSAGE_INDEX.md) can search the whole
-history for **You**, but only loaded messages for **All** and **Agent**.
+messages inside folds; jumping to one opens its fold.
 
 Short conversations have one centered group of ticks, one per message.
 A single message has just the selection mark. When the ticks would get
@@ -172,6 +170,7 @@ arrow to keep moving. The arrows around the match count skip between search
 results. Only **Jump** or Enter moves the chat. Scroll in either direction
 from there, or tap the down arrow for the latest message.
 
-The grip stays still while you read. On servers without the
-[message index](MESSAGE_INDEX.md), you can browse and search just the
-loaded messages. A complete chat needs no index lookup.
+The grip stays still while you read. If the entire chat is loaded, browsing
+and search work locally. Otherwise all three filters require the server's
+[author-aware message index](MESSAGE_INDEX.md). If it can't be read, tap
+**Retry** to try again without losing the query or filter.

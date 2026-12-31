@@ -80,7 +80,6 @@ internal fun MessagePanel(
     width: Dp,
     dismiss: () -> Unit,
     onScope: (MessageScope) -> Unit,
-    loadOlder: (() -> Unit)?,
 ) {
     val colors = MaterialTheme.colorScheme
     val focus = remember { FocusRequester() }
@@ -98,12 +97,12 @@ internal fun MessagePanel(
     // Keep all three touch rows. Give up a line at a time rather than
     // collapsing the entire preview when the keyboard costs a few dp.
     val line = with(density) { MaterialTheme.typography.bodyLarge.lineHeight.toDp() }
-    val available = height - 48.dp * 3 - if (panel.limited) 48.dp else 0.dp
+    val available = height - 48.dp * 3
     val byline = with(density) { MaterialTheme.typography.labelLarge.lineHeight.toDp() } + 4.dp
     val separate = available >= byline + line * 2 + 20.dp
     val room = if (separate) available - byline else available
     val lines = ((room - 20.dp) / line).toInt().coerceIn(1, 3)
-    val spacing = ((room - line * lines) / (if (panel.limited) 31.dp else 43.dp)).coerceIn(0.1f, 1f)
+    val spacing = ((room - line * lines) / 43.dp).coerceIn(0.1f, 1f)
     val displayed = panel.preview
     val mayJump = !panel.jumping && !panel.searching && displayed != null && field.text.toString() == panel.query
     fun jump() { if (mayJump) panel.jump(field.text.toString(), displayed) }
@@ -158,13 +157,8 @@ internal fun MessagePanel(
                 AuthorMenu(panel, compact = true, onScope)
             }
         }
-        if (panel.limited) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.message_loaded_only), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
-                if (loadOlder != null) TextButton(loadOlder) { Text(stringResource(R.string.message_load_earlier)) }
-            }
-        } else Spacer(Modifier.height(12.dp * spacing))
-        if (panel.searchFailed || panel.previewFailed || panel.jumpFailed) {
+        Spacer(Modifier.height(12.dp * spacing))
+        if (panel.openFailed || panel.searchFailed || panel.previewFailed || panel.jumpFailed) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.message_failed), Modifier.weight(1f))
                 TextButton({ if (panel.jumpFailed) jump() else panel.retryRead() }) { Text(stringResource(R.string.retry)) }
@@ -175,7 +169,9 @@ internal fun MessagePanel(
         Spacer(Modifier.height(7.dp * spacing))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f).padding(end = if (tight) 2.dp else 8.dp)) {
-                if (search && !panel.opening && !panel.searching && !panel.searchFailed) MatchCounter(panel, compact || tight)
+                if (search && !panel.opening && !panel.openFailed && !panel.searching && !panel.searchFailed) {
+                    MatchCounter(panel, compact || tight)
+                }
             }
             if (!narrow) AuthorMenu(panel, tight, onScope)
             Button(

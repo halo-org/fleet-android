@@ -69,12 +69,12 @@ class MessageDockTest {
         calls += path
         val response = when (path) {
             "/agents/7/message-index?limit=1&around=180&author=all" ->
-                """{"total":181,"messages":[{"position":181,"cursor":"180","preview":"Question 180"}]}"""
+                """{"total":181,"messages":[{"position":181,"cursor":"180","author":"user","preview":"Question 180"}]}"""
             "/agents/7/message-index?limit=61&around=150&author=all" ->
-                """{"total":181,"messages":[{"position":151,"cursor":"150","preview":"Question 150"}]}"""
+                """{"total":181,"messages":[{"position":151,"cursor":"150","author":"user","preview":"Question 150"}]}"""
             "/agents/7/message-index?search=Old&author=all" -> """{"positions":[8]}"""
             "/agents/7/message-index?limit=61&offset=0&highlight=Old&author=all" ->
-                """{"total":181,"messages":[{"position":8,"cursor":"7","preview":"Old question"}]}"""
+                """{"total":181,"messages":[{"position":8,"cursor":"7","author":"user","preview":"Old question"}]}"""
             "/agents/7/events?direction=forward&limit=100&from=6" ->
                 """[{"cursor":"7","payload":{"type":"input","content":[{"type":"text","text":"Old question"}]}}]"""
             "/agents/7/events?direction=backward&limit=100&from=7" -> "[]"
@@ -174,34 +174,6 @@ class MessageDockTest {
     }
 
     @Test
-    fun `load earlier extends the active page rather than the live tail on a user-only server`() {
-        val service = MessageIndex("7", { path ->
-            calls += path
-            if ("message-index" in path) throw ApiError(400, null, "Unknown field")
-            val range = when (path.substringAfter("direction=")) {
-                "forward&limit=100&from=99" -> 100..199
-                "backward&limit=100&from=100" -> 99 downTo 0
-                else -> error(path)
-            }
-            val events = range.joinToString(prefix = "[", postfix = "]") {
-                """{"cursor":"$it","payload":{"type":"input","content":[{"type":"text","text":"Old $it"}]}}"""
-            }
-            ApiResponse(FleetJson.parseToJsonElement(events), "500")
-        }, Dispatchers.Unconfined)
-        chat.loadedFrom = "500"
-        chat.history = listOf(ChatItem.UserMessage("event:500", "Live", emptyList()))
-        chat.earlier = runBlocking { service.jump("100") }
-        show(MessageNavigation(service) {})
-        compose.onNodeWithContentDescription("Browse messages").performClick()
-        compose.onNodeWithText("Load earlier").performClick()
-        compose.runOnIdle {
-            assertEquals("event:0", chat.timeline.first().key)
-            assertEquals("event:150", chat.position!!.invoke().key)
-            assertEquals(1, calls.count { "direction=backward" in it })
-        }
-    }
-
-    @Test
     fun `partial history makes no index request at the latest message`() {
         chat.restore = null
         chat.older = OlderHistory.Available
@@ -291,7 +263,7 @@ class MessageDockTest {
                 reply.await()
                 1..61
             }
-            val messages = rows.joinToString { """{"position":$it,"cursor":"${it - 1}","preview":"Item $it"}""" }
+            val messages = rows.joinToString { """{"position":$it,"cursor":"${it - 1}","author":"user","preview":"Item $it"}""" }
             ApiResponse(FleetJson.parseToJsonElement("""{"total":181,"messages":[$messages]}"""), "500")
         }, Dispatchers.Unconfined)
         chat.older = OlderHistory.Available
@@ -343,14 +315,35 @@ class MessageDockTest {
     }
 
     @Test
-    fun `with no index the panel identifies the limited range`() {
+    fun `retry opens the full index and runs the query typed during the outage`() {
         chat.older = OlderHistory.Available
-        val old = MessageNavigation(MessageIndex("7", { calls += it; throw ApiError(404, null, "Not found") })) {}
-        show(old)
-        compose.onNodeWithText("51 / 81").assertDoesNotExist()
+        var available = false
+        val service = MessageIndex("7", { path ->
+            if (!available) throw ApiError(404, null, "Not found")
+            calls += path
+            val result = when (path.substringAfter('?')) {
+                "limit=61&around=150&author=all" ->
+                    """{"total":181,"messages":[{"position":151,"cursor":"150","author":"user","preview":"Question 150"}]}"""
+                "search=Question&author=all" -> """{"positions":[8]}"""
+                "limit=61&offset=0&highlight=Question&author=all" ->
+                    """{"total":181,"messages":[{"position":8,"cursor":"7","author":"agent","preview":"A distant question"}]}"""
+                else -> error(path)
+            }
+            ApiResponse(FleetJson.parseToJsonElement(result), "500")
+        }, Dispatchers.Unconfined)
+        val nav = MessageNavigation(service) {}
+        show(nav)
         compose.onNodeWithContentDescription("Browse messages").performClick()
-        compose.onNodeWithText("Loaded messages only").assertIsDisplayed()
-        assertEquals(1, calls.size)
+        compose.onNodeWithText("Couldn’t load messages").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Search conversation").performTextInput("Question")
+        compose.onNodeWithText("No matches").assertDoesNotExist()
+        compose.onNodeWithText("Jump").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Next message").assertIsNotEnabled()
+        compose.runOnIdle { available = true }
+        compose.onNodeWithText("Retry").performClick()
+        compose.waitUntil(5000) { nav.panel?.preview?.cursor == "7" }
+        compose.onNodeWithText("A distant question").assertIsDisplayed()
+        assertEquals(3, calls.size)
     }
 
     @Test
@@ -641,15 +634,11 @@ class MessageDockTest {
     @Test
     fun `cancelling just after the index arrives restores the resolved reading position`() = cancelEarlyDrag(beforeReply = false)
 
-    @Test
-    fun `cancelling before fallback keeps the loaded reading position`() = cancelEarlyDrag(beforeReply = true, unsupported = true)
-
-    private fun cancelEarlyDrag(beforeReply: Boolean, unsupported: Boolean = false) {
+    private fun cancelEarlyDrag(beforeReply: Boolean) {
         val reply = CompletableDeferred<Unit>()
         val delayed = MessageNavigation(MessageIndex("7", {
             reply.await()
-            if (unsupported) throw ApiError(404, null, "Not found")
-            val rows = (1..5).joinToString { """{"position":$it,"cursor":"${70 + it * 20}","preview":"Item $it"}""" }
+            val rows = (1..5).joinToString { """{"position":$it,"cursor":"${70 + it * 20}","author":"user","preview":"Item $it"}""" }
             ApiResponse(FleetJson.parseToJsonElement("""{"total":5,"messages":[$rows]}"""), "700")
         }, Dispatchers.Unconfined)) {}
         chat.history = chat.history.mapIndexed { i, item ->
@@ -673,7 +662,7 @@ class MessageDockTest {
         }
         compose.runOnIdle {
             val panel = delayed.panel!!
-            assertEquals(if (unsupported) 2 else 4, panel.position)
+            assertEquals(4, panel.position)
             assertEquals("150", panel.preview?.cursor)
         }
     }
@@ -695,7 +684,7 @@ class MessageDockTest {
         }
         compose.runOnIdle { assertTrue(delayed.panel!!.opening) }
         reply.complete(ApiResponse(FleetJson.parseToJsonElement(
-            """{"total":24000,"messages":[{"position":23970,"cursor":"150","preview":"Reading"}]}"""
+            """{"total":24000,"messages":[{"position":23970,"cursor":"150","author":"user","preview":"Reading"}]}"""
         ), "700"))
         compose.waitForIdle()
         val full = ruler.fetchSemanticsNode().boundsInRoot

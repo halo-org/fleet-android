@@ -63,7 +63,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -460,11 +459,10 @@ internal fun ChatList(
                 }
             }
         }
-        var loadBefore by remember(earlier) { mutableIntStateOf(0) }
         if (earlier == null || navigation == null) {
             OlderHistoryStatus(chat.older, onLoadOlder, Modifier.align(Alignment.TopCenter))
         } else if (!deferred) {
-            HistoryEdges(chat, navigation.index, earlier, list, gap, loadBefore, Modifier.align(Alignment.TopCenter))
+            HistoryEdges(chat, navigation.index, earlier, list, gap, Modifier.align(Alignment.TopCenter))
         }
         // Back deactivates navigation before the outgoing chat has finished drawing.
         // Keep its dock in place for the rest of the transition.
@@ -484,12 +482,7 @@ internal fun ChatList(
             }
         }
         if (dock != null) {
-            val loadOlder: (() -> Unit)? = when {
-                earlier == null -> onLoadOlder
-                earlier.before != null -> { -> loadBefore++ }
-                else -> null
-            }
-            MessageDock(dock, chat, scroll, history, loadOlder, active = navigation != null)
+            MessageDock(dock, chat, scroll, history, active = navigation != null)
         }
     }
     PlaybackHost(images, chat)
@@ -562,13 +555,12 @@ private fun HistoryEdges(
     earlier: HistorySpan,
     list: LazyListState,
     gap: Boolean,
-    loadBefore: Int,
     modifier: Modifier,
 ) {
-    var failed by remember(earlier, loadBefore) { mutableStateOf(false) }
+    var failed by remember(earlier) { mutableStateOf(false) }
     var loading by remember(earlier) { mutableStateOf(false) }
     var newer by remember(earlier) { mutableStateOf(false) }
-    LaunchedEffect(earlier, gap, failed, loadBefore) {
+    LaunchedEffect(earlier, gap, failed) {
         if (failed) return@LaunchedEffect
         // Wait for layout to reflect the last page before checking the edges again.
         withFrameNanos { }
@@ -576,7 +568,6 @@ private fun HistoryEdges(
             val layout = list.layoutInfo
             val last = layout.visibleItemsInfo.lastOrNull()?.index ?: -1
             when {
-                loadBefore > 0 -> true
                 last < 0 -> null
                 gap && last >= layout.totalItemsCount - OLDER_AHEAD -> false
                 earlier.before != null && list.firstVisibleItemIndex < OLDER_AHEAD -> true

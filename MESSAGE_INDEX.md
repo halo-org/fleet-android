@@ -1,12 +1,10 @@
 # Message index for chat navigation
 
-Fleet supports the original user-only endpoint starting with store format
-18. **The author parameter below is a proposed extension.** Android uses
-`author=all` by default, `author=agent` for Agent, and omits the parameter
-for You so it can still use a format 18 server. A 400 on a scoped page
-means only You has a global index. A 404 means no global index. Android
-labels these fallbacks **Loaded messages only** and does not scan the log.
-A complete chat needs no index lookup.
+A partially loaded chat requires the proposed author-aware server index.
+Android always sends `author=all`, `author=user` or `author=agent`.
+If the index cannot be read, the ruler offers **Retry** instead of
+showing partial results or scanning the event log. A fully loaded chat
+can browse and search all messages locally without an index lookup.
 
 The grip stays still. While visible with incomplete history, it preloads
 `?limit=1&around=<cursor>&author=all` so a drag can start on the full scale.
@@ -18,11 +16,9 @@ the ruler opens. Prepending a page doesn't change the reference point.
 
 Extend `GET /agents/{id}/message-index` under the same authentication,
 agent visibility, `Cache-Control: no-store` and `Read-Revision` rules as
-today. Accept `author` with either a page or a search. Reject other values.
+today. Both pages and searches use `author`. Reject other values.
 
-- `user` or omitted: keep the original settled client inputs, including
-  legacy inputs without an origin and attachment-only inputs. Preserve the
-  original response shape when omitted.
+- `user`: settled client inputs, including attachment-only messages.
 - `agent`: index settled `model_response` text, including commentary that
   Chat folds. One Chat reply is one run of adjacent text blocks, joined
   with two newlines. Any non-text block ends a run. Number runs from zero
@@ -32,7 +28,7 @@ today. Accept `author` with either a page or a search. Reject other values.
   Exclude deleted events, pending messages and tool-origin inputs everywhere.
 
 Page totals, offsets, positions and search results are relative to the
-requested author, not the whole log. Scoped pages return `author` (`user`
+requested author, not the whole log. Pages return `author` (`user`
 or `agent`) and `run` (zero if absent) on each preview. The event cursor is
 not a message number or a revision. It can repeat for different agent runs.
 
@@ -60,21 +56,21 @@ for `?author=all&around=9&limit=3` returns:
 ```
 
 `?search=invoice&author=all` returns positions `[1,3]`; `&author=agent`
-returns `[2]`; omitting `author` returns `[1]`. A one-row page around 9
+returns `[2]`; `&author=user` returns `[1]`. A one-row page around 9
 in All returns position 3. Jump reads the event once and selects `event:9:1`.
 
 ### Page
 
 ```http
-GET /agents/17/message-index?limit=61&around=90000
-GET /agents/17/message-index?offset=6616&limit=61&highlight=invoice
+GET /agents/17/message-index?limit=61&around=90000&author=all
+GET /agents/17/message-index?offset=6616&limit=61&highlight=invoice&author=all
 ```
 
 ```json
 {
   "total": 24000,
   "messages": [
-    {"position":6647,"cursor":"83291","preview":"… preserve new invoices and payments?"}
+    {"position":6647,"cursor":"83291","author":"user","preview":"… preserve new invoices and payments?"}
   ]
 }
 ```
@@ -94,7 +90,7 @@ text is fine for media-only inputs. Never return markup for a highlight.
 ### Search
 
 ```http
-GET /agents/17/message-index?search=invoice
+GET /agents/17/message-index?search=invoice&author=all
 ```
 
 ```json
