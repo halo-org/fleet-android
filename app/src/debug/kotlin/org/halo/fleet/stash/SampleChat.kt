@@ -15,6 +15,8 @@ import org.halo.fleet.ui.conversation.ChatStatus
 import org.halo.fleet.ui.conversation.Indicator
 import org.halo.fleet.ui.conversation.LoadState
 import org.halo.fleet.ui.conversation.parseMarkdown
+import org.halo.fleet.ui.conversation.audioFiles
+import org.halo.fleet.ui.conversation.galleryItems
 import org.halo.fleet.ui.queue.QueuedMessage
 import org.halo.fleet.ui.queue.messageText
 
@@ -28,7 +30,7 @@ internal const val FIRST_QUEUE = "Check downloads on mobile data."
 internal const val FIRST_STASH = "Try a map of the whole coast."
 internal const val DRAFT = "What happens if I run out of space?"
 
-/** One disposable, text-only conversation. Nothing here talks to a Fleet session. */
+/** One disposable conversation. Nothing here talks to a Fleet session. */
 internal class SampleChat(
     val id: String,
     val title: String,
@@ -44,9 +46,10 @@ internal class SampleChat(
     val busy get() = chat.status.indicator != null
     var queue by mutableStateOf(if (working) listOf(message(FIRST_QUEUE)) else emptyList())
     var stash by mutableStateOf(saved.map(::message))
-        private set
 
-    private fun message(text: String) = QueuedMessage("${next++}", listOf(ContentBlock.Text(text)))
+    private fun message(text: String) = message(listOf(ContentBlock.Text(text)))
+
+    fun message(content: List<ContentBlock>) = QueuedMessage("${next++}", content)
 
     fun stashDraft() {
         val text = draft.text.text.toString()
@@ -72,7 +75,7 @@ internal class SampleChat(
 
     fun release(item: QueuedMessage, mode: Delivery) {
         stash = stash - item
-        deliver(message(messageText(item.content)), mode)
+        deliver(message(item.content), mode)
     }
 
     fun send(mode: Delivery?) {
@@ -82,11 +85,13 @@ internal class SampleChat(
         deliver(message(text), mode ?: Delivery.Steer)
     }
 
-    private fun deliver(item: QueuedMessage, mode: Delivery) {
+    fun deliver(item: QueuedMessage, mode: Delivery) {
         if (mode == Delivery.Queue && busy) {
             queue = queue + item
         } else {
-            chat.history += ChatItem.UserMessage("event:${item.id}", messageText(item.content), emptyList())
+            chat.history += ChatItem.UserMessage(
+                "event:${item.id}", messageText(item.content), galleryItems(item.content), audioFiles(item.content),
+            )
             chat.status = ChatStatus(Indicator.Working)
             chat.showLatest()
         }

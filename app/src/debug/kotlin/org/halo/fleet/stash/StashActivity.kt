@@ -3,6 +3,7 @@ package org.halo.fleet.stash
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.*
@@ -12,6 +13,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
@@ -51,16 +53,31 @@ class StashActivity : ComponentActivity() {
             FleetTheme {
                 Surface(Modifier.fillMaxSize()) {
                     var selected by remember { mutableStateOf<Layout?>(null) }
+                    var scene by remember { mutableStateOf<Scene?>(null) }
+                    var failFirst by remember { mutableStateOf(false) }
                     var idle by remember { mutableStateOf(false) }
                     var emptyQueue by remember { mutableStateOf(false) }
                     val layout = selected
-                    if (layout == null) {
+                    val start = scene
+                    if (start != null) {
+                        BackHandler { scene = null }
+                        val scope = rememberCoroutineScope()
+                        val flows = remember {
+                            examples(idle, typing = start != Scene.First).mapValues { (_, chat) ->
+                                if (emptyQueue) chat.queue = emptyList()
+                                StashFlow(chat, scope, start, failFirst)
+                            }
+                        }
+                        val context = LocalContext.current
+                        StashDemo(Layout.Chip, flows.mapValues { it.value.sample }, flows = flows,
+                            media = remember { fixtureImages(context) })
+                    } else if (layout == null) {
                         Column(
                             Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
                             verticalArrangement = Arrangement.spacedBy(16.dp),
                         ) {
                             Text("Stashed messages", style = MaterialTheme.typography.headlineMedium)
-                            Text("Text-only demo. Nothing is sent or saved. Back out of the agent list to reset.")
+                            Text("Offline demo. Nothing leaves this screen. Back out of the agent list to reset.")
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("Start idle", Modifier.weight(1f))
                                 Switch(idle, { idle = it })
@@ -69,6 +86,17 @@ class StashActivity : ComponentActivity() {
                                 Text("Start without a queue", Modifier.weight(1f))
                                 Switch(idle || emptyQueue, { emptyQueue = it }, enabled = !idle)
                             }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Fail each kind of write once", Modifier.weight(1f))
+                                Switch(failFirst, { failFirst = it })
+                            }
+                            Button({ scene = Scene.Mixed }, Modifier.fillMaxWidth()) { Text(Scene.Mixed.label) }
+                            Scene.entries.filterNot { it == Scene.Mixed }.forEach {
+                                FilledTonalButton({ scene = it }, Modifier.fillMaxWidth()) { Text(it.label) }
+                            }
+                            Text("Try Attach media for sample uploads. Hold Send for delivery options.")
+                            HorizontalDivider()
+                            Text("Earlier studies · text only", style = MaterialTheme.typography.titleMedium)
                             Layout.entries.forEach {
                                 FilledTonalButton({ selected = it }, Modifier.fillMaxWidth()) { Text(it.label) }
                             }
@@ -86,7 +114,11 @@ class StashActivity : ComponentActivity() {
 }
 
 @Composable
-internal fun StashDemo(layout: Layout, samples: Map<String, SampleChat>, startOnList: Boolean = false) {
+internal fun StashDemo(
+    layout: Layout, samples: Map<String, SampleChat>, startOnList: Boolean = false,
+    flows: Map<String, StashFlow> = emptyMap(), media: BlobImages? = null,
+) {
+    DisposableEffect(media) { onDispose { media?.play(null) } }
     val stack = remember {
         NavBackStack<Destination>(Destination.AgentList).apply { if (!startOnList) add(Destination.Agent("1")) }
     }
@@ -103,7 +135,7 @@ internal fun StashDemo(layout: Layout, samples: Map<String, SampleChat>, startOn
     val list = remember(agents) {
         AgentListState(AgentList().apply { page(agents) }.snapshot, complete = true, status = SubscriptionStatus.Live)
     }
-    val roles = mapOf("assistant" to "Assistant")
+    val roles = mapOf("assistant" to (flows["1"]?.scene?.role ?: "Assistant"))
     var section by remember { mutableStateOf(Section.Ready) }
     CompositionLocalProvider(LocalAgentMarker provides { id -> StashMarker(samples.getValue(id).stash.size) }) {
         AgentNavigation(
@@ -112,13 +144,21 @@ internal fun StashDemo(layout: Layout, samples: Map<String, SampleChat>, startOn
             onChooseSection = { section = it }, onLoadSettled = {}, onRetryConnection = {},
             agentScreen = { agent, chrome ->
                 val sample = samples.getValue(agent.id)
-                val images = remember { BlobImages(fetch = { error("No media") }) }
+                val images = media ?: remember { BlobImages(fetch = { error("No media") }) }
                 AgentScreenContent(
                     sample.chat, remember { TraceState() }, agent.id, list.agents, roles, chrome,
                     onShowTrace = {}, menu = statusMenu(list.agents[agent.id], null),
                 ) {
-                    WithComposer(true, composer = { DemoComposer(sample, layout, images) }) {
-                        ConversationBody(sample.chat, images, false, {}, {}, {})
+                    WithComposer(true, composer = {
+                        val flow = flows[agent.id]
+                        if (flow == null) DemoComposer(sample, layout, images) else FlowComposer(flow, images)
+                    }) {
+                        val results = remember(sample) {
+                            DemoResults { sample.messages.show("Saving files isn’t available in this demo.") }
+                        }
+                        CompositionLocalProvider(LocalActivityResultRegistryOwner provides results) {
+                            ConversationBody(sample.chat, images, false, {}, {}, {})
+                        }
                     }
                 }
             },

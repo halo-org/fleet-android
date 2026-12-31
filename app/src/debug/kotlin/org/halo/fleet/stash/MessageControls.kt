@@ -41,6 +41,7 @@ private fun Mark(icon: Int, text: String) {
 @Composable
 internal fun MessageControls(
     sample: SampleChat, layout: Layout, hasDraft: Boolean, open: () -> Unit, stashDraft: () -> Unit,
+    role: String = "Assistant", onRole: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val queued = sample.queue.size
@@ -50,7 +51,7 @@ internal fun MessageControls(
         val compact = maxWidth < 192.dp || LocalDensity.current.fontScale > 1.3f
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Box(Modifier.weight(1f, fill = layout != Layout.Chip)) { RoleChip("Assistant", null) }
+            Box(Modifier.weight(1f, fill = layout != Layout.Chip)) { RoleChip(role, onRole) }
             when (layout) {
                 Layout.Chip -> Box(Modifier.clip(CircleShape).control(label, open), contentAlignment = Alignment.Center) {
                     Surface(shape = CircleShape, color = colors.surfaceContainerLow, contentColor = colors.onSurfaceVariant) {

@@ -1,5 +1,72 @@
 # Stashed messages · Android study
 
+## Count only · interactive follow-up to I
+
+Use the [debug activity](#reproduce), not the normal launcher. Pick **Draft,
+media & queue** for the working chat. Back through the list to try another
+start. Turn on **Start idle** for a chat without a turn or queue. All of the
+new starts use the same controls; **Compare with I** swaps just the chip.
+The earlier text-only studies are still below them.
+
+| Original I | Bookmark + count |
+| --- | --- |
+| ![Labeled pill](app/src/test/screenshots/flow_role_i_phone_light.png) | ![Count only](app/src/test/screenshots/flow_role_new_phone_light.png) |
+
+Same draft, queue, 12 saved messages and **Fleet Android developer** role.
+In the Pixel 7 renders the role gets about 155 dp instead of 97 dp, measured
+across the middle of the chip. Under pressure the spacing tightens, not the
+48 dp bookmark target. Long titles still ellipsize. Tap the role for its full
+name in the demo. See [320 dp](app/src/test/screenshots/flow_role_narrow_phone_light.png)
+and [360 dp at 200%](app/src/test/screenshots/flow_role_large_phone_large_font.png).
+
+- **First bookmark** starts empty. Type or attach something. The outlined
+  bookmark with a plus stashes it directly. A filled bookmark **always
+  browses**, even when typing. The sheet shows the current draft above the
+  saved messages, with a **Stash current draft** action. Hold Send to stash
+  directly in either state. Tap Send to steer or start a turn; the clock
+  still queues. Open a queued client message to **Stash** it instead.
+- **Attach media** picks one fixture at a time. Turn on **Fail this upload
+  once** before picking to try retry or removal. Two uploads at a time;
+  unfinished or failed uploads block submission, not browsing. Tap a ready
+  tile to preview. Try an image without text, or mix images, audio and video.
+- Expand a saved message to preview media, **Edit**, **Delete**, **Queue**
+  or **Steer**. Idle has **Send now** instead of Queue and Steer. Edit has
+  its own text and files, not a send button. Save or cancel returns to the
+  same message with the earlier draft restored. Turn on **Fail each kind of
+  write once** before entering to exercise inline errors and retries.
+- These are **in-memory simulations**. A short delay stands in for add,
+  send, queue, move to stash, save, release and delete. The failure switch
+  rejects the first of each kind per agent; it doesn't model an unknown
+  outcome. Queue reorder and removal are immediate. No server, agent turns,
+  background tasks, queue races, real uploads, file export or persistence. Leaving the
+  example or recreating the activity resets it. The separate debug composer
+  follows ComposerBar and SendButton without opening system pickers. It uses
+  the app's draft, attachment slots, tiles, viewers, queue, QueueEdit and
+  role chip. Sample images are original illustrative terrain and sunset
+  renders; the MP4 zooms the map and the MP3 is synthesized surf noise.
+  Names, sizes, durations and blob IDs are fixtures. No external media.
+
+### Native frame guide
+
+`app/src/test/screenshots/flow_*.png` are native-graphics Compose captures,
+not device recordings. Each letter follows one activity in order, with
+separate clocks for Compose and simulated writes. No system keyboard.
+
+| Frames | Walkthrough |
+| --- | --- |
+| A01–07 | Idle, first bookmark, confirmation, browse and send |
+| B01–05 | Add current photo draft, failed write and retry |
+| C01–09 | Edit, add video, save retry, queue retry and restored draft |
+| D01–09 | Image only, upload fails, resume, stash, expand and preview |
+| E01–04 | Move a queued message with an image to stash (dark) |
+| F01–02 / G01–02 | Hold Send while working (wallpaper colors) / idle |
+| H01–03 | Audio only, delete confirmation and result |
+| I01–03 | Clear an edit, cancel and return to the photo draft |
+| J01–03 | Steer with an image, leaving the draft and queue alone |
+| role_* / large_sheet / tablet | Role comparison, width, font and dialog checks |
+
+## Earlier studies · A–C
+
 An **offline, text-only debug demo**. Start in the same Offline maps chat
 with two saved messages, one queued message and an unsent draft. Choose
 **Start idle** to try saving a draft without starting a turn. Back out to
@@ -61,8 +128,8 @@ same stash sheet. L opens the combined library.
 ## Reproduce
 
 ```sh
-./gradlew :app:recordRoborazziDebug --tests '*StashScreenshotTest'
-./gradlew :app:verifyRoborazziDebug --tests '*StashScreenshotTest'
+./gradlew :app:recordRoborazziDebug --tests '*Stash*ScreenshotTest*'
+./gradlew :app:verifyRoborazziDebug --tests '*Stash*ScreenshotTest*'
 ```
 
 The `stash_*.png` images are native Compose renders under Robolectric.
