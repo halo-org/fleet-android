@@ -20,6 +20,8 @@ import org.halo.fleet.ui.queue.messageText
 
 internal enum class Layout(val label: String) {
     Row("A · Counted row"), Badge("B · Composer badge"), Peek("C · Inline preview"),
+    Rule("D · Leading count"), Pill("E · Small pill"), Header("F · Inset header"),
+    Tab("G · Folder tab"), Divider("H · Centered label"),
 }
 
 internal const val FIRST_QUEUE = "Check downloads on mobile data."
@@ -32,6 +34,7 @@ internal class SampleChat(
     val title: String,
     history: List<ChatItem>,
     working: Boolean = false,
+    queued: Boolean = false,
     draftText: String = "",
     saved: List<String> = emptyList(),
 ) {
@@ -40,7 +43,7 @@ internal class SampleChat(
     val messages = ShortMessages()
     val chat = ChatState(LoadState.Ready, history = history, status = ChatStatus(if (working) Indicator.Working else null))
     val busy get() = chat.status.indicator != null
-    var queue by mutableStateOf(if (working) listOf(message(FIRST_QUEUE)) else emptyList())
+    var queue by mutableStateOf(if (queued) listOf(message(FIRST_QUEUE)) else emptyList())
     var stash by mutableStateOf(saved.map(::message))
         private set
 
@@ -93,7 +96,7 @@ internal class SampleChat(
 
 private fun reply(key: Int, text: String) = ChatItem.AgentReply("event:$key", parseMarkdown(text), text)
 
-internal fun examples(idle: Boolean, typing: Boolean) = listOf(
+internal fun examples(idle: Boolean, typing: Boolean, queued: Boolean = true) = listOf(
     SampleChat(
         "1", "Offline maps",
         listOf(
@@ -104,6 +107,7 @@ internal fun examples(idle: Boolean, typing: Boolean) = listOf(
                 else "The first 620 tiles are on disk. I’ll cut the connection now, then check which tiles get requested when it comes back."),
         ),
         working = !idle,
+        queued = !idle && queued,
         draftText = if (typing) DRAFT else "",
         saved = listOf(FIRST_STASH, "Add a way to clear old maps without deleting saved routes."),
     ),

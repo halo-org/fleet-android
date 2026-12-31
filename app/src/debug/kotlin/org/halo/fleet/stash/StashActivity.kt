@@ -7,6 +7,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -15,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavBackStack
 import org.halo.fleet.R
@@ -52,29 +54,41 @@ class StashActivity : ComponentActivity() {
                 Surface(Modifier.fillMaxSize()) {
                     var selected by remember { mutableStateOf<Layout?>(null) }
                     var idle by remember { mutableStateOf(false) }
+                    var queued by remember { mutableStateOf(true) }
+                    var typing by remember { mutableStateOf(true) }
                     val layout = selected
                     if (layout == null) {
                         Column(
                             Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
-                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Text("Stashed messages", style = MaterialTheme.typography.headlineMedium)
                             Text("Text-only demo. Nothing is sent or saved. Back out of the agent list to reset.")
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("Start idle", Modifier.weight(1f))
-                                Switch(idle, { idle = it })
-                            }
+                            SampleOption("Start idle", idle) { idle = it }
+                            if (!idle) SampleOption("Include queued message", queued) { queued = it }
+                            SampleOption("Include draft", typing) { typing = it }
                             Layout.entries.forEach {
                                 FilledTonalButton({ selected = it }, Modifier.fillMaxWidth()) { Text(it.label) }
                             }
                         }
                     } else {
                         BackHandler { selected = null }
-                        StashDemo(layout, remember { examples(idle, typing = true) })
+                        StashDemo(layout, remember { examples(idle, typing, queued) })
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SampleOption(label: String, checked: Boolean, change: (Boolean) -> Unit) {
+    Row(
+        Modifier.toggleable(checked, role = Role.Switch, onValueChange = change).heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, Modifier.weight(1f))
+        Switch(checked, onCheckedChange = null)
     }
 }
 
@@ -136,6 +150,10 @@ private fun DemoComposer(sample: SampleChat, layout: Layout, images: BlobImages)
         dismiss()
     }
     val open = { showing = true }
+    val openQueue = { id: String -> expanded = id; queueOpen = true }
+    val count = sample.stash.size
+    // A single queued message fits beside the tab. Longer queues keep the usual scrollable stack.
+    val besideTab = if (layout == Layout.Tab && count > 0) sample.queue.singleOrNull() else null
     val panel = @Composable {
         StashList(sample, inline, onEdit = { editing = it }, onClose = dismiss)
     }
@@ -143,20 +161,32 @@ private fun DemoComposer(sample: SampleChat, layout: Layout, images: BlobImages)
     ComposerBar(
         draft = sample.draft, placeholder = "Send a message…",
         action = composerAction(sample.draft.text.text, false, true, sample.busy, false, false),
-        enabled = true, sending = false, role = "Assistant", queued = sample.queue,
+        enabled = true, sending = false, role = "Assistant", queued = if (besideTab == null) sample.queue else emptyList(),
         messages = sample.messages, images = images,
         onSend = { mode, _ -> sample.send(mode) },
         onInterrupt = { sample.messages.show("Interrupt isn’t part of this demo.") },
         onAttach = { sample.messages.show("Text only in this demo.") }, onRemove = {}, onRetry = {},
-        onOpenQueued = { expanded = it; queueOpen = true },
+        onOpenQueued = openQueue,
         belowQueue = {
-            if (sample.stash.isNotEmpty() && layout != Layout.Badge) {
-                StashRow(sample.stash, inline, showing, sample.queue.isNotEmpty(), onToggle = { showing = !showing }, panel)
+            if (count > 0) when (layout) {
+                Layout.Row, Layout.Peek -> StashRow(
+                    sample.stash, inline, showing, sample.queue.isNotEmpty(), onToggle = { showing = !showing }, panel,
+                )
+                Layout.Badge -> Unit
+                Layout.Rule -> LeadingCount(count, open)
+                Layout.Pill -> StashPill(count, open)
+                Layout.Header -> StashHeader(count, open, if (hasDraft) stashDraft else null)
+                Layout.Tab -> StashTab(count, open, besideTab, openQueue)
+                Layout.Divider -> CenteredCount(count, open)
             }
         },
         beforeDelivery = {
-            if (layout == Layout.Badge && sample.stash.isNotEmpty()) StashBadge(sample.stash.size, open)
-            else if (hasDraft) StashButton(stashDraft)
+            when {
+                layout == Layout.Badge && count > 0 -> StashBadge(count, open)
+                !hasDraft || (layout == Layout.Header && count > 0) -> Unit
+                layout == Layout.Row || layout == Layout.Badge || layout == Layout.Peek -> StashButton(stashDraft)
+                else -> DraftAction(stashDraft)
+            }
         },
     )
     if (showing && !inline) {
@@ -186,7 +216,7 @@ private fun DemoComposer(sample: SampleChat, layout: Layout, images: BlobImages)
 }
 
 @Composable
-private fun StashButton(onClick: () -> Unit) {
+internal fun StashButton(onClick: () -> Unit) {
     TextButton(onClick = onClick) {
         Icon(painterResource(R.drawable.ic_stash), null, Modifier.size(18.dp))
         Text("Stash", Modifier.padding(start = 6.dp), maxLines = 1)
