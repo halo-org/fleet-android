@@ -48,6 +48,7 @@ import org.halo.fleet.ui.conversation.LoadedMessages
 import org.halo.fleet.ui.conversation.MessageIndex
 import org.halo.fleet.ui.conversation.MessageNavigation
 import org.halo.fleet.ui.conversation.MessageSelection
+import org.halo.fleet.ui.conversation.MessageScope
 import org.halo.fleet.ui.conversation.LoadState
 import org.halo.fleet.ui.conversation.parseMarkdown
 import org.halo.fleet.ui.conversation.ConversationBody
@@ -348,7 +349,7 @@ internal class MessageSearchScreenshotTest(appearance: Appearance) : ComposerScr
         val chat = SampleConversation.reading()
         chat.navigation = MessageNavigation(MessageIndex("7", { error("Local only") })) {}
         captureScreen("message_grip", beforeCapture = {
-            compose.onNodeWithContentDescription("Browse your messages").assertExists()
+            compose.onNodeWithContentDescription("Browse messages").assertExists()
         }) {
             AgentWithComposer(chat, draft("Let’s start with the API."), ComposerAction.Send(enabled = true, chooseDelivery = false))
         }
@@ -359,7 +360,8 @@ internal class MessageSearchScreenshotTest(appearance: Appearance) : ComposerScr
         val chat = SampleConversation.reading()
         val single = appearance == Appearance.PhoneLight || appearance == Appearance.TabletDark
         if (single) chat.history = chat.history.take(2)
-        val selection = MessageSelection(LoadedMessages(chat.history), "1", false, null)
+        val replies = LoadedMessages(chat.history).filtered(MessageScope.Agent)
+        val selection = MessageSelection(replies, "2", false, null)
         chat.navigation = MessageNavigation(MessageIndex("7", { error("Local only") })) {}.apply { panel = selection }
         captureScreen(if (single) "message_single" else "message_pair") {
             AgentWithComposer(chat, draft("Let’s start with the API."), ComposerAction.Send(enabled = true, chooseDelivery = false))

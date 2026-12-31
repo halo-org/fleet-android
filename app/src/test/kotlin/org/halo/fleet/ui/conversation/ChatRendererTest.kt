@@ -333,6 +333,17 @@ class ChatRendererTest {
         HistorySpan(events.map { it to chatItems(it) }, before = null, after = events.last().cursor)
 
     @Test
+    fun `prepending commentary keeps the selected child in an open provisional fold`() {
+        val earlier = reply("1", text("Starting"), call)
+        val selected = reply("2", text("Checking"), call)
+        val chat = ChatState().apply { this.earlier = span(listOf(selected)) }
+        chat.toggleFold("fold:event:2")
+        chat.earlier = span(listOf(earlier, selected))
+        assertEquals(setOf("fold:event:1"), chat.folds)
+        assertEquals("event:2", chat.showing(chat.timeline).last().key)
+    }
+
+    @Test
     fun `an open partial fold stays open as its count grows and the final reply arrives`() {
         val events = listOf(
             input("1", text("Start")), reply("2", text("Checking."), call), turnEnd("3", "tool_requested"),

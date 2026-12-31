@@ -258,6 +258,17 @@ class ChatScroll(
         list.scrollToItem(index, offset)
     }
 
+    // Revealing a folded target changes the list even when we stay on the same page.
+    // That layout must honor the requested index instead of restoring the previous key.
+    internal var jumps by mutableIntStateOf(0)
+        private set
+
+    internal fun jumpOnLayout(index: Int) {
+        stopFollowing()
+        jumps++
+        list.requestScrollToItem(index)
+    }
+
     /** Stops following and any glide, leaving the view where it is, as when the reader opens a Trace row. */
     fun stopFollowing() {
         batch?.steered = true

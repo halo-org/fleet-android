@@ -117,10 +117,13 @@ class ChatState(
      * unfinished live turn until the following event gives the fold its key. */
     private fun resolveOpenFolds(rows: List<ChatItem>) {
         if (folds.none { it.startsWith("fold:event:") }) return
+        // Prepending can change the first child of an unfinished fold. Its old
+        // first child still identifies the open group, even in the middle.
+        val open = folds.filter { it.startsWith("fold:event:") }.associateBy { it.removePrefix("fold:") }
         for (item in rows) {
             if (item !is ChatItem.Fold) continue
-            val partial = "fold:${item.items.first().key}"
-            if (partial != item.key && partial in folds) folds = folds - partial + item.key
+            val partial = item.items.firstNotNullOfOrNull { open[it.key] } ?: continue
+            if (partial != item.key) folds = folds - partial + item.key
         }
     }
 

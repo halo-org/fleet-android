@@ -29,14 +29,111 @@ class MessageIndexTest {
     }, Dispatchers.Unconfined)
 
     @Test
+    fun `an early run before the centered page uses its marker or seeks by position`() = runTest {
+        val replies = (0..63).map {
+            val key = if (it == 0) "event:9" else "event:9:$it"
+            ChatItem.AgentReply(key, emptyList(), "Run $it")
+        }
+        val service = index { path ->
+            val runs = if ("around=" in path) 3..63 else {
+                val offset = path.substringAfter("offset=").substringBefore('&').toInt()
+                offset..offset
+            }
+            val rows = runs.joinToString { """{"position":${it + 1},"cursor":"9","run":$it,"author":"agent","preview":"Run $it"}""" }
+            """{"total":64,"messages":[$rows]}"""
+        }
+        val panel = MessageSelection(LoadedMessages(replies), "9", false, service)
+        panel.open()
+        assertEquals("event:9", panel.preview?.key)
+        assertEquals(1, paths.size)
+        val remote = MessageSelection(LoadedMessages(emptyList()), "9", false, service, anchorRun = 1)
+        remote.open()
+        assertEquals(2, remote.position)
+    }
+
+    @Test
+    fun `a user-only server still searches all inputs but never reports a global agent search`() = runTest {
+        val service = index { path ->
+            when {
+                "author=" in path -> throw ApiError(400, null, "Unknown field")
+                "search=" in path -> """{"positions":[1]}"""
+                else -> """{"total":4,"messages":[{"position":4,"cursor":"18","preview":"Last"}]}"""
+            }
+        }
+        val all = MessageSelection(loaded, "18", false, service)
+        all.open()
+        assertTrue(all.limited)
+        val agent = all.filtered(MessageScope.Agent)
+        agent.open()
+        assertTrue(agent.limited)
+        assertEquals(0, agent.total)
+        val user = agent.filtered(MessageScope.User)
+        user.open()
+        assertFalse(user.limited)
+        user.edit("invoice")
+        user.search()
+        assertEquals(listOf(1), user.hits)
+        assertEquals(4, user.total)
+        assertEquals(3, paths.size)
+        assertEquals("/agents/17/message-index?search=invoice", paths.last())
+    }
+
+    @Test
+    fun `scope changes reanchor by cursor and run with independent positions and highlights`() = runTest {
+        val service = index { path ->
+            when (path.substringAfter('?')) {
+                "limit=61&around=9&author=all" -> """{"total":12,"messages":[
+                    {"position":5,"cursor":"9","author":"agent","preview":"First"},
+                    {"position":6,"cursor":"9","run":1,"author":"agent","preview":"Second"}]}"""
+                "limit=61&around=9&author=agent" -> """{"total":7,"messages":[
+                    {"position":3,"cursor":"9","run":1,"author":"agent","preview":"Second"}]}"""
+                "search=fee&author=agent" -> """{"positions":[5]}"""
+                "limit=61&offset=0&highlight=fee&author=agent" -> """{"total":7,"messages":[
+                    {"position":5,"cursor":"12","run":2,"author":"agent","preview":"A fee"}]}"""
+                else -> error(path)
+            }
+        }
+        val all = MessageSelection(loaded, "9", false, service)
+        all.open()
+        assertEquals(5, all.position)
+        all.select(6)
+        val replies = all.filtered(MessageScope.Agent)
+        replies.open()
+        assertEquals(3, replies.position)
+        assertEquals("event:9:1", replies.preview?.key)
+        replies.edit("fee")
+        replies.search()
+        replies.loadPreview()
+        assertEquals("event:12:2", replies.preview?.key)
+        assertEquals("A fee", replies.preview?.preview)
+        replies.edit("")
+        assertEquals(MessageScope.Agent, replies.scope)
+        assertEquals(5, replies.position)
+        assertEquals(7, replies.total)
+    }
+
+    @Test
+    fun `a distant jump validates a later run even if commentary starts the page`() = runTest {
+        val service = index { """[
+            {"cursor":"30","payload":{"type":"model_response","output":[
+                {"type":"text","text":"Checking"},{"type":"reasoning"},{"type":"text","text":"Details"}]}},
+            {"cursor":"31","payload":{"type":"model_response","output":[{"type":"text","text":"Answer"}]}},
+            {"cursor":"32","payload":{"type":"turn_end","reason":"completed"}}
+        ]""" }
+        val fold = service.jump("30", 1).items.first() as ChatItem.Fold
+        assertEquals("event:30:1", fold.items.last().key)
+        assertTrue(runCatching { service.jump("30", 2) }.isFailure)
+    }
+
+    @Test
     fun `reply-only pages keep a stable anchor and ignore an earlier isolated input`() {
         val sparse = ChatItem.UserMessage("event:50", "Isolated", emptyList())
         val marker = MessageMarker("400", 3, 3)
         for (last in 490..494) {
             val replies = listOf(400, 450, last).map { ChatItem.AgentReply("event:$it", emptyList(), "Reply") }
             for (history in listOf(replies, listOf(sparse) + replies)) {
-                val loaded = LoadedMessages(history, loadedFrom = "400")
-                assertNull(loaded.lastInput)
+                val loaded = LoadedMessages(history, loadedFrom = "400").filtered(MessageScope.User)
+                assertNull(loaded.last)
                 assertEquals("400", loaded.end)
                 assertEquals(3, loaded.globalPosition("450", marker))
                 assertEquals(0, loaded.globalPosition("50", marker))
@@ -97,12 +194,12 @@ class MessageIndexTest {
         val panel = MessageSelection(loaded, "8", true, null)
         val displayed = panel.preview
         panel.jump("invoice", displayed)
-        assertNull(panel.jumpCursor)
+        assertNull(panel.target?.cursor)
         panel.select(2)
         panel.jump("", displayed)
-        assertNull(panel.jumpCursor)
+        assertNull(panel.target?.cursor)
         panel.jump("", panel.preview)
-        assertEquals("15", panel.jumpCursor)
+        assertEquals("15", panel.target?.cursor)
     }
 
     @Test
@@ -127,17 +224,17 @@ class MessageIndexTest {
         selection.search()
         selection.loadPreview()
         assertEquals("15", selection.preview!!.cursor)
-        assertEquals(listOf("/agents/17/message-index?limit=61"), paths)
+        assertEquals(listOf("/agents/17/message-index?limit=61&author=all"), paths)
     }
 
     @Test
     fun `one page serves nearby ticks including nonmatches and the scale stays fixed as new messages arrive`() = runTest {
         val service = index { path ->
             when (path) {
-                "/agents/17/message-index?limit=61&around=90000" ->
+                "/agents/17/message-index?limit=61&around=90000&author=all" ->
                     """{"total":24000,"messages":[{"position":18360,"cursor":"89999","preview":"Now"}]}"""
-                "/agents/17/message-index?search=a%26b%2B" -> """{"positions":[6647,6653,24001]}"""
-                "/agents/17/message-index?limit=61&offset=6622&highlight=a%26b%2B" ->
+                "/agents/17/message-index?search=a%26b%2B&author=all" -> """{"positions":[6647,6653,24001]}"""
+                "/agents/17/message-index?limit=61&offset=6622&highlight=a%26b%2B&author=all" ->
                     """{"total":24001,"messages":[{"position":6652,"cursor":"7500","preview":"before"},
                         {"position":6653,"cursor":"7600","preview":"… a&b+"}]}"""
                 else -> error(path)

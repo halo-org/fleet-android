@@ -311,10 +311,13 @@ These need a Fleet with halo-org/fleet#95.
 ## Message ruler
 
 - [ ] Open a long chat at the latest message. → No grip or down arrow. Check that the top menu has no search action. Press Ctrl+K. Close it. Scroll up a little. → Search, the grip and the down arrow appear together.
-- [ ] With one user message and a long reply, open the grip. → A single centered mark, both arrows disabled. Search and **Jump** still work. Dragging does not tick.
-- [ ] Try two to five user messages. → One compact centered mark per message. Each previews the right message whether you tap it or drag from the grip. In a long chat, the marks stop getting denser but the arrows still step by one message.
+- [ ] With one user message and a long reply, open the grip. → Two messages in **All**. Select **You**. → A single centered mark, both arrows disabled. Search and **Jump** still work. Dragging does not tick.
+- [ ] Try two to five messages from both authors. → One compact centered mark per message. Each previews the right message whether you tap it or drag from the grip. In a long chat, the marks stop getting denser but the arrows still step by one message.
 - [ ] Tap the grip. Start a back gesture, cancel, then repeat and finish it. → One shadow follows the panel as it shrinks and expands. Cancel keeps the selection. Completing Back or tapping outside closes the panel without moving chat.
 - [ ] Focus an unsent draft with the keyboard open. Tap the magnifier. → The draft stays visible. Type a word near the end of a long message. → The preview highlights the passage, not just the opening. The arrows visit matches and wrap. With no matches, the ruler is still usable.
+- [ ] With no query, choose **All**, **You** and **Agent**. → Only the selected messages appear as you scrub, with no counts. Search a phrase both authors used, switch authors, then clear. → The query survives switching and the filter survives clearing. Match arrows skip nonmatches; message arrows do not.
+- [ ] Search **Agent** for folded commentary, including a second reply from the same response. → **Jump** opens the group at that exact reply. Paging in either direction keeps it visible.
+- [ ] On an input-only server with incomplete history, try all three filters. → **You** uses the full history. **All** and **Agent** say **Loaded messages only**. After a distant jump in **You**, **Load earlier** in **Agent** expands that range, not the live tail.
 - [ ] On Fleet without the [message index](MESSAGE_INDEX.md), use a chat with unloaded history. → The panel says **Loaded messages only**. Load an earlier page, then reopen. No automatic scan of the whole thread.
 - [ ] Scroll up until older history loads. → The grip stays still, including when the spinner disappears. Tap it. The ruler opens at the current message. Jump across unloaded history and check again.
 - [ ] With the grip showing, go back to the agent list. → The grip leaves with the chat. No standalone down arrow flashes during the transition.

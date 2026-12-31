@@ -70,7 +70,7 @@ internal fun MessageDock(
     chat: ChatState,
     scroll: ChatScroll,
     history: List<ChatItem>,
-    loadOlder: () -> Unit,
+    loadOlder: (() -> Unit)?,
     active: Boolean,
 ) {
     if (!navigation.historyReady) return
@@ -81,24 +81,24 @@ internal fun MessageDock(
     val panel = if (active) navigation.panel else null
     val currentHistory by rememberUpdatedState(history)
     val loadedFrom = if (chat.earlier == null) chat.loadedFrom else null
-    val loaded = remember(history, loadedFrom) { LoadedMessages(history, loadedFrom) }
+    val timeline = chat.timeline
+    val loaded = remember(timeline, loadedFrom) { LoadedMessages(timeline, loadedFrom) }
     val partial = chat.earlier?.let { it.before != null || chat.hasGap } ?: chat.partialHistory
     val pages = if (partial) {
-        val latest = if (chat.earlier == null) loaded.lastInput else remember(chat.history) {
-            chat.history.lastOrNull { it is ChatItem.UserMessage }?.key?.let(::eventCursor)
+        val latest = if (chat.earlier == null) loaded.last else remember(chat.history) {
+            LoadedMessages(chat.history).last
         }
         remember(navigation, generation, latest) { MessagePages() }
     } else null
     if (active && pages != null && scroll.showLatest && panel == null) LoadMarker(navigation.index, pages, loaded)
-    fun anchor(): String? = chat.position?.invoke()?.cursor
     fun open(search: Boolean): MessageSelection? {
         if (!active || !navigation.historyReady || generation != navigation.generation) return null
         if (!search) focus.clearFocus()
-        val selection = if (pages == null) {
-            MessageSelection(loaded, anchor(), search, null)
-        } else {
-            MessageSelection(loaded, anchor(), search, navigation.index, pages)
-        }
+        val at = chat.position?.invoke()
+        val selection = MessageSelection(
+            loaded, at?.cursor, search, if (pages == null) null else navigation.index,
+            pages ?: MessagePages(), messageRun(at?.key),
+        )
         navigation.panel = selection
         return selection
     }
@@ -148,35 +148,42 @@ internal fun MessageDock(
         LaunchedEffect(panel, panel.opening, panel.query, panel.retry) { panel.search() }
         val request = panel.previewRequest
         if (request != null) LaunchedEffect(panel, panel.query, request) { panel.loadPreview() }
-        val cursor = panel.jumpCursor
-        if (cursor != null) LaunchedEffect(panel, cursor) {
+        val destination = panel.target
+        if (destination != null) LaunchedEffect(panel, destination) {
             if (navigation.panel !== panel) return@LaunchedEffect
-            val key = "event:$cursor"
+            val key = destination.key
             val local = currentHistory.indexOfFirst { it.key == key }
             try {
                 if (local >= 0) {
                     scroll.place(local, 0)
                 } else {
-                    val span = if (chat.history.any { it.key == key }) null else navigation.index.jump(cursor)
+                    val span = when {
+                        chat.timeline.foldContaining(key) != null -> chat.earlier
+                        chat.history.any { it.key == key } || chat.history.foldContaining(key) != null -> null
+                        else -> navigation.index.jump(destination.cursor, destination.run)
+                    }
                     currentCoroutineContext().ensureActive()
                     if (navigation.panel !== panel) return@LaunchedEffect
                     // The live list can have caught up while the request was in flight.
-                    val target = chat.showing(chat.timelineFor(span)).indexOfFirst { it.key == key }
+                    val rows = if (span === chat.earlier) chat.timeline else chat.timelineFor(span)
+                    val fold = rows.foldContaining(key)
+                    check(fold != null || rows.any { it.key == key })
+                    if (span !== chat.earlier) chat.earlier = span
+                    if (fold != null) chat.folds = chat.folds + fold.key
+                    val target = chat.showing(chat.timeline).indexOfFirst { it.key == key }
                     check(target >= 0)
-                    scroll.stopFollowing()
-                    chat.earlier = span
-                    scroll.list.requestScrollToItem(target)
+                    scroll.jumpOnLayout(target)
                 }
                 if (navigation.panel === panel) {
                     navigation.moved()
                     dismiss()
                 }
             } catch (cancel: CancellationException) {
-                panel.jumpCursor = null
+                panel.target = null
                 throw cancel
             } catch (_: Exception) {
                 panel.jumpFailed = true
-                panel.jumpCursor = null
+                panel.target = null
             }
         }
     }
@@ -218,16 +225,24 @@ internal fun MessageDock(
                     }
                 },
             ) {
-                if (shown != null) MessagePanel(shown, panelHeight, ::dismiss) {
-                    dismiss()
-                    loadOlder()
-                }
+                if (shown != null) MessagePanel(
+                    shown, panelHeight, maxWidth - 24.dp, ::dismiss,
+                    onScope = { scope ->
+                        if (navigation.panel === shown && scope != shown.scope && !shown.jumping) {
+                            navigation.panel = shown.filtered(scope)
+                        }
+                    },
+                    loadOlder = loadOlder?.let { load -> { dismiss(); load() } },
+                )
             }
         }
     }
 }
 
-/** Warm the scale for an immediate drag. New inputs change the total even when the reader is far from live history.
+private fun List<ChatItem>.foldContaining(key: String): ChatItem.Fold? =
+    firstOrNull { it is ChatItem.Fold && it.items.any { child -> child.key == key } } as? ChatItem.Fold
+
+/** Warm the scale for an immediate drag. New messages change the total even when the reader is far from live history.
  * Prepending history, on the other hand, leaves the end of the range in place. */
 @Composable
 private fun LoadMarker(index: MessageIndex, pages: MessagePages, loaded: LoadedMessages) {
@@ -239,7 +254,7 @@ private fun LoadMarker(index: MessageIndex, pages: MessagePages, loaded: LoadedM
             // A fleeting glimpse of the dock, or opening it immediately, needs no lookup.
             delay(150)
             val page = try {
-                index.open(end, limit = 1)
+                index.open(end, loaded.scope, limit = 1)
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (_: Exception) {
@@ -247,7 +262,7 @@ private fun LoadMarker(index: MessageIndex, pages: MessagePages, loaded: LoadedM
             } ?: return@repeatOnLifecycle
             currentCoroutineContext().ensureActive()
             val row = page.messages.singleOrNull() ?: return@repeatOnLifecycle
-            if (loaded.lastInput == null || row.cursor == end) {
+            if (loaded.last == null || row.cursor == end) {
                 pages.pin(page, MessageMarker(end, row.position, page.total))
             }
         }

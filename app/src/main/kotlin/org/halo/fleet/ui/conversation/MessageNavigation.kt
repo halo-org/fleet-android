@@ -35,51 +35,84 @@ internal class MessageNavigation(val index: MessageIndex, val moved: () -> Unit)
  * Scrolling within the range needs no further reads. */
 internal data class MessageMarker(val end: String, val position: Int, val total: Int)
 
-/** The inputs in the durable timeline. Steering still waiting to be taken in is not an event yet. */
-internal class LoadedMessages(history: List<ChatItem>, private val loadedFrom: String? = null) {
-    val messages = history.filterIsInstance<ChatItem.UserMessage>()
-    // An isolated input from the stream can precede the contiguous history.
-    // With only replies in range, keep the same anchor as more replies arrive.
-    val lastInput = messages.lastOrNull()?.key?.let(::eventCursor)?.takeIf(::inRange)
-    val end = lastInput ?: loadedFrom ?: history.firstNotNullOfOrNull { eventCursor(it.key) }
+/** Search the same text runs as Chat, even when their fold is closed. */
+internal class LoadedMessages private constructor(
+    private val all: List<LoadedMessage>,
+    private val loadedFrom: String?,
+    val scope: MessageScope,
+) {
+    constructor(history: List<ChatItem>, loadedFrom: String? = null) : this(
+        buildList {
+            for (item in history) {
+                if (item is ChatItem.Fold) item.items.mapNotNullTo(this, ::loadedMessage)
+                else loadedMessage(item)?.let(::add)
+            }
+        }, loadedFrom, MessageScope.All,
+    )
+
+    fun filtered(scope: MessageScope) = LoadedMessages(all, loadedFrom, scope)
+
+    val messages = if (scope == MessageScope.All) all else all.filter { it.author == scope }
+    // An isolated event from the stream can precede the contiguous history.
+    val last = messages.lastOrNull()?.cursor?.takeIf(::inRange)
+    val end = last ?: loadedFrom
 
     private fun inRange(cursor: String) = loadedFrom == null || compareDecimal(cursor, loadedFrom) >= 0
 
-    private fun through(cursor: String?): Int {
+    private fun through(cursor: String?, run: Int): Int {
         if (cursor == null) return messages.size
-        val index = messages.binarySearch { compareDecimal(eventCursor(it.key) ?: "0", cursor) }
+        val index = messages.binarySearch { compareMessage(it.cursor, it.run, cursor, run) }
         return if (index < 0) -index - 1 else index + 1
     }
 
-    fun position(cursor: String?): Int = if (messages.isEmpty()) 0 else through(cursor).coerceAtLeast(1)
+    fun position(cursor: String?, run: Int): Int = if (messages.isEmpty()) 0 else through(cursor, run).coerceAtLeast(1)
 
-    fun input(position: Int, marker: MessageMarker): ChatItem.UserMessage? {
+    fun message(position: Int, marker: MessageMarker): LoadedMessage? {
         val offset = marker.position - messages.size
         val item = messages.getOrNull(position - offset - 1) ?: return null
-        return item.takeIf { eventCursor(it.key)?.let(::inRange) == true }
+        return item.takeIf { inRange(it.cursor) }
     }
 
-    /** Opening before the marker loads can still pin the range via any shared input. */
+    /** Opening before the marker loads can still pin the range via any shared message. */
     fun marker(page: MessagePage): MessageMarker? {
-        val last = lastInput ?: return null
+        val end = last ?: return null
         for (row in page.messages) {
-            val i = through(row.cursor)
-            if (i == 0 || !inRange(row.cursor) || eventCursor(messages[i - 1].key) != row.cursor) continue
+            val i = through(row.cursor, row.run)
+            val item = messages.getOrNull(i - 1) ?: continue
+            if (!inRange(row.cursor) || item.cursor != row.cursor || item.run != row.run || item.author != row.author) continue
             val remaining = messages.size - i
-            if (remaining <= page.total - row.position) return MessageMarker(last, row.position + remaining, page.total)
+            if (remaining <= page.total - row.position) return MessageMarker(end, row.position + remaining, page.total)
         }
         return null
     }
 
-    fun globalPosition(cursor: String?, marker: MessageMarker): Int {
+    fun globalPosition(cursor: String?, marker: MessageMarker, run: Int = 0): Int {
         if (cursor != null && !inRange(cursor)) return 0
         if (marker.end != end || marker.position < messages.size || marker.total == 0) return 0
-        // The first visible item may be a reply to an input just outside this page.
-        return (marker.position - messages.size + through(cursor)).coerceAtLeast(1)
+        return (marker.position - messages.size + through(cursor, run)).coerceAtLeast(1)
     }
 }
 
-/** Short-lived view state for one chat and one live input boundary. Never stored on disk. */
+internal class LoadedMessage(val cursor: String, val run: Int, val author: MessageScope, val text: String) {
+    fun preview(at: Int, query: String) = MessagePreview(at, cursor, excerpt(text, query), author, run)
+}
+
+internal fun messageRun(key: String?): Int {
+    if (key == null || !key.startsWith("event:")) return 0
+    val separator = key.lastIndexOf(':')
+    return if (separator <= "event:".length) 0 else key.substring(separator + 1).toIntOrNull() ?: 0
+}
+
+private fun loadedMessage(item: ChatItem): LoadedMessage? {
+    val cursor = eventCursor(item.key) ?: return null
+    return when (item) {
+        is ChatItem.UserMessage -> LoadedMessage(cursor, 0, MessageScope.User, item.text)
+        is ChatItem.AgentReply -> LoadedMessage(cursor, messageRun(item.key), MessageScope.Agent, item.copyText ?: return null)
+        else -> null
+    }
+}
+
+/** Short-lived view state for one chat and one author filter and live boundary. Never stored on disk. */
 internal class MessagePages {
     private class Batch(val page: MessagePage, val highlight: String)
     private var batches by mutableStateOf(emptyList<Batch>())
@@ -110,12 +143,25 @@ internal class MessageSelection(
     val focusSearch: Boolean,
     private val index: MessageIndex?,
     private val pages: MessagePages = MessagePages(),
+    private val anchorRun: Int = 0,
+    val session: Any = Any(),
 ) {
+    val scope = loaded.scope
+
+    /** Keep the text field and its focus. Cancel reads and discard positions from the old scale. */
+    fun filtered(scope: MessageScope): MessageSelection {
+        val at = preview
+        return MessageSelection(
+            loaded.filtered(scope), at?.cursor ?: anchor, focusSearch, index,
+            anchorRun = at?.run ?: anchorRun, session = session,
+        ).also { it.edit(query) }
+    }
+
     val scale = RulerScale()
-    private var marker = pages.marker?.takeIf { index != null && loaded.globalPosition(anchor, it) > 0 }
+    private var marker = pages.marker?.takeIf { index != null && loaded.globalPosition(anchor, it, anchorRun) > 0 }
     var total by mutableIntStateOf(marker?.total ?: loaded.messages.size)
         private set
-    var position by mutableIntStateOf(marker?.let { loaded.globalPosition(anchor, it) } ?: loaded.position(anchor))
+    var position by mutableIntStateOf(marker?.let { loaded.globalPosition(anchor, it, anchorRun) } ?: loaded.position(anchor, anchorRun))
         private set
     var opening by mutableStateOf(index != null && marker == null)
         private set
@@ -132,27 +178,27 @@ internal class MessageSelection(
     var previewFailed by mutableStateOf(false)
         private set
     var jumpFailed by mutableStateOf(false)
-    var jumpCursor by mutableStateOf<String?>(null)
-    val jumping get() = jumpCursor != null
+    var target by mutableStateOf<MessagePreview?>(null)
+    val jumping get() = target != null
     var retry by mutableIntStateOf(0)
         private set
     private var resolvedPosition = 0
     private var pendingSeek: (() -> Unit)? = null
     private var localPreview by mutableStateOf<MessagePreview?>(null)
 
-    private fun input(at: Int): ChatItem.UserMessage? {
+    private fun message(at: Int): LoadedMessage? {
         if (index == null || limited) return loaded.messages.getOrNull(at - 1)
-        return marker?.let { loaded.input(at, it) }
+        return marker?.let { loaded.message(at, it) }
     }
 
     val preview: MessagePreview?
         get() {
             if (opening || searchFailed || position == 0) return null
-            val item = input(position)
+            val item = message(position)
             if (item != null) {
                 // Only scan long messages off the UI thread.
                 if (query.isEmpty() || item.text.length <= 512) {
-                    return MessagePreview(position, eventCursor(item.key) ?: return null, excerpt(item.text, query))
+                    return item.preview(position, query)
                 }
                 return localPreview?.takeIf { it.position == position }
             }
@@ -164,22 +210,30 @@ internal class MessageSelection(
     suspend fun open() {
         if (index == null || !opening) return
         try {
-            val initial = index.open(anchor)
+            val initial = index.open(anchor, scope)
             currentCoroutineContext().ensureActive()
             if (initial == null) {
                 limited = true
                 finishOpening()
                 return
             }
-            marker = loaded.marker(initial)
-            pages.pin(initial, marker)
-            total = initial.total
+            val pin = loaded.marker(initial)
             val rows = initial.messages
-            position = when {
+            val at = when {
                 rows.isEmpty() -> 0
-                anchor == null -> total
-                else -> rows.first().position - 1 + rows.binarySearch { compareDecimal(it.cursor, anchor) }.atOrBefore(rows.size)
+                anchor == null -> initial.total
+                rows.first().cursor == anchor && rows.first().run > anchorRun -> {
+                    val local = pin?.let { loaded.globalPosition(anchor, it, anchorRun) }
+                    if (local != null && loaded.message(local, pin)?.cursor == anchor) local
+                    else index.earlierRun(scope, rows.first(), anchorRun)
+                }
+                else -> rows.first().position - 1 + rows.binarySearch { compareMessage(it.cursor, it.run, anchor, anchorRun) }.atOrBefore(rows.size)
             }
+            currentCoroutineContext().ensureActive()
+            marker = pin
+            pages.pin(initial, pin)
+            total = initial.total
+            position = at
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (_: Exception) {
@@ -209,7 +263,7 @@ internal class MessageSelection(
 
     fun jump(field: String, displayed: MessagePreview?) {
         if (displayed == null || jumping || searching || query != field || preview != displayed) return
-        jumpCursor = displayed.cursor
+        target = displayed
     }
 
     fun retryRead() {
@@ -225,7 +279,7 @@ internal class MessageSelection(
         try {
             delay(200)
             val matches = if (index != null && !limited) {
-                index.search(text, total)
+                index.search(scope, text, total)
             } else withContext(Dispatchers.Default) {
                 buildList {
                     for ((i, item) in loaded.messages.withIndex()) {
@@ -253,7 +307,7 @@ internal class MessageSelection(
     val previewRequest: Int?
         get() = when {
             opening || searching || searchFailed || previewFailed || position == 0 || preview != null -> null
-            input(position) != null -> position
+            message(position) != null -> position
             else -> -(pending?.takeIf { position in MessageIndex.previewRange(it) } ?: position)
         }
 
@@ -263,17 +317,17 @@ internal class MessageSelection(
         val at = position
         val text = query
         try {
-            val item = input(at)
+            val item = message(at)
             if (item != null) {
-                val excerpt = withContext(Dispatchers.Default) { excerpt(item.text, text) }
+                val excerpt = withContext(Dispatchers.Default) { item.preview(at, text) }
                 if (position == at && query == text) {
-                    localPreview = MessagePreview(at, checkNotNull(eventCursor(item.key)), excerpt)
+                    localPreview = excerpt
                 }
             } else {
                 // Traversing an uncached region does not issue a request for each tick.
                 pending = at
                 delay(55)
-                val batch = checkNotNull(index).previews(at, text)
+                val batch = checkNotNull(index).previews(scope, at, text)
                 currentCoroutineContext().ensureActive()
                 if (query == text) pages.add(batch, text)
             }
